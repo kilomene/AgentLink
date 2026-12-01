@@ -322,6 +322,21 @@ async function supportApi(route, body){
   if(!r.ok) throw new Error(j.detail || j.error || ("support " + route + " failed (" + r.status + ")"));
   return j;
 }
+// Provider panel (2.6.2): the agentlink-providers Edge returns
+// per provider plan facts plus live usage where an honest source
+// exists. Same device token contract as the support desk: the
+// Edge authenticates the token itself against
+// al_dashboard_sessions. Usage nulls are honest absences and the
+// view renders them console only; nothing is invented here.
+export async function providersGet(){
+  const s = session(); if(!s) throw new Error("login required");
+  const r = await fetch(CFG().edgeBase + "/agentlink-providers",
+    {method:"POST", headers:{"Content-Type":"application/json",
+     Authorization:"Bearer " + s.token}, body: "{}"});
+  const j = await r.json().catch(()=>({}));
+  if(!r.ok) throw new Error(j.detail || j.error || ("providers failed (" + r.status + ")"));
+  return j;
+}
 export function supportList(status){ return supportApi("/operator/list", status ? {status} : {}); }
 export function supportGet(ticket_id){ return supportApi("/operator/get", {ticket_id}); }
 export function supportAnswer(ticket_id, reply){ return supportApi("/operator/answer", {ticket_id, reply}); }
