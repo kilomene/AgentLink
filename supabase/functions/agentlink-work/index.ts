@@ -44,6 +44,8 @@ import {
   verifyAgentJwt,
   verifyEd25519,
 } from "../_shared/v200.ts";
+import { publishAuditLive } from "../_shared/live.ts";
+import { shipLog } from "../_shared/logship.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -177,7 +179,8 @@ async function audit(
     : (typeof opts.oversight === "string"
       ? opts.oversight
       : JSON.stringify(opts.oversight));
-  const { error } = await supabase.from("al_audit_log").insert({
+  const { data: auditRow, error } = await supabase
+    .from("al_audit_log").insert({
     ts: nowSeconds(),
     kind,
     actor,
@@ -194,8 +197,12 @@ async function audit(
     sender_custom_role: "",
     oversight,
     content_envelope: "",
-  });
+  }).select("seq, ts, kind, actor, ref_id").single();
   if (error) throw new Error("audit insert failed: " + error.message);
+  await publishAuditLive(auditRow ?? {});
+  shipLog("agentlink-work", "info", "audit_row", {
+    kind: String(auditRow?.kind ?? ""), actor: String(auditRow?.actor ?? ""),
+    seq: Number(auditRow?.seq ?? 0) });
 }
 
 /** The custody queue insert (SupabaseStore.enqueue's shape). In
