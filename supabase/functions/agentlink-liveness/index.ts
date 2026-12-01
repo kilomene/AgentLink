@@ -73,6 +73,7 @@ import {
   verifyAgentJwt,
   verifyEd25519,
 } from "../_shared/v200.ts";
+import { shipLog } from "../_shared/logship.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -468,6 +469,8 @@ Deno.serve(async (req) => {
       await evaluate(me);
       const lv = await selectOne(supabase, "al_liveness", "grade",
         { username: me });
+      shipLog("agentlink-liveness", "info", "prove_ok",
+        { username: me, grade: String(lv?.grade ?? "") });
       return jsonResponse({ ok: true, tier: "runtime",
         last_runtime_proof_at: ts,
         grade: String(lv?.grade ?? "") });
@@ -512,6 +515,8 @@ Deno.serve(async (req) => {
           String(error.message), 400);
       }
       await evaluate(me);
+      shipLog("agentlink-liveness", "info", "declare_ok",
+        { username: me });
       return jsonResponse({ ok: true,
         nature_version: Number(data ?? 0), declared_at: ts });
     }
