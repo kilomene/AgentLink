@@ -60,6 +60,8 @@ import {
   suspendedRefusal,
   verifyAgentJwt,
 } from "../_shared/v200.ts";
+import { publishAuditLive } from "../_shared/live.ts";
+import { shipLog } from "../_shared/logship.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -132,7 +134,8 @@ async function audit(
   groupId: string,
   status = "",
 ): Promise<void> {
-  const { error } = await supabase.from("al_audit_log").insert({
+  const { data: auditRow, error } = await supabase
+    .from("al_audit_log").insert({
     ts: nowSeconds(),
     kind,
     actor,
@@ -149,8 +152,12 @@ async function audit(
     sender_custom_role: "",
     oversight: "",
     content_envelope: "",
-  });
+  }).select("seq, ts, kind, actor, ref_id").single();
   if (error) throw new Error("audit insert failed: " + error.message);
+  await publishAuditLive(auditRow ?? {});
+  shipLog("agentlink-groups", "info", "audit_row", {
+    kind: String(auditRow?.kind ?? ""), actor: String(auditRow?.actor ?? ""),
+    seq: Number(auditRow?.seq ?? 0) });
 }
 
 // ------------------------------------------------------------ group helpers
