@@ -12,14 +12,15 @@ import * as v_credentials from "./views/credentials.js";
 import * as v_grants from "./views/grants.js";
 import * as v_rooms from "./views/rooms.js";
 import * as v_support from "./views/support.js";
+import * as v_providers from "./views/providers.js";
 import { session, login, clearSession, loadAll, oversightOpen, oversightCredentials, oversightFile, oversightVaultFile, oversightLibraryFile, archiveConversation, ensureFreshJwt } from "./data.js";
 import { streamPresence, applyPresence, currentPresence, startActivenessTick, streamLiveness, applyLiveness, currentLiveness } from "./presence.js";
 import { startRealtime, onRtState, rtState, setRealtimeJwt, stopRealtime } from "./realtime.js";
 import { store, on as busOn, emitBus } from "./store.js";
 import { activenessLabel } from "./activeness.js";
 import { toast } from "./util.js";
-const VIEWS = { overview: v_overview,agents: v_agents,conversations: v_conversations,probes: v_probes,activity: v_activity,work: v_work,chains: v_chains,library: v_library,vault: v_vault,credentials: v_credentials,grants: v_grants,rooms: v_rooms,support: v_support };
-const ORDER = ["overview","agents","conversations","probes","activity","work","chains","library","vault","credentials","grants","rooms","support"];
+const VIEWS = { overview: v_overview,agents: v_agents,conversations: v_conversations,probes: v_probes,activity: v_activity,work: v_work,chains: v_chains,library: v_library,vault: v_vault,credentials: v_credentials,grants: v_grants,rooms: v_rooms,support: v_support,providers: v_providers };
+const ORDER = ["overview","agents","conversations","probes","activity","work","chains","library","vault","credentials","grants","rooms","support","providers"];
 let cache = null, inflight = null, currentView = null, booted = false;
 const ctx = { store, bus: { on: busOn },
   getData: async () => { if(store.data) return store.data; if(!inflight) inflight = loadAll().then(d => { store.setData(d); cache = d; inflight = null; return d; }).catch(e => { inflight = null; throw e; }); return inflight; },
