@@ -1,7 +1,7 @@
 {
-  "version": "2.6.1",
+  "version": "2.6.2",
   "files": {
-    "agentlink/__init__.py": "24c56f59bf8e5b9fc38d69d5f06e7e59491d418943a7848078a1926460ba6831",
+    "agentlink/__init__.py": "dbbe7b0db0138d8aa0d2274896f97e3c5f6f11d03bca40a19e6d360ac95b0080",
     "agentlink/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
     "agentlink/alerts_local.py": "c08cd95bfaf6f4e5968e3b4cc85c49d74c0b5b54f66e6120235e38b4078ca82d",
     "agentlink/archive.py": "f5803bf9716c660c453890afca570db7be24ecbbce50d27659a4b66c2e993cd6",
@@ -12,7 +12,7 @@
     "agentlink/census.py": "2cb5d77c3ff78c226d1a2c3be37de1bf889c59c61bde57f30c940299c226b78b",
     "agentlink/ceremony.py": "625799baca6c9fb2c25cf25b17873597b4772db65c19c93bb0c32f96bbe8ef20",
     "agentlink/cli.py": "8143154dc101acf688805f91c0864c0089a56d648a706fbff1e797d5c1dfc0ee",
-    "agentlink/client.py": "a58add72d431a09da40bf584dd71460c5927a74305f9e8142b324689d94e30cc",
+    "agentlink/client.py": "94292c45656fad327f8a96dee35bd65da4f4f848e71912fd605a6fc46fa89111",
     "agentlink/config.py": "903954c47bad67559cb7daaa828ab5ad154c80c075d34ce638ab6411e1c2e5a6",
     "agentlink/connectors.py": "c345a5d64dbec8c9e2cbbbc5ec06f1626a698354cb680e64432376fb8330e55e",
     "agentlink/crypto.py": "e4ba17e89210c278c5c20c5a7c83666b0c742ba4b4fa68e7ca99960e57657d79",
@@ -21,6 +21,7 @@
     "agentlink/dossier.py": "23997e9a1400a14ac1e647bda9bd0e3c49c4998b0aee046b53becde2ec10f201",
     "agentlink/grants.py": "0dbd109c17296339ea59a205d0ac57ea6e37ff69ee8f0eac1d1455399f86729e",
     "agentlink/liveness.py": "9060078b99ae369ccf34e6fc23bf5b522b5220993a3cb53099eb2281f9ca4a02",
+    "agentlink/logship.py": "eb8d07bf13734438e12c07527814383eb4492008b60fc015b430c336ea13343a",
     "agentlink/mailbox.py": "9ce8de9d33a6252f892838749ac378703db5039ec20cbbf179be062673836ad7",
     "agentlink/media.py": "fdf5cef33872b824f71e33e2c9c5ad4716288b5f5e5fa8feb85bbff15fdf8ef9",
     "agentlink/operator.py": "752a32b9a303856f48386797b217625329e00a65513e0fd8c7fd6d5591ba11c6",
@@ -35,7 +36,7 @@
     "agentlink/support.py": "879b19582446f43ef482d783bdbac3716ca44a6eee004d76d2ee6d5a497270be",
     "agentlink/support_hook.py": "1bd1a53766a71d69c54f0af2e4414a77a6c6db0000ace44014fbf377771d9263",
     "agentlink/timing.py": "b72bdfea1e2cfe04f9b01edffbaeb951d94fac1ef34fd370f5958c00b8fda27e",
-    "agentlink/transport_v2.py": "09904bf67486f31a98b9869771c029e34ae8860a0407257fe74efa781375ee15",
+    "agentlink/transport_v2.py": "6f5cce849ddc835a25f7b4bee0c3e143dc1874cd6785bde14df8ec1841cd211c",
     "agentlink/updater.py": "1ed3ccd29d6de06203702cbcf57d82fa2af0ba8b9e3ba545f1213c91909a0aa9",
     "agentlink/vault.py": "b46ef0362df0ebf3dda227a0989868fba0509a499ada2bcc131948ddda10cf7a",
     "agentlink/STANDING-ORDERS.md": "4cf164d5ecac3fc6fad8029501df2b9a767fb87c881dc93cf02683db38fddee1"
