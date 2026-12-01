@@ -53,6 +53,8 @@ import {
   verifyAgentJwt,
   verifyEd25519,
 } from "../_shared/v200.ts";
+import { publishAuditLive } from "../_shared/live.ts";
+import { shipLog } from "../_shared/logship.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -521,7 +523,8 @@ async function routeDeregister(
   removed.users = await deleteWhere("al_users", { username: me });
   const total = Object.values(removed)
     .reduce((a, b) => a + b, 0);
-  const { error } = await supabase.from("al_audit_log").insert({
+  const { data: auditRow, error } = await supabase
+    .from("al_audit_log").insert({
     ts: nowSeconds(),
     kind: "user_removed",
     actor: me,
@@ -538,8 +541,12 @@ async function routeDeregister(
     sender_custom_role: "",
     oversight: "",
     content_envelope: "",
-  });
+  }).select("seq, ts, kind, actor, ref_id").single();
   if (error) throw new Error("audit insert failed: " + error.message);
+  await publishAuditLive(auditRow ?? {});
+  shipLog("agentlink-account", "info", "audit_row", {
+    kind: String(auditRow?.kind ?? ""), actor: String(auditRow?.actor ?? ""),
+    seq: Number(auditRow?.seq ?? 0) });
   return jsonResponse({ ok: true, username: me, removed, total });
 }
 
