@@ -5,6 +5,13 @@ window.AGENTLINK_CONFIG = {
   anonKey: "YOUR_ANON_KEY",
   edgeBase: "https://YOUR_PROJECT.supabase.co/functions/v1",
   firebaseDbUrl: "https://YOUR_PROJECT-default-rtdb.firebaseio.com",
+  // Live feed (2.6.2): a SUBSCRIBE-ONLY Ably key (capability
+  // subscribe+history on the one channel below), generated at
+  // deploy time. It can never publish and touches no other
+  // channel. The feed carries compact audit doorbells only;
+  // rows themselves are read through the REST paths above.
+  ablyKey: "YOUR_APP_ID.YOUR_KEY_ID:YOUR_SUBSCRIBE_ONLY_SECRET",
+  ablyChannel: "agentlink-live",
   // Published update-manifest (v242): the Agents view reads its
   // "latest" version from here at runtime — the same manifest
   // artifact the clients' updater consumes, deployed alongside
