@@ -1166,7 +1166,7 @@ def test_serverless_config_production_defaults():
     # coordinates); env still overrides every one of them.
     cfg = ServerlessConfig.from_env({})
     assert cfg.supabase_url == \
-        "https://zndrhbisrxbjewhzqxss.supabase.co"
+        "https://uonqrubhnmmgnaajtzur.supabase.co"
     assert cfg.login_edge_url.endswith("/functions/v1/agentlink-login")
     assert cfg.firebase_database_url == \
         "https://agentlink-84609-default-rtdb.firebaseio.com"
