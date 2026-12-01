@@ -175,6 +175,7 @@ import {
   sha256Hex,
   verifyEd25519,
 } from "../_shared/v200.ts";
+import { shipLog } from "../_shared/logship.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -551,7 +552,11 @@ Deno.serve(async (req: Request) => {
       if (await durableLimited("verify")) {
         return errorResponse("rate_limited", "too many verify attempts; retry shortly", 429);
       }
-      const fail = () => errorResponse("key_auth_failed", KEY_AUTH_FAILED_DETAIL, 401);
+      const fail = () => {
+        shipLog("agentlink-login", "warn", "login_refused",
+          { username });
+        return errorResponse("key_auth_failed", KEY_AUTH_FAILED_DETAIL, 401);
+      };
       const nonce = String(body.nonce ?? "");
       // Accept `exp` or its `expires` alias (the Python client sends
       // both; v2.0 integration alignment).
@@ -591,6 +596,8 @@ Deno.serve(async (req: Request) => {
       // of the captured statement dies here.
       if (!await claimOnce(supabase, "login_verify", username,
         nonce, exp + 300)) {
+        shipLog("agentlink-login", "warn", "replay_refused",
+          { username });
         return errorResponse("replay_refused",
           "this login statement was already presented; " +
           "request a fresh challenge", 401);
@@ -636,6 +643,7 @@ Deno.serve(async (req: Request) => {
       }
       await recordClientVersion(supabase, username, body);
       const tokens = await issueTokens(username);
+      shipLog("agentlink-login", "info", "login_ok", { username });
       // Recovery enrollment (2.2.3): an account with an EMPTY
       // recovery hash never received the key its register
       // minted (the reply was clipped in transit — the account
@@ -963,6 +971,7 @@ Deno.serve(async (req: Request) => {
       await recordKeyHistory(username, 1, pubkey, signPub, now);
       await recordClientVersion(supabase, username, body);
       const tokens = await issueTokens(username);
+      shipLog("agentlink-login", "info", "register_ok", { username });
       return jsonResponse({ ...tokens, recovery_key: newRecoveryKey });
     }
 
@@ -1078,6 +1087,7 @@ Deno.serve(async (req: Request) => {
       );
       await recordClientVersion(supabase, username, body);
       const tokens = await issueTokens(username);
+      shipLog("agentlink-login", "info", "rectify_ok", { username });
       return jsonResponse({ ...tokens, recovery_key: newRecoveryKey });
     }
 
