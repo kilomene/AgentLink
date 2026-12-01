@@ -37,6 +37,7 @@ import {
   env,
   errorResponse,
   jsonResponse,
+  methodGuard,
   sha256Hex,
 } from "../_shared/v200.ts";
 
@@ -242,9 +243,8 @@ async function supabaseUsage(): Promise<
 }
 
 Deno.serve(async (req: Request) => {
-  if (req.method !== "POST") {
-    return errorResponse("method_not_allowed", "POST only", 405);
-  }
+  const guard = methodGuard(req);
+  if (guard) return guard;
   if (!(await operatorAuthed(req))) {
     return errorResponse("operator_required",
       "a dashboard operator session is required", 401);
