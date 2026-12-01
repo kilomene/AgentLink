@@ -131,44 +131,64 @@ const FACTS: ProviderFacts[] = [
   },
 ];
 
+// Mints an Ably token from a SIGNED token request: the mac is
+// HMAC SHA256 (base64) over the canonical newline joined field
+// string, per the Ably token request spec. An unsigned request
+// body is rejected by Ably (40001), so the signature is
+// mandatory. Returns null on ANY failure.
+async function ablyToken(key: string): Promise<string | null> {
+  const sep = key.indexOf(":");
+  if (sep < 0) return null;
+  const keyName = key.slice(0, sep);
+  const keySecret = key.slice(sep + 1);
+  const ttl = 300000;
+  const capability = '{"*":["*"]}';
+  const clientId = "agentlink-providers";
+  const timestamp = Date.now();
+  const nonceBytes = new Uint8Array(12);
+  crypto.getRandomValues(nonceBytes);
+  const nonce = Array.from(nonceBytes)
+    .map((b) => b.toString(16).padStart(2, "0")).join("");
+  const canonical = [
+    keyName, String(ttl), capability, clientId,
+    String(timestamp), nonce, "",
+  ].join("\n");
+  const enc = new TextEncoder();
+  const cryptoKey = await crypto.subtle.importKey(
+    "raw", enc.encode(keySecret),
+    { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const sig = await crypto.subtle.sign(
+    "HMAC", cryptoKey, enc.encode(canonical));
+  let bin = "";
+  for (const b of new Uint8Array(sig)) {
+    bin += String.fromCharCode(b);
+  }
+  const mac = btoa(bin);
+  const res = await fetch(
+    "https://rest.ably.io/keys/" + encodeURIComponent(keyName) +
+      "/requestToken",
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        keyName, ttl, capability, clientId, timestamp, nonce,
+        mac,
+      }),
+    },
+  );
+  if (!res.ok) return null;
+  const details = await res.json();
+  const token = String(details.token ?? "");
+  return token || null;
+}
+
 // Current-month Ably usage via an identified token. Returns
 // null on ANY failure (the caller keeps the console note).
 async function ablyUsage(): Promise<Record<string, unknown> | null> {
   try {
     const key = env("ABLY_API_KEY");
     if (!key) return null;
-    const keyName = key.split(":")[0];
-    const basic = "Basic " + btoa(key);
-    const trRes = await fetch(
-      "https://rest.ably.io/keys/" + encodeURIComponent(keyName) +
-        "/requestToken",
-      {
-        method: "POST",
-        headers: {
-          "Authorization": basic, "Content-Type": "application/json",
-          // the app refuses anonymous operations (40161); the
-          // token request names its client in the body too
-          "X-Ably-ClientId": btoa("agentlink-providers"),
-        },
-        body: JSON.stringify({
-          keyName, clientId: "agentlink-providers", ttl: 300000,
-        }),
-      },
-    );
-    if (!trRes.ok) return null;
-    const tokenRequest = await trRes.json();
-    const tokRes = await fetch(
-      "https://rest.ably.io/keys/" + encodeURIComponent(keyName) +
-        "/requestToken",
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(tokenRequest),
-      },
-    );
-    if (!tokRes.ok) return null;
-    const tokenDetails = await tokRes.json();
-    const token = String(tokenDetails.token ?? "");
+    const token = await ablyToken(key);
     if (!token) return null;
     const now = new Date();
     const start = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1);
