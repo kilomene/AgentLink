@@ -124,6 +124,7 @@ from .transport_v2 import (
 )
 from .transport_v2 import transport_mode as _env_transport_mode
 from .doorbell import build_counterparty_set
+from . import logship as _logship
 
 log = logging.getLogger("agentlink.client")
 
@@ -5923,6 +5924,10 @@ class Agent:
         answers. Because relays share one backend, queued messages and
         work follow the agent — nothing is lost or duplicated.
         """
+        # Axiom log shipping (2.6.2): attach the shipper when the
+        # env configures it; a no-op otherwise, and never a failure
+        # path (install_from_env swallows everything by contract).
+        _logship.install_from_env()
         if self._serverless():
             await self._run_serverless(reconnect_delay)
             return
