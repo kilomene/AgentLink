@@ -86,14 +86,20 @@ def test_conversation_dedupe_by_item_id_alone():
 # --- static pins: realtime.js -----------------------------------------
 
 def test_realtime_boundary_coerces_scoped_int64_fields():
-    flat = _flat(REALTIME)
-    assert 'al_audit_log: ["seq", "ts"]' in flat
-    assert 'al_queue: ["seq"]' in flat
-    assert "row[f] = Number(row[f])" in flat
-    # the coercion is applied at the onEvent boundary
-    assert "row: coerceInt64Identity(table, payload.new || {})" in flat
-    # and the reason is commented at the helper
-    assert "Realtime delivers int64" in REALTIME.read_text()
+    # SUPERSEDED by 2.6.2 (Part 2b): the Supabase Realtime
+    # postgres_changes feed this test pinned was removed whole
+    # (it was 8.25 of the old org's 8.252 GB egress). The int64
+    # coercion duty at the live boundary survives in the new
+    # feed's normalizeLiveEvent (the compact Ably event's seq/ts
+    # are coerced to Number before anything downstream sees
+    # them), and the dedupe guards themselves are pinned by the
+    # data.js/store.js tests in this file, unchanged. The full
+    # 2.6.2 feed behaviour is pinned in test_v262_cutover.py.
+    src = REALTIME.read_text()
+    assert 'on("postgres_changes"' not in src
+    assert "normalizeLiveEvent" in src
+    assert "seq = Number(data.seq)" in src
+    assert "ts: Number(data.ts" in src
 
 
 # --- behavioural: the real modules under node --------------------------
