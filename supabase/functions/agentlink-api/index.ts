@@ -56,6 +56,8 @@ import {
   suspendedRefusal,
   verifyAgentJwt,
 } from "../_shared/v200.ts";
+import { publishAuditLive } from "../_shared/live.ts";
+import { shipLog } from "../_shared/logship.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -210,7 +212,7 @@ async function routeKeyMismatch(req: Request): Promise<Response> {
     // is NOT a content kind (dashboard CONTENT_KINDS
     // untouched) - it is the healing signal, with the
     // recipient epoch as its status.
-    const { error: auditError } = await supabase
+    const { data: auditRow, error: auditError } = await supabase
       .from("al_audit_log")
       .insert({
         ts: now,
@@ -229,10 +231,14 @@ async function routeKeyMismatch(req: Request): Promise<Response> {
         sender_custom_role: "",
         oversight: "",
         content_envelope: "",
-      });
+      }).select("seq, ts, kind, actor, ref_id").single();
     if (auditError) {
       return json({ error: auditError.message }, 500);
     }
+    await publishAuditLive(auditRow ?? {});
+    shipLog("agentlink-api", "info", "key_mismatch_recorded", {
+      actor: me, ref_id: messageId,
+      seq: Number(auditRow?.seq ?? 0) });
   }
   // RTDB inbox frame to the SENDER, via the same mechanism
   // DM delivery uses (doorbell.py put_inbox's node shape).
