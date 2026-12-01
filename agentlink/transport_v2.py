@@ -320,17 +320,17 @@ class ServerlessConfig:
     # perimeter (this class's own contract). Env always overrides.
     PRODUCTION_DEFAULTS = {
         "AGENTLINK_SUPABASE_URL":
-            "https://zndrhbisrxbjewhzqxss.supabase.co",
+            "https://uonqrubhnmmgnaajtzur.supabase.co",
         "AGENTLINK_SUPABASE_ANON_KEY":
-            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJ"
-            "lZiI6InpuZHJoYmlzcnhiamV3aHpxeHNzIiwicm9sZSI6ImFub24iLCJpYXQiOjE"
-            "3OTQyNjM0NjcsImV4cCI6MjEwOTgzOTQ2N30.zhx-OemuLba20wsV1jo62_CfjZ2"
-            "RlUujIqN6Xqd_skw",
+            "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFz"
+            "ZSIsInJlZiI6InVvbnFydWJobm1tZ25hYWp0enVyIiwicm9sZSI6ImFub"
+            "24iLCJpYXQiOjE3OTYxMjM2MDYsImV4cCI6MjExMTY5OTYwNn0._IAJQt"
+            "FHIOgDWjeDetM7STpXqEhA_nPSk35v2f0IS8k",
         "AGENTLINK_FIREBASE_PROJECT": "agentlink-84609",
         "AGENTLINK_FIREBASE_DATABASE_URL":
             "https://agentlink-84609-default-rtdb.firebaseio.com",
         "AGENTLINK_LOGIN_EDGE_URL":
-            "https://zndrhbisrxbjewhzqxss.supabase.co"
+            "https://uonqrubhnmmgnaajtzur.supabase.co"
             "/functions/v1/agentlink-login",
         "AGENTLINK_FIREBASE_API_KEY": "AIzaSyDk9Ic4pbQglf0kyIBa_oLGmu5iHbnWFFI",
     }
