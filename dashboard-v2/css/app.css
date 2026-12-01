@@ -260,3 +260,11 @@ img.chatmedia{background:rgba(255,255,255,.5);min-height:60px}
   td .activeness{margin-left:auto}
   .steps{flex-direction:column}.step + .step{margin-left:0;margin-top:20px}.step + .step::before{left:12px;top:-19px;transform:none;content:"↓"}
 }
+/* Providers view (2.6.2): one card per split provider, caps as
+   pills, live usage as labelled meters. */
+.provgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px;align-items:start}
+.provgrid .card{margin-bottom:0}
+.caprow{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:14px}
+.meterline{margin:10px 0}
+.meterhead{display:flex;justify-content:space-between;gap:10px;font-size:13px;color:var(--muted);margin-bottom:5px}
+.meterhead b{color:inherit;white-space:nowrap}
