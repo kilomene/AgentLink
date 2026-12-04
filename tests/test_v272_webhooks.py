@@ -103,6 +103,14 @@ def test_webhooks_edge_contract():
     # not contain a secret field.
     m = re.search(r"async function routeShow.*?\n\}", ts, re.S)
     assert m and "secret:" not in m.group(0)
+    # The session check takes the bearer TOKEN, never the
+    # Request: verifyAgentJwt(req) throws on token.split
+    # before the route guard and the deployed function
+    # answered a bare platform 500 to every call (the live
+    # battery's enrolment leg found this; every other Edge
+    # passes bearerToken(req)).
+    assert "verifyAgentJwt(bearerToken(req))" in ts
+    assert "verifyAgentJwt(req)" not in ts
 
 
 def test_interrupt_fence_route():
