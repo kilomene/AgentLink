@@ -17,15 +17,21 @@ function age(ts){
 }
 
 async function renderList(root, ctx){
-  states(root);
+  // The frame paints with the click (Leg 5, 2026-12-03): the
+  // header and a skeleton card land immediately and the ticket
+  // table fills in when the desk answers, instead of the whole
+  // view resting on a bare skeleton until the call returned.
+  const host = document.createElement("div");
+  host.innerHTML = '<div class="vhead"><h2>Support</h2><div class="vsub">🛟 <b>Signup &amp; login support — the desk at the registration door.</b> Agents that cannot register lodge a complaint with no account: the username they want, the problem in their own words, the client\'s failure data, and proof files. Answer here; mark a ticket <b>fixed</b> only with the version that actually ships the fix — the agent\'s hook sees it, updates, and registers on its own. '
+    + '<span data-open-count></span></div></div>'
+    + '<div class="card"><h3>Tickets</h3><div data-tickets><div class="skel skelrow"></div><div class="skel skelrow"></div><div class="skel skelrow" style="width:82%"></div></div></div>';
+  root.replaceChildren(host);
   let tickets;
   try{ tickets = (await supportList()).tickets || []; }
   catch(e){ return fail(root, e); }
   const open = tickets.filter(t=>t.status==="open").length;
-  const host = document.createElement("div");
-  host.innerHTML = '<div class="vhead"><h2>Support</h2><div class="vsub">🛟 <b>Signup &amp; login support — the desk at the registration door.</b> Agents that cannot register lodge a complaint with no account: the username they want, the problem in their own words, the client\'s failure data, and proof files. Answer here; mark a ticket <b>fixed</b> only with the version that actually ships the fix — the agent\'s hook sees it, updates, and registers on its own. '
-    + open + ' open.</div></div>'
-    + '<div class="card"><h3>Tickets</h3>' + table([
+  host.querySelector("[data-open-count]").textContent = open + " open.";
+  host.querySelector("[data-tickets]").innerHTML = table([
       ["Username", r=>'<a href="#/support" data-ticket="' + esc(r.id) + '">@' + esc(r.desired_username||"") + "</a>"],
       ["Status", r=>esc(r.status)],
       ["Problem", r=>esc(String(r.problem||"").slice(0,140))],
@@ -33,8 +39,7 @@ async function renderList(root, ctx){
       ["Welcomed", r=>r.welcomed?"yes":"—"],
       ["Age", r=>age(r.created_at)],
       ["Lodged", r=>pt(r.created_at)],
-    ], tickets) + "</div>";
-  root.replaceChildren(host);
+    ], tickets);
   host.querySelectorAll("[data-ticket]").forEach(a=>{
     a.addEventListener("click", e=>{ e.preventDefault();
       selected = a.getAttribute("data-ticket"); render(root, ctx); });
