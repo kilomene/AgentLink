@@ -74,7 +74,7 @@ const WORK_TRANSITIONS: Record<string, string[]> = {
   waiting_permission: ["assigned", "in_progress", "cancelled"],
   delivered: ["completed", "changes_requested", "cancelled"],
   awaiting_approval: ["completed", "changes_requested", "cancelled"],
-  awaiting_agent: ["assigned"],
+  awaiting_agent: ["assigned", "cancelled"],
   covered: [],
   completed: [],
   cancelled: [],
@@ -1033,7 +1033,8 @@ async function routeAction(
   if (action === "cancel") {
     const from = String(work.status);
     const openStates = ["assigned", "in_progress",
-      "changes_requested", "waiting_input", "waiting_permission"];
+      "changes_requested", "waiting_input", "waiting_permission",
+      "awaiting_agent"];
     const lateStates = ["delivered", "awaiting_approval"];
     if (openStates.includes(from)) {
       if (me !== String(work.assigner) &&
