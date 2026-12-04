@@ -76,11 +76,59 @@ UPDATE_DRAIN_WAIT_SECONDS = 120  # bounded wait for in-flight operations
 # mandatory-but-non-blocking, like standard archive deposits).
 DOSSIER_DEPOSIT_NEXT_DUE_BASE_SECONDS = 300
 
+# Agent Card (2.7.0, Advancement Programme Phase 1): the signed
+# public card's own cadence constants — the one timing map
+# carries them all (SPEC v270 section 1.2/1.4/1.8).
+CARD_TTL_SECONDS = 30 * 86400        # card validity: expires_at
+                                     # is issued_at + 30 days
+CARD_REFRESH_WINDOW_SECONDS = 7 * 86400  # republish when the
+                                     # stored card is within
+                                     # 7 days of expiry
+CARD_PUBLISH_THROTTLE_SECONDS = 6 * 3600  # at most one accepted
+                                     # publish per agent per 6h
+                                     # unless key_epoch changed
+                                     # (enforced at the Edge by
+                                     # updated_at; the client
+                                     # mirrors it so a throttled
+                                     # refusal reads as a no-op)
+CARD_PUBLISH_NEXT_DUE_BASE_SECONDS = 300  # the publish queue's
+                                     # next-due base (the dossier
+                                     # queue discipline: doubling
+                                     # per attempt, dead-letter
+                                     # park at the attempt cap)
+CARD_DIRECTORY_CACHE_SECONDS = 60    # the public read cache TTL
+                                     # (Worker + R2): a republish
+                                     # or a tombstone is globally
+                                     # current within this bound
+
+# Webhooks and long poll (Phase 3)
+LONG_POLL_FLOOR_SECONDS = 45         # the idle floor for the
+                                     # long poll fallback: an
+                                     # agent with neither a
+                                     # doorbell connection nor a
+                                     # webhook enrolment polls
+                                     # its sync read no more
+                                     # often than this while
+                                     # idle; a nonempty page
+                                     # resets the floor timer
+                                     # and reads are immediate
+                                     # while active
+
 # Fleet alerts (point 37)
 ALERT_OFFLINE_SECONDS = 300      # agent offline beyond 5 min -> alert
 ALERT_URGENT_SECONDS = 120       # urgent undelivered beyond 2 min
 ALERT_REMINDER_SECONDS = 3600    # throttled reminder cadence
 ALERT_CHAIN_PAUSE_SECONDS = 300  # chain paused beyond 5 min -> alert
+
+# Device sealing (Phase 5)
+DIRECTORY_CACHE_SECONDS = 300    # the client directory cache
+                                 # bound for sealing facts
+                                 # (device set, sealed_ok): a
+                                 # revocation is honoured by
+                                 # senders within this bound,
+                                 # and a downgrade signal
+                                 # collapses the common case
+                                 # to seconds
 
 # Deadline pressure (point 36)
 DEADLINE_WARN_HALF = "50% of window elapsed"
