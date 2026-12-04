@@ -3029,6 +3029,13 @@ class Relay:
             for work in store.open_work():
                 if not work.get("auto_reassign"):
                     continue
+                # Phase 2: waiting work is exempt from the sweep
+                # while it waits (its status already parks it
+                # outside open_work's default set; this guard is
+                # the belt to that brace).
+                if work.get("waiting_on") or str(
+                        work.get("status") or "").startswith("waiting_"):
+                    continue
                 assignee = work["assignee"]
                 if self._is_alive(assignee, grace):
                     continue
