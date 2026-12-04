@@ -632,8 +632,16 @@ def test_rotate_keys_rebinds_via_recovery(tmp_path):
     a._find_recovery_key = lambda: "rk-1"
     a._save_recovery_key = lambda k: saved.append(k)
     out = run(a.rotate_keys())
+    # 2.7.0 (SPEC v270 section 1.4): the rotation result also
+    # carries the card republish step's outcome under "card"
+    # (the new epoch makes the stored card stale; the step
+    # never unmakes the rotation). The historical keys are
+    # pinned exactly; the card step is pinned by its reason.
+    card_step = out.pop("card")
     assert out == {"rotated": True, "old_epoch": 1,
                    "key_epoch": 2, "recovery_key_issued": True}
+    assert card_step.get("reason") == "key-rotation"
+    assert "status" in card_step
     assert ident.key_epoch == 2
     assert ident.public_key_b64 != old_pub
     assert len(recover_calls) == 1
