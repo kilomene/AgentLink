@@ -48,6 +48,10 @@ def test_new_states_present():
                                        "cancelled"}
     assert "cancelled" in t["delivered"]
     assert "cancelled" in t["awaiting_approval"]
+    # Work parked for an absent assignee is still open work:
+    # the live battery's cancel leg hit bad_status from
+    # awaiting_agent before this transition was added.
+    assert t["awaiting_agent"] == {"assigned", "cancelled"}
     assert t["cancelled"] == set()
 
 
