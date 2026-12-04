@@ -13,7 +13,7 @@ import * as v_grants from "./views/grants.js";
 import * as v_rooms from "./views/rooms.js";
 import * as v_support from "./views/support.js";
 import * as v_providers from "./views/providers.js";
-import { session, login, clearSession, loadAll, oversightOpen, oversightCredentials, oversightFile, oversightVaultFile, oversightLibraryFile, archiveConversation, ensureFreshJwt } from "./data.js";
+import { session, login, clearSession, loadAll, oversightOpen, oversightCredentials, oversightFile, oversightVaultFile, oversightLibraryFile, archiveConversation, ensureFreshJwt, activityPage } from "./data.js";
 import { streamPresence, applyPresence, currentPresence, startActivenessTick, streamLiveness, applyLiveness, currentLiveness } from "./presence.js";
 import { startRealtime, onRtState, rtState, setRealtimeJwt, stopRealtime } from "./realtime.js";
 import { store, on as busOn, emitBus } from "./store.js";
@@ -24,7 +24,7 @@ const ORDER = ["overview","agents","conversations","probes","activity","work","c
 let cache = null, inflight = null, currentView = null, booted = false;
 const ctx = { store, bus: { on: busOn },
   getData: async () => { if(store.data) return store.data; if(!inflight) inflight = loadAll().then(d => { store.setData(d); cache = d; inflight = null; return d; }).catch(e => { inflight = null; throw e; }); return inflight; },
-  oversight: oversightOpen, oversightCredentials, oversightFile, oversightVaultFile, oversightLibraryFile, archiveConversation, data: null };
+  oversight: oversightOpen, oversightCredentials, oversightFile, oversightVaultFile, oversightLibraryFile, archiveConversation, activityPage, data: null };
 ctx.data = ctx; // legacy accessor: views reach store.data via ctx.getData()
 
 function route(){ const name = (location.hash.replace("#/","").split("/")[0]) || "overview"; return ORDER.includes(name)?name:"overview"; }
@@ -77,8 +77,10 @@ function paintLiveState(s){
     // they simply have carried no change yet this session.
     if(t) t.textContent = (LIVE_TEXT[s] || s)
       + (pending.length ? " · " + pending.length + " feeds pending subscription" : "")
+      + (pending.length && rt.error ? " · " + String(rt.error).slice(0, 48) : "")
       + (!pending.length && quiet.length ? " · " + quiet.length + " feeds quiet" : "");
     el.title = pending.length ? "Feeds whose realtime subscription has not landed: " + pending.join(", ")
+        + (rt.error ? ". Last error: " + rt.error : "")
       : (quiet.length ? "All feeds subscribed. Quiet so far (no changes yet this session): " + quiet.join(", ") : "All feeds subscribed and confirmed by traffic");
   });
 }
