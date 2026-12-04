@@ -180,34 +180,86 @@ export function createChat(root, ctx, opts){
       if(dk !== lastDay){ html += '<div class="daysep">' + esc(pday(m.ts)) + "</div>"; lastDay = dk; }
       html += bubbleHtml(m, store.data.reads);
     }
-    msgs.innerHTML = html || (conv.items.length ? "" : '<div class="chatempty">No messages yet — this conversation is seeded and being watched live.</div>');
+    if(html) msgs.innerHTML = html;
+    else if(conv.items.length){
+      // A thread whose items exist but none have opened must
+      // never rest as a silent blank pane (owner walk,
+      // 2026-12-03: two threads sat empty with no loading
+      // indicator and no error). This is a pane level status,
+      // not a bubble: the no-placeholder law still governs
+      // bubbles, which appear only with their content in them.
+      const tried = conv.items.some(m => m.openTried);
+      msgs.innerHTML = '<div class="chatempty">' + (tried
+        ? "Every message in this thread is still sealed: oversight could not open any of them in this session. This view keeps retrying on its own."
+        : "This thread's messages are sealed and have not been opened under oversight yet.") + "</div>";
+    }
+    else msgs.innerHTML = '<div class="chatempty">No messages yet — this conversation is seeded and being watched live.</div>';
     hydrateMedia(msgs);
     if(stick || nearBottom) msgs.scrollTop = msgs.scrollHeight;
   }
 
   async function openItems(items){
     const todo = items.filter(m => m.oversight && !m.opened && !opening.has(m.id));
-    for(let i = 0; i < todo.length; i += 40){
-      const chunk = todo.slice(i, i + 40);
-      chunk.forEach(m => opening.add(m.id));
-      try{
-        const opened = await ctx.oversight(chunk.map(m => ({ id: m.id, oversight: m.oversight, content_envelope: m.content_envelope })));
-        for(const m of chunk){
-          opening.delete(m.id);
-          const o = opened ? opened[m.id] : null;
-          // An open that comes back with no words and no file is NOT
-          // an open: the item stays unopened (so it is never painted)
-          // and the convergence pass keeps retrying it. NO-PLACEHOLDER
-          // LAW: a bubble may only ever appear with its content in it.
-          if(o && (o.text || o.title || o.file_name)){ m.opened = o; m.sealed = false; }
+    if(!todo.length) return;
+    todo.forEach(m => opening.add(m.id));
+    // One call for the whole thread: data.js byte-budgets the
+    // items under the route's request cap and posts the chunks
+    // in parallel, handing each landed chunk back through
+    // applyPart so bubbles paint as their content arrives
+    // instead of after the slowest chunk. (The old shape, one
+    // awaited 40 item call after another, summed every chunk's
+    // serial open time: 180 s for the 434 item thread.)
+    const applyPart = (part) => {
+      if(!part || typeof part !== "object") return;
+      let landed = false;
+      for(const m of todo){
+        if(m.opened) continue;
+        const o = part[m.id];
+        // An open that comes back with no words and no file is NOT
+        // an open: the item stays unopened (so it is never painted)
+        // and the convergence pass keeps retrying it. NO-PLACEHOLDER
+        // LAW: a bubble may only ever appear with its content in it.
+        if(o && (o.text || o.title || o.file_name)){
+          m.opened = o; m.sealed = false; m.openTried = false; landed = true;
         }
-        if(!destroyed){ renderList(); paintThread(); }
-      }catch(_){
-        // No final failure state: the ids are released and the
-        // convergence pass below retries until the text lands.
-        chunk.forEach(m => opening.delete(m.id));
       }
+      if(landed && !destroyed){ renderList(); paintThread(); }
+    };
+    try{
+      const opened = await ctx.oversight(
+        todo.map(m => ({ id: m.id, oversight: m.oversight, content_envelope: m.content_envelope })),
+        applyPart);
+      if(opened) applyPart(opened);
+    }catch(_){
+      // No final failure state: the ids are released below and
+      // the convergence pass retries until the text lands.
     }
+    // Whatever is still unopened was omitted or failed upstream:
+    // the attempt is remembered so an all-sealed thread can say
+    // so at pane level instead of sitting blank, and the
+    // convergence pass keeps retrying it.
+    for(const m of todo){
+      opening.delete(m.id);
+      if(!m.opened) m.openTried = true;
+    }
+    if(!destroyed) paintThread();
+  }
+
+  // Preview priming: a list preview can only show real text
+  // once the conversation's latest item has been opened, and
+  // items used to open only when their thread was shown, so
+  // every unvisited thread previewed as the generic word
+  // "message" (owner walk, 2026-12-03). Prime the tail item of
+  // every listed conversation through the same open pass; the
+  // pass re-renders the list as each open lands.
+  function primePreviews(){
+    if(destroyed) return;
+    const tails = [];
+    for(const c of convs()){
+      const last = c.items[c.items.length - 1];
+      if(last && last.oversight && !last.opened && !opening.has(last.id)) tails.push(last);
+    }
+    if(tails.length) openItems(tails);
   }
 
   // Reload persistence: the open thread is remembered per chat
@@ -269,7 +321,7 @@ export function createChat(root, ctx, opts){
     renderList();
   }
 
-  unsubs.push(ctx.bus.on("conversations", ({ key, item }) => { if(!destroyed && item) appendLive(key, item); }));
+  unsubs.push(ctx.bus.on("conversations", ({ key, item }) => { if(destroyed) return; if(item) appendLive(key, item); primePreviews(); }));
   unsubs.push(ctx.bus.on("reads", r => {
     if(destroyed || !openKey) return;
     const conv = store.findConv(openKey);
@@ -283,6 +335,7 @@ export function createChat(root, ctx, opts){
   if(store.pendingOpenConv){ const k = store.pendingOpenConv; store.pendingOpenConv = null; if(store.findConv(k)) openConv(k, false); }
   else { let k = null; try{ k = sessionStorage.getItem(persistKey); }catch(_){} if(k && store.findConv(k)) openConv(k, false); }
   renderList();
+  primePreviews();
 
   // Convergence: an item whose open batch hung, failed or was
   // omitted upstream must still arrive at its text. Re-run the
