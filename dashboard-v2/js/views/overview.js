@@ -1,4 +1,4 @@
-import { esc, ptime, table, states, fail } from "../util.js";
+import { esc, ptime, table, states, fail, pill } from "../util.js";
 import { activenessState, activenessBadge } from "../activeness.js";
 import { providersGet } from "../data.js";
 import { headlineUsageHtml, startUsageRefresh } from "./providers.js";
