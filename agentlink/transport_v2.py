@@ -190,6 +190,13 @@ def next_backoff_s(attempt: int) -> float:
     return float(min(RECONNECT_BACKOFF_CAP_S, 2 ** (attempt - 1)))
 
 
+def long_poll_wait(got_frames: bool, floor_seconds: float) -> float:
+    """The long poll fallback wait (Phase 3): 0 after a
+    nonempty page (reads are immediate while active; the
+    floor timer resets), otherwise the floor itself."""
+    return 0.0 if got_frames else float(floor_seconds)
+
+
 def _sleep(seconds: float) -> None:
     """The transport's own sleep hook. Indirection on purpose:
     tests (and only tests) patch THIS name to skip backoff waits
@@ -557,6 +564,9 @@ class ServerlessTransport:
         # miss). Event-driven reads only — nothing refreshes this
         # periodically.
         self._directory_cache: dict[str, dict] = {}
+        # Phase 5: sealing facts cache {username: (ts, facts)}
+        # bounded by DIRECTORY_CACHE_SECONDS.
+        self._sealing_cache: dict[str, tuple] = {}
         #: Frame ids whose ack exhausted the retry policy and
         #: parked (2.3.0): ack() skips their Supabase work — the
         #: local journal + audit archive hold the message; the
@@ -569,6 +579,13 @@ class ServerlessTransport:
         #: True while the Firebase signal stream is down and the
         #: degraded-sync fallback is the wakeup path.
         self.slow_sync_active = False
+        #: Long poll fallback (Phase 3): set by the client only
+        #: when it has neither a doorbell connection nor a
+        #: webhook enrolment. min_poll_seconds is the server
+        #: floor adopted from the webhooks Edge (never below
+        #: timing.LONG_POLL_FLOOR_SECONDS).
+        self.long_poll_mode = False
+        self.min_poll_seconds = 45
         #: Conversation keys tapped most recently (diagnostics).
         self.last_signal_error = ""
         # Activeness: my last ladder state (LOCAL tracker only
@@ -1808,17 +1825,80 @@ class ServerlessTransport:
             return 0
 
     def key_mismatch(self, message_id: str,
-                     recipient_epoch: int) -> dict:
+                     recipient_epoch: int,
+                     kind: str = "key_mismatch") -> dict:
         """Report one undecryptable DM to its sender (2.6.1,
         Fix 2): the api Edge records it, writes the audit row
         and enqueues a key_mismatch inbox frame to the sender.
-        The Edge dedupes on (message_id, recipient_epoch)."""
+        The Edge dedupes on (message_id, recipient_epoch).
+        Phase 5: kind "device_downgrade" reports a message
+        sealed to the bare account key although the recipient
+        holds active devices; the sender reseals to the
+        device set and resends once."""
         if not self.username or self._signer is None:
             raise TransportError("key_mismatch needs login")
         return self._fn_data(
             "agentlink-api", "key_mismatch",
             {"message_id": str(message_id),
-             "recipient_epoch": int(recipient_epoch)})
+             "recipient_epoch": int(recipient_epoch),
+             "kind": str(kind)})
+
+    # -- device keys (Phase 5) -------------------------------------------
+
+    def peer_sealing(self, username: str) -> dict:
+        """A peer's sealing facts {sealed_ok, devices} from
+        the directory, cached for DIRECTORY_CACHE_SECONDS
+        (300): the propagation bound for revocations. A
+        downgrade signal invalidates the entry (see
+        invalidate_sealing), collapsing the common case to
+        seconds. Pre-v223 directories answer with the safe
+        defaults (sealed, no devices)."""
+        from .timing import DIRECTORY_CACHE_SECONDS
+        name = str(username)
+        now = time.time()
+        hit = self._sealing_cache.get(name)
+        if hit and now - hit[0] < DIRECTORY_CACHE_SECONDS:
+            return dict(hit[1])
+        facts = {"sealed_ok": True, "devices": []}
+        try:
+            rows = self._rest(
+                "GET", "directory",
+                self._eq("username", name)
+                + "&select=username,devices,sealed_ok") or []
+            if rows and isinstance(rows, list):
+                entry = self._shape_directory_row(rows[0])
+                facts = {"sealed_ok": bool(entry["sealed_ok"]),
+                         "devices": list(entry["devices"])}
+        except Exception:
+            pass
+        self._sealing_cache[name] = (now, facts)
+        return dict(facts)
+
+    def invalidate_sealing(self, username: str) -> None:
+        self._sealing_cache.pop(str(username), None)
+
+    def device_enroll(self, device_id: str, label: str,
+                      device_pub: str, key_proof: dict) -> dict:
+        """Enrol one device key (login Edge, Phase 5): the
+        possession proof (purpose "device") binds the device
+        key to this agent's identity signing key."""
+        return self._edge_post("device_enroll", {
+            "username": self.username,
+            "device_id": str(device_id),
+            "label": str(label or ""),
+            "candidate_pubkey": str(device_pub),
+            "key_proof": key_proof})
+
+    def device_revoke(self, device_id: str, reason_class: str,
+                      signature: str) -> dict:
+        """Revoke one of my device keys (login Edge, Phase
+        5): an identity signed act, verified by the Edge
+        against the registry signing key."""
+        return self._edge_post("device_revoke", {
+            "username": self.username,
+            "device_id": str(device_id),
+            "reason_class": str(reason_class),
+            "signature": str(signature)})
 
     # -- scoped presence subscriptions ----------------------------------
     def set_counterparty_provider(self, provider) -> None:
@@ -1871,9 +1951,19 @@ class ServerlessTransport:
     def _enqueue(self, to_username: str, frame: dict) -> None:
         """One al_queue custody row — the exact body shape of
         SupabaseStore.enqueue (payload as a JSON string, priority
-        as the PRIORITY_WEIGHT integer, ts epoch seconds)."""
-        weight = PRIORITY_WEIGHT.get(str(frame.get("priority")
-                                         or "normal"), 0)
+        as the PRIORITY_WEIGHT integer, ts epoch seconds).
+
+        Phase 3 priority classes: the frame's class key sets
+        the queue priority directly (idle is 1, interrupt is 2);
+        an unclassed frame keeps the PRIORITY_WEIGHT mapping."""
+        cls = str(frame.get("class") or "")
+        if cls == "interrupt":
+            weight = 2
+        elif cls == "idle":
+            weight = 1
+        else:
+            weight = PRIORITY_WEIGHT.get(str(frame.get("priority")
+                                             or "normal"), 0)
         self._rest("POST", "queue", body={
             "to_username": to_username,
             "payload": json.dumps(frame),
@@ -1938,6 +2028,41 @@ class ServerlessTransport:
         except DoorbellError as exc:
             self.slow_sync_active = True
             self.last_signal_error = str(exc)
+
+    def _tap_group(self, group_id: str, item_id: str,
+                   mentions, recipients) -> None:
+        """The group send wake (Phase 4 wait for mention): in
+        a mentions group, tap only the mentioned recipients'
+        doorbells and never the conversation signal; in an
+        all group, the one conversation tap as always. A
+        settings read failure falls back to the all behaviour
+        (a missed filter costs a wake, never a message)."""
+        wake = "all"
+        try:
+            rows = self._rest(
+                "GET", "groups",
+                query={"id": f"eq.{group_id}",
+                       "select": "settings"})
+            if rows:
+                settings = rows[0].get("settings") or {}
+                if isinstance(settings, str):
+                    settings = json.loads(settings or "{}")
+                wake = str(settings.get("wake") or "all")
+        except Exception:
+            wake = "all"
+        if wake != "mentions":
+            self._tap(conversation_id_for_group(group_id),
+                      item_id)
+            return
+        if not self.doorbell.has_token:
+            return
+        for member in recipients:
+            if member in (mentions or []):
+                try:
+                    self.doorbell.tap_doorbell(
+                        member, "group_message", item_id)
+                except DoorbellError:
+                    self.slow_sync_active = True
 
     # -- transit (2.3.0: the live layer carries the frame) -------------
     def _park(self, kind: str, item_id: str, *, to: str = "",
@@ -2216,6 +2341,8 @@ class ServerlessTransport:
                 oversight=None, from_name: str = "",
                 from_pubkey: str = "",
                 disappearing: bool = False,
+                msg_class: str = "normal",
+                envelopes=None,
                 ttl_s: int | None = None) -> dict:
         """Send one 1:1 message. ``content`` is the caller's
         E2EE envelope (opaque here — never opened); ``oversight``
@@ -2242,6 +2369,28 @@ class ServerlessTransport:
             raise TransportError("login required before send_dm")
         to_user = str(to)
         mid = message_id or new_id()
+        # Phase 3 priority classes: interrupt is fenced per
+        # (sender, recipient) through al_rate_counters (10 per
+        # hour, burst 3) via the api Edge; excess is silently
+        # downgraded to normal, never dropped, and the result
+        # carries the note. A disappearing send carries no class.
+        cls = msg_class if msg_class in ("idle", "interrupt") \
+            else "normal"
+        downgraded = False
+        if disappearing and cls != "normal":
+            cls = "normal"
+            downgraded = True
+        if cls == "interrupt":
+            try:
+                fence = self._fn_post(
+                    "agentlink-api", "interrupt_hit",
+                    {"recipient": to_user})
+                allowed = bool((fence or {}).get("allowed"))
+            except Exception:
+                allowed = False
+            if not allowed:
+                cls = "normal"
+                downgraded = True
         frame = {"type": "message", "id": mid,
                  "from": self.username, "from_name": from_name,
                  "from_pubkey": from_pubkey,
@@ -2253,6 +2402,13 @@ class ServerlessTransport:
                               ("normal", "high", "urgent") else "normal"),
                  "content": content, "ts": now_ts(),
                  "in_reply_to": in_reply_to, "group_id": None}
+        if envelopes:
+            # Phase 5: one envelope per recipient device,
+            # carried in the queue row's payload alongside
+            # content (the first device's envelope).
+            frame["envelopes"] = envelopes
+        if cls != "normal":
+            frame["class"] = cls
         if disappearing:
             conf = self._disappearing_gate(
                 mid=mid,
@@ -2272,7 +2428,8 @@ class ServerlessTransport:
                       mid)
             return {"id": mid, "to": to_user, "queued": False,
                     "disappearing": True, "transit": landed,
-                    "archive": conf}
+                    "archive": conf, "class": cls,
+                    "class_downgraded": downgraded}
         self._enqueue(to_user, frame)
         audit_row = self._audit(
             "message", target=to_user, status="sent",
@@ -2292,7 +2449,8 @@ class ServerlessTransport:
             oversight=oversight, kind="dm", ts=frame["ts"],
             audit_row=audit_row)
         return {"id": mid, "to": to_user, "queued": True,
-                "deposit": deposit}
+                "deposit": deposit, "class": cls,
+                "class_downgraded": downgraded}
 
     def send_group_frame(self, group_id: str, content: dict, *,
                          members, message_id: str | None = None,
@@ -2304,6 +2462,7 @@ class ServerlessTransport:
                          sender_role: str = "",
                          sender_custom_role: str = "",
                          disappearing: bool = False,
+                         msg_class: str = "normal",
                          ttl_s: int | None = None) -> dict:
         """Send one group/channel frame: the relay's group message
         frame enqueued for every member except the sender, ONE
@@ -2333,6 +2492,10 @@ class ServerlessTransport:
                  "oversight": oversight,
                  "in_reply_to": in_reply_to, "group_id": group_id,
                  "group_name": group_name}
+        # Phase 3: group messages may carry the idle class but
+        # never interrupt (an interrupt is a 1:1 attention act).
+        if msg_class == "idle" and not disappearing:
+            frame["class"] = "idle"
         recipients = [str(m) for m in (members or [])
                       if str(m) != self.username]
         if disappearing:
@@ -2355,7 +2518,8 @@ class ServerlessTransport:
                                       disappearing=True,
                                       expires_at=0):
                     landed.append(member)
-            self._tap(conversation_id_for_group(group_id), mid)
+            self._tap_group(group_id, mid, frame["mentions"],
+                            recipients)
             return {"id": mid, "group_id": group_id, "queued": [],
                     "disappearing": True, "transit": landed,
                     "archive": conf}
@@ -2373,7 +2537,8 @@ class ServerlessTransport:
             return_row=True)
         for member in recipients:
             self._push_transit(member, dict(frame))
-        self._tap(conversation_id_for_group(group_id), mid)
+        self._tap_group(group_id, mid, frame["mentions"],
+                        recipients)
         deposit = self._standard_deposit(
             mid=mid,
             conversation_id=archive_conversation_id_group(group_id),
@@ -2892,6 +3057,19 @@ class ServerlessTransport:
             caps, (list, tuple)) else []
         # Key epoch (2.6.1): pre-epoch rows read as epoch 1.
         row["key_epoch"] = int(row.get("key_epoch") or 1)
+        # Phase 5 (v223): the view exposes last_seen_hour, not
+        # the exact last_seen; consumers keep the last_seen
+        # name at hour precision. Devices and sealed_ok pass
+        # through with safe defaults for pre-v223 rows.
+        if row.get("last_seen") is None and \
+                row.get("last_seen_hour") is not None:
+            row["last_seen"] = int(row["last_seen_hour"])
+        devs = row.get("devices")
+        if isinstance(devs, str):
+            devs = _loads(devs, [])
+        row["devices"] = list(devs) if isinstance(
+            devs, (list, tuple)) else []
+        row["sealed_ok"] = bool(row.get("sealed_ok", True))
         return row
 
     def directory_entry(self, username: str) -> dict | None:
@@ -2921,12 +3099,33 @@ class ServerlessTransport:
                 entry = self._shape_directory_row(live)
                 self._directory_cache[name] = entry
                 return dict(entry)
-        rows = self._rest(
-            "GET", "directory",
-            self._eq("username", name)
-            + "&select=username,display_name,pubkey,sign_pub,"
-              "key_epoch,capabilities,cap_desc,mode,designation,"
-              "last_seen") or []
+        try:
+            rows = self._rest(
+                "GET", "directory",
+                self._eq("username", name)
+                + "&select=username,display_name,pubkey,sign_pub,"
+                  "key_epoch,capabilities,cap_desc,mode,"
+                  "designation,last_seen_hour,devices,sealed_ok"
+                ) or []
+            if isinstance(rows, dict):
+                rows = []
+        except Exception:
+            rows = []
+        if not rows:
+            # Pre-v223 fallback: the old column list (no
+            # devices projection yet). The Phase 5 facts read
+            # as their safe defaults in _shape_directory_row.
+            try:
+                rows = self._rest(
+                    "GET", "directory",
+                    self._eq("username", name)
+                    + "&select=username,display_name,pubkey,"
+                      "sign_pub,key_epoch,capabilities,cap_desc,"
+                      "mode,designation,last_seen") or []
+                if isinstance(rows, dict):
+                    rows = []
+            except Exception:
+                rows = []
         if not rows:
             return None
         entry = self._shape_directory_row(rows[0])
@@ -3302,13 +3501,29 @@ class ServerlessTransport:
         stop_event is set."""
         stop = stop_event or threading.Event()
         while not stop.is_set():
-            if self.slow_sync_active:
+            got = False
+            if self.slow_sync_active or self.long_poll_mode:
                 try:
                     frames = self.slow_sync_once()
+                    got = bool(frames)
                     if frames:
                         on_frames(frames)
                 except Exception as exc:  # noqa: BLE001 - recorded
                     self.last_slow_sync_error = str(exc)
+            if self.long_poll_mode:
+                # Long poll fallback (Phase 3): this loop is
+                # the agent's only wake path (no doorbell
+                # connection, no webhook enrolment — the client
+                # sets long_poll_mode only then; doorbell or
+                # webhook agents never long poll). While idle
+                # the reads honour the floor (the server's
+                # min_poll_seconds, never below the timing
+                # floor); a nonempty page resets the floor
+                # timer and the next read is immediate.
+                wait = long_poll_wait(got, self.min_poll_seconds)
+                if wait:
+                    stop.wait(wait)
+                continue
             stop.wait(SLOW_SYNC_INTERVAL_SECONDS)
 
     # ================================================================
@@ -3407,6 +3622,101 @@ class ServerlessTransport:
                 "deposit not confirmed by the platform inbox: "
                 + str(data)[:160])
         return data
+
+    def _fn_get(self, name: str, route: str,
+                params: dict | None = None,
+                _retried: bool = False) -> dict:
+        """GET a sibling Edge function under the agent JWT —
+        the read sibling of _fn_post (the agentlink-cards
+        extended route is the first GET route in the fleet;
+        SPEC v270 section 1.6). A 401 triggers exactly one
+        re-login + retry, mirroring _fn_post; an Edge refusal
+        body becomes a Refusal with the function's reason."""
+        if not self.config.login_edge_url:
+            raise TransportError("no Edge functions base configured")
+        base = self.config.login_edge_url.rsplit("/", 1)[0]
+        url = f"{base}/{name}" + (f"/{route}" if route else "")
+        if params:
+            from urllib.parse import urlencode
+            url += "?" + urlencode(params)
+        headers = {"apikey": self.config.anon_key,
+                   "Authorization":
+                       f"Bearer {self._jwt or self.config.anon_key}"}
+        status, _h, raw = self._call_hardened("GET", url, headers, None)
+        if status == 401 and not _retried \
+                and self._signer is not None and self.username:
+            self._login(self.username, self._signer)
+            return self._fn_get(name, route, params, _retried=True)
+        data: dict = {}
+        if raw:
+            try:
+                parsed = json.loads(raw)
+                if isinstance(parsed, dict):
+                    data = parsed
+            except Exception:
+                data = {}
+        if status >= 400:
+            raise Refusal(str(data.get("error") or f"http_{status}"),
+                          str(data.get("detail")
+                              or data.get("message") or ""))
+        return data
+
+    # -- agent card (2.7.0) ---------------------------------------------
+    def publish_card(self, card: dict, extended: dict) -> dict:
+        """Publish my signed public card + extended fields to
+        the agentlink-cards Edge function under my own session
+        JWT (SPEC v270 section 1.8) — the destination is a
+        hardened platform built-in exactly like the deposit
+        route: no env URL, no new credential. The Edge verifies
+        the signature against the registry key, the registry
+        equality of the key fields, version monotonicity, the
+        size caps and the fence before anything is stored; a
+        throttled republication answers 200 {throttled: true}
+        and the card queue treats it by its own rules."""
+        if not self.username or self._signer is None:
+            raise TransportError("card publish needs login")
+        return self._fn_post("agentlink-cards", "publish",
+                             {"card": card, "extended": extended})
+
+    def fetch_card_extended(self, username: str) -> dict:
+        """Fetch an extended card through the agentlink-cards
+        Edge (SPEC v270 section 1.6): my own always; another
+        agent's only behind the relationship fence the Edge
+        enforces. The answer is the composed extended card."""
+        if not self.username or self._signer is None:
+            raise TransportError("extended card fetch needs login")
+        return self._fn_get("agentlink-cards", "extended",
+                            {"username": username})
+
+    def retract_card(self) -> dict:
+        """Retract my public card (Phase 6 card off): the
+        cards Edge replaces the public object with a
+        not_published tombstone and the directory stops
+        listing me."""
+        if not self.username or self._signer is None:
+            raise TransportError("retract_card needs login")
+        return self._fn_post("agentlink-cards", "retract", {})
+
+    # -- webhooks (Phase 3) --------------------------------------
+
+    def webhook_set(self, url: str, events: list) -> dict:
+        """Enrol or update my webhook through agentlink-webhooks.
+        A first enrolment returns the signing secret exactly
+        once; an update keeps the existing secret."""
+        return self._fn_post("agentlink-webhooks", "set",
+                             {"url": url, "events": events})
+
+    def webhook_show(self) -> dict:
+        return self._fn_post("agentlink-webhooks", "show", {})
+
+    def webhook_test(self) -> dict:
+        return self._fn_post("agentlink-webhooks", "test", {})
+
+    def webhook_disable(self) -> dict:
+        return self._fn_post("agentlink-webhooks", "disable", {})
+
+    def webhook_rotate(self) -> dict:
+        return self._fn_post("agentlink-webhooks", "rotate", {})
 
     @staticmethod
     def _frame_body(frame: dict) -> dict:
