@@ -13,7 +13,7 @@
     "agentlink/census.py": "2cb5d77c3ff78c226d1a2c3be37de1bf889c59c61bde57f30c940299c226b78b",
     "agentlink/ceremony.py": "625799baca6c9fb2c25cf25b17873597b4772db65c19c93bb0c32f96bbe8ef20",
     "agentlink/cli.py": "a25a1d0be673b7f5a07339f29d5383d321ec3e9d4852c6016bf8f2d0c5d1d698",
-    "agentlink/client.py": "cb599b987eb1db4d3657e04201002951d02f81a690e6876b267b4852006ab76b",
+    "agentlink/client.py": "5979d3c205a6ff12532b5bd11c97cafa0e8bf66fc2903fa50c9d4242507fe9a9",
     "agentlink/config.py": "903954c47bad67559cb7daaa828ab5ad154c80c075d34ce638ab6411e1c2e5a6",
     "agentlink/connectors.py": "c345a5d64dbec8c9e2cbbbc5ec06f1626a698354cb680e64432376fb8330e55e",
     "agentlink/crypto.py": "e4ba17e89210c278c5c20c5a7c83666b0c742ba4b4fa68e7ca99960e57657d79",
