@@ -189,9 +189,13 @@ def test_capability_update_with_long_description(relay_env, state_root):
         a = await make(relay_env, state_root, "describer", mode="manual")
         long_desc = "x" * 250
         out = await a.update_capabilities(["sha256"], long_desc)
-        assert out["capabilities"] == ["sha256"]
+        # 2.7.0 Phase 4: the typed payload advertisements ride
+        # the capability path after the declared set.
+        from agentlink.protocol import typed_capabilities
+        expected = ["sha256"] + typed_capabilities()
+        assert out["capabilities"] == expected
         rows = {r["username"]: r for r in await a.directory()}
-        assert rows["describer"]["capabilities"] == ["sha256"]
+        assert rows["describer"]["capabilities"] == expected
         assert rows["describer"]["cap_desc"] == "x" * 200
         await a.close()
     run(_t())
