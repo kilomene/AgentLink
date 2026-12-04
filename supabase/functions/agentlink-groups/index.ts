@@ -77,6 +77,9 @@ const GROUP_SETTINGS_KEYS = [
   "add_members",
   "assign_work",
   "vault_add",
+  // Phase 4: the wake mode ("all" default, or "mentions" for
+  // wait for mention). Rides the settings jsonb; no migration.
+  "wake",
 ];
 
 function randomHex(n: number): string {
@@ -545,6 +548,14 @@ async function routeSettings(
   const incoming = (body.settings ?? {}) as Record<string, unknown>;
   for (const key of GROUP_SETTINGS_KEYS) {
     const value = incoming[key];
+    if (key === "wake") {
+      // Phase 4: the wake toggle's own value fence, and the
+      // change is a group_event (membershipEvent below).
+      if (value === "all" || value === "mentions") {
+        merged[key] = value;
+      }
+      continue;
+    }
     if (value === "everyone" || value === "admins_only") {
       merged[key] = value;
     }
