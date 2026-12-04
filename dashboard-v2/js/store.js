@@ -7,7 +7,7 @@
 // conversation is "unread" when content arrives while it is not the
 // open one; opening it clears the badge. Baselines are set at load,
 // so history never masquerades as new mail.
-import { CONTENT_KINDS, convKeyOf, itemOf, partiesTest } from "./data.js";
+import { CONTENT_KINDS, convKeyOf, itemOf, partiesTest, auditCatOf } from "./data.js";
 import { computeTrust } from "./trust.js";
 import { OWNER_SEAT } from "./util.js";
 
@@ -103,6 +103,16 @@ export const store = {
     if(r.seq) this.seenAuditSeq.add(r.seq);
     d.auditAsc.push(r);
     d.activity.unshift(r);
+    // The exact totals ride along: every applied row is one
+    // more event in the total and in its category, so the
+    // Activity summary stays exact without a recount.
+    if(typeof d.activityTotal === "number"){
+      d.activityTotal++;
+      if(d.activityCats){
+        const c = auditCatOf(r.kind);
+        if(typeof d.activityCats[c] === "number") d.activityCats[c]++;
+      }
+    }
     emit("activity", r);
     if(!CONTENT_KINDS.has(r.kind)) return;
     const key = convKeyOf(r);
@@ -130,6 +140,27 @@ export const store = {
     }
     if(this.openConvKey === key) this.readMark.set(key, Math.max(this.readMark.get(key) || 0, item.ts));
     emit("conversations", { key, item, conv });
+  },
+
+  // Absorb one older activity page (the Activity view's Show
+  // more): rows arrive newest first and are all older than
+  // the loaded tail, so they append to the desc feed and the
+  // asc archive in order; their seqs join the dedupe baseline
+  // so a later drain never re-feeds them.
+  absorbActivityPage(rows){
+    const d = this.data; if(!d || !rows || !rows.length) return;
+    const have = new Set(d.activity.map(r => Number(r.seq)));
+    const fresh = rows.filter(r => !have.has(Number(r.seq)));
+    if(!fresh.length) return;
+    for(const r of fresh) if(r.seq) this.seenAuditSeq.add(Number(r.seq));
+    d.activity.push(...fresh);
+    // The feed is newest first; a page is older than the
+    // window but NEWER than the content history's tail, so
+    // appending alone would strand it out of order at the
+    // bottom. Keep the one ordering the feed renders by.
+    d.activity.sort((a, b) => Number(b.seq) - Number(a.seq));
+    d.auditAsc.push(...fresh);
+    d.auditAsc.sort((a, b) => a.seq - b.seq);
   },
 
   applyQueue(r){
