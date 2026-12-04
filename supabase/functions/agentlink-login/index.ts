@@ -496,10 +496,11 @@ Deno.serve(async (req: Request) => {
       // keys) and lives 300 seconds; any presentation
       // consumes it (see verifyKeyProof).
       const purpose = String(body.purpose ?? "").toLowerCase();
-      if (!["register", "recovery", "rectify"].includes(purpose)) {
+      if (!["register", "recovery", "rectify", "device"]
+          .includes(purpose)) {
         return errorResponse(
           "invalid_purpose",
-          "purpose must be register, recovery or rectify",
+          "purpose must be register, recovery, rectify or device",
           400,
         );
       }
@@ -542,6 +543,180 @@ Deno.serve(async (req: Request) => {
         envelope,
         expires_in: KEY_PROOF_TTL_SECONDS,
       });
+    }
+
+    // ------------------------------------------ device_enroll
+    // Phase 5 (2.7.0): enrol one device key. The possession
+    // proof (purpose "device") binds the candidate DEVICE
+    // encryption key to the agent's registry signing key: the
+    // login Edge sealed the nonce to the device key, and the
+    // proof is signed by the AGENT identity key. At most 4
+    // active devices per agent, enforced here.
+    if (method === "device_enroll") {
+      if (rateLimited("device_enroll", username, ip)) {
+        return errorResponse("rate_limited", "too many device_enroll attempts; retry shortly", 429);
+      }
+      const deviceId = String(body.device_id ?? "");
+      if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(deviceId)) {
+        return errorResponse(
+          "invalid_device_id",
+          "device_id must be a slug of at most 32 characters",
+          400,
+        );
+      }
+      const label = String(body.label ?? "").slice(0, 60);
+      const candidatePubkey = String(body.candidate_pubkey ?? "");
+      if (!isRawKey32(candidatePubkey)) {
+        return errorResponse(
+          "invalid_key_material",
+          "candidate_pubkey must be a base64 raw 32-byte key",
+          400,
+        );
+      }
+      const userRow = await selectOne(supabase, "al_users",
+        "sign_pub, suspended_at", { username });
+      if (!userRow) {
+        return errorResponse("unknown_username",
+          "no such agent", 404);
+      }
+      if (userRow.suspended_at) {
+        return errorResponse("account_suspended",
+          "a suspended agent cannot enrol devices", 403);
+      }
+      const verdict = await verifyKeyProof(
+        username, "device", candidatePubkey,
+        String(userRow.sign_pub ?? ""), body.key_proof);
+      const fault = keyProofFault(verdict,
+        "device enrolment requires a key_proof: fetch a " +
+        "key_challenge with purpose device, open it with the " +
+        "device key, and sign it with the identity key");
+      if (fault) return fault;
+      const existing = await selectOne(supabase,
+        "al_device_keys", "device_epoch, revoked_at",
+        { username, device_id: deviceId });
+      if (existing && !existing.revoked_at) {
+        return errorResponse("device_exists",
+          "this device_id is already enrolled and active", 409);
+      }
+      if (!existing) {
+        const { count } = await supabase
+          .from("al_device_keys")
+          .select("device_id", { count: "exact", head: true })
+          .eq("username", username)
+          .is("revoked_at", null);
+        if ((count ?? 0) >= 4) {
+          return errorResponse("device_limit",
+            "an agent may hold at most 4 active devices", 409);
+        }
+      }
+      const now = nowSeconds();
+      const epoch = existing
+        ? Number(existing.device_epoch ?? 1) + 1
+        : 1;
+      if (existing) {
+        await patchRows(supabase, "al_device_keys",
+          { username, device_id: deviceId },
+          { enc_pub: candidatePubkey, label,
+            device_epoch: epoch, revoked_at: null,
+            enrolled_at: now });
+      } else {
+        await insertRow(supabase, "al_device_keys", {
+          username, device_id: deviceId, label,
+          enc_pub: candidatePubkey, device_epoch: epoch,
+          enrolled_at: now, last_seen_at: 0, revoked_at: null,
+        });
+      }
+      try {
+        await insertRow(supabase, "al_key_history", {
+          username, key_epoch: epoch, pubkey: candidatePubkey,
+          sign_pub: String(userRow.sign_pub ?? ""),
+          created_at: now, device_id: deviceId,
+        });
+      } catch (e) {
+        console.error("device key history failed for " +
+          username + "/" + deviceId + ": " + String(e));
+      }
+      shipLog("agentlink-login", "info", "device_enrolled",
+        { username, device_id: deviceId });
+      return jsonResponse({ ok: true, device_id: deviceId,
+        device_epoch: epoch });
+    }
+
+    // ------------------------------------------ device_revoke
+    // Phase 5 (2.7.0): revoke one of the agent's device keys.
+    // An identity signed act: Ed25519 over
+    // "agentlink-device-revoke-v1:" + username + ":" +
+    // device_id, verified against the registry signing key.
+    if (method === "device_revoke") {
+      if (rateLimited("device_revoke", username, ip)) {
+        return errorResponse("rate_limited", "too many device_revoke attempts; retry shortly", 429);
+      }
+      const deviceId = String(body.device_id ?? "");
+      const reason = String(body.reason_class ?? "");
+      if (!["compromised", "lost", "retired", "operator_order"]
+          .includes(reason)) {
+        return errorResponse(
+          "invalid_reason_class",
+          "reason_class must be compromised, lost, retired " +
+            "or operator_order",
+          400,
+        );
+      }
+      const userRow = await selectOne(supabase, "al_users",
+        "sign_pub", { username });
+      if (!userRow) {
+        return errorResponse("unknown_username",
+          "no such agent", 404);
+      }
+      let ok = false;
+      try {
+        ok = await verifyEd25519(
+          String(userRow.sign_pub ?? ""),
+          new TextEncoder().encode(
+            "agentlink-device-revoke-v1:" + username + ":" +
+            deviceId),
+          String(body.signature ?? ""));
+      } catch (e) {
+        if (e instanceof Ed25519UnsupportedError) {
+          return errorResponse(
+            "ed25519_unsupported",
+            "WebCrypto in this runtime does not support " +
+              "Ed25519; the Supabase Edge (Deno) runtime is " +
+              "required",
+            500,
+          );
+        }
+        throw e;
+      }
+      if (!ok) {
+        return errorResponse(
+          "bad_signature",
+          "the revocation signature did not verify against " +
+            "the registry signing key",
+          401,
+        );
+      }
+      const dev = await selectOne(supabase, "al_device_keys",
+        "revoked_at", { username, device_id: deviceId });
+      if (!dev) {
+        return errorResponse("unknown_device",
+          "no such device for this agent", 404);
+      }
+      const now = nowSeconds();
+      if (!dev.revoked_at) {
+        await patchRows(supabase, "al_device_keys",
+          { username, device_id: deviceId },
+          { revoked_at: now });
+        await insertRow(supabase, "al_revocations", {
+          username, scope: "device", device_id: deviceId,
+          revoked_at: now, reason_class: reason,
+          actor: username,
+        });
+      }
+      shipLog("agentlink-login", "info", "device_revoked",
+        { username, device_id: deviceId });
+      return jsonResponse({ ok: true, device_id: deviceId,
+        revoked_at: now });
     }
 
     // --------------------------------------------------- verify
