@@ -1,0 +1,109 @@
+{
+  "decision_request_ok": {
+    "payload_type": "decision_request",
+    "payload_version": 1,
+    "payload": {
+      "question": "Ship it?",
+      "options": [
+        {
+          "id": "yes",
+          "label": "Yes"
+        },
+        {
+          "id": "no",
+          "label": "No"
+        }
+      ],
+      "multi": false,
+      "expires_at": null
+    },
+    "expect": true
+  },
+  "decision_request_bad_option": {
+    "payload_type": "decision_request",
+    "payload_version": 1,
+    "payload": {
+      "question": "Ship it?",
+      "options": [
+        {
+          "id": "Bad Id",
+          "label": "Yes"
+        }
+      ],
+      "multi": false,
+      "expires_at": null
+    },
+    "expect": false
+  },
+  "decision_response_ok": {
+    "payload_type": "decision_response",
+    "payload_version": 1,
+    "payload": {
+      "choice_ids": [
+        "yes"
+      ]
+    },
+    "expect": true
+  },
+  "data_request_ok": {
+    "payload_type": "data_request",
+    "payload_version": 1,
+    "payload": {
+      "schema_id": "nova.fleet.count",
+      "schema": {
+        "type": "object",
+        "properties": {
+          "n": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "n"
+        ]
+      },
+      "reason": "census",
+      "expires_at": null
+    },
+    "expect": true
+  },
+  "data_request_remote_ref": {
+    "payload_type": "data_request",
+    "payload_version": 1,
+    "payload": {
+      "schema_id": "nova.fleet.count",
+      "schema": {
+        "$ref": "https://evil.example/x"
+      },
+      "reason": "census",
+      "expires_at": null
+    },
+    "expect": false
+  },
+  "data_response_ok": {
+    "payload_type": "data_response",
+    "payload_version": 1,
+    "payload": {
+      "schema_id": "nova.fleet.count",
+      "data": {
+        "n": 3
+      }
+    },
+    "expect": true
+  },
+  "future_version": {
+    "payload_type": "decision_request",
+    "payload_version": 99,
+    "payload": {
+      "question": "Ship it?",
+      "options": [
+        {
+          "id": "yes",
+          "label": "Yes"
+        }
+      ],
+      "multi": false,
+      "expires_at": null
+    },
+    "expect": false
+  }
+}
