@@ -1402,7 +1402,12 @@ def test_all_opener_sites_route_through_call_opener():
     # call site routes through _call_hardened.
     assert src.count("self._opener(") == 1
     assert src.count("self._call_opener(") == 1
-    assert src.count("self._call_hardened(") == 5
+    # 5 call sites through 2.6.2; 2.7.0 adds the sixth: the
+    # _fn_get sibling (the cards extended route is the first
+    # GET route in the fleet) — it routes through
+    # _call_hardened like every other site, which is the
+    # pin's whole point.
+    assert src.count("self._call_hardened(") == 6
 
 
 def test_login_carries_enrollment_key_from_verify_reply():
