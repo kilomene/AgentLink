@@ -153,6 +153,11 @@ async function routeKeyMismatch(req: Request): Promise<Response> {
   const now = Math.floor(Date.now() / 1000);
   const messageId = String(body.message_id ?? "");
   const recipientEpoch = Number(body.recipient_epoch ?? 0);
+  // Phase 5: kind "device_downgrade" is the same signal with
+  // a different healing instruction (reseal to the device
+  // set). Anything else reads as the v217 kind.
+  const signalKind = String(body.kind ?? "") ===
+    "device_downgrade" ? "device_downgrade" : "key_mismatch";
   if (!messageId || !Number.isInteger(recipientEpoch) ||
       recipientEpoch < 1) {
     return json({
@@ -197,6 +202,7 @@ async function routeKeyMismatch(req: Request): Promise<Response> {
       sender,
       recipient_epoch: recipientEpoch,
       created_at: now,
+      kind: signalKind,
     });
   let deduped = false;
   if (insertError) {
@@ -254,6 +260,7 @@ async function routeKeyMismatch(req: Request): Promise<Response> {
         sanitizeKey(itemId), {
         frame: {
           type: "key_mismatch",
+          kind: signalKind,
           message_id: messageId,
           from: me,
           recipient_epoch: recipientEpoch,
@@ -294,6 +301,55 @@ function capsArray(value: unknown): string[] {
   return Array.isArray(caps) ? caps.map((c) => String(c)) : [];
 }
 
+// ------------------------------------------------- interrupt_hit
+// Agent route (2.7.0, Phase 3): the interrupt priority class
+// fence. {recipient} -> {allowed}. Interrupt sends are rate
+// limited per (sender, recipient) through al_rate_counters at
+// 10 per hour with a burst of 3 per minute; the client calls
+// this BEFORE queueing an interrupt and silently downgrades
+// to normal when the answer is no (never drops the message).
+async function routeInterruptHit(req: Request): Promise<Response> {
+  if (req.method !== "POST") {
+    return json({ error: "method_not_allowed" }, 405);
+  }
+  const claims = await verifyAgentJwt(bearerToken(req));
+  if (!claims?.username) {
+    return json({ error: "unauthorized" }, 401);
+  }
+  const me = claims.username;
+  const suspended = await suspendedRefusal(supabase, me);
+  if (suspended) return suspended;
+  const parsed = await readJsonBody(req, CAP_CONTROL);
+  if (parsed.response) return parsed.response;
+  const recipient = String(parsed.body.recipient ?? "");
+  if (!recipient) {
+    return json({ error: "invalid_request",
+      detail: "recipient is required" }, 400);
+  }
+  const now = Math.floor(Date.now() / 1000);
+  const hit = async (key: string, windowS: number, limit: number) => {
+    const { data, error } = await supabase.rpc("al_rate_hit", {
+      p_key: key,
+      p_window_start: Math.floor(now / windowS) * windowS,
+      p_limit: limit,
+    });
+    if (error) throw new Error(error.message);
+    return data !== false;
+  };
+  try {
+    const burst = await hit(
+      `interrupt-burst:${me}:${recipient}`, 60, 3);
+    const hourly = burst && await hit(
+      `interrupt:${me}:${recipient}`, 3600, 10);
+    return json({ ok: true, allowed: Boolean(burst && hourly) });
+  } catch (e) {
+    // The fence fails CLOSED to a downgrade, never to a drop:
+    // the client treats an error here as "not allowed".
+    return json({ ok: false, allowed: false,
+      error: "fence_unavailable", detail: String(e) }, 200);
+  }
+}
+
 Deno.serve(async (req: Request) => {
   const url = new URL(req.url);
   const path = url.pathname.replace(/^.*agentlink-api/, "") || "/";
@@ -306,6 +362,10 @@ Deno.serve(async (req: Request) => {
   // operator bearer below - it bypasses the operator check.
   if (path === "/key_mismatch") {
     return await routeKeyMismatch(req);
+  }
+  // Agent route (2.7.0, Phase 3): the interrupt priority fence.
+  if (path === "/interrupt_hit") {
+    return await routeInterruptHit(req);
   }
   if (!(await authed(req))) {
     return json({ error: "unauthorized" }, 401);
