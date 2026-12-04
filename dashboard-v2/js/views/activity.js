@@ -1,4 +1,5 @@
 import { esc, pt, ptime, table, states, fail, pill } from "../util.js";
+import { auditCatOf as catOf } from "../data.js";
 
 // Alerts & Activity: fleet alerts (pushed live) and the full
 // transmission feed — who is sending what to whom, as it happens.
@@ -8,13 +9,9 @@ let unsubs = [];
 export function destroy(){ unsubs.forEach(u => u && u()); unsubs = []; }
 
 const CATS = [["all", "All"], ["message", "Messages"], ["work", "Work"], ["grant", "Grants"], ["room", "Rooms"], ["other", "Other"]];
-function catOf(kind){
-  if(kind.includes("message")) return "message";
-  if(kind.startsWith("work") || kind.startsWith("delivery")) return "work";
-  if(kind.includes("grant")) return "grant";
-  if(kind.includes("room")) return "room";
-  return "other";
-}
+// The category classifier is data.js auditCatOf, shared with
+// the server side category counts and the store's live
+// increments (one definition, so the summary cannot drift).
 
 export async function render(root, ctx){
   states(root);
@@ -51,10 +48,27 @@ export async function render(root, ctx){
     ' <span class="pill ' + (r.evidence ? "verified" : "claimed") + '">' + esc(r.evidence || "claimed") + '</span></div><span class="ftime">' + pt(r.ts) + "</span></div>";
   const summary = root.querySelector(".summary");
   const paintSummary = () => {
-    const act = ctx.store.data.activity;
+    const d = ctx.store.data;
+    // Exact totals from the count-only reads (kept current by
+    // the store's live increments); the loaded set is only the
+    // latest window now, so counting it would understate the
+    // fleet's history. When the counts could not be read the
+    // view falls back to counting its loaded rows, as before.
+    if(typeof d.activityTotal === "number" && d.activityCats){
+      summary.innerHTML = table([["Category", c => c[0]], ["Events", c => String(c[1])]],
+        CATS.slice(1).map(([k, label]) => [label, d.activityCats[k] || 0]).concat([["Total", d.activityTotal]]));
+      return;
+    }
+    const act = d.activity;
     summary.innerHTML = table([["Category", c => c[0]], ["Events loaded", c => String(c[1])]],
       CATS.slice(1).map(([k, label]) => [label, act.filter(r => catOf(r.kind) === k).length]).concat([["Total", act.length]]));
   };
+  // Older history exists beyond the loaded window exactly
+  // when the loaded rows are fewer than the counted total
+  // (unfiltered view only: filters run over the loaded set).
+  const moreHistory = () => cat === "all" && !query
+    && typeof ctx.store.data.activityTotal === "number"
+    && ctx.store.data.activity.length < ctx.store.data.activityTotal;
   const paintFeed = () => {
     paintSummary();
     const all = ctx.store.data.activity.filter(r =>
@@ -62,12 +76,31 @@ export async function render(root, ctx){
       (!query || (r.actor + " " + r.target + " " + r.kind + " " + r.group_id).toLowerCase().includes(query)));
     feed.innerHTML = all.slice(0, shown).map(rowHtml).join("") || '<p class="state">Nothing matches.</p>';
     count.textContent = "showing " + Math.min(shown, all.length) + " of " + all.length + " loaded events";
-    moreBtn.style.display = all.length > shown ? "" : "none";
+    moreBtn.style.display = (all.length > shown || moreHistory()) ? "" : "none";
   };
   chips.forEach(b => b.onclick = () => { cat = b.dataset.cat; shown = 120; syncChips(); paintFeed(); });
   afChips.forEach(b => b.onclick = () => { alertFilter = b.dataset.af; syncChips(); paintAlerts(); });
   search.addEventListener("input", () => { query = search.value.trim().toLowerCase(); shown = 120; paintFeed(); });
-  moreBtn.onclick = () => { shown += 200; paintFeed(); };
+  moreBtn.onclick = async () => {
+    shown += 200;
+    // Page older history in on demand instead of having
+    // downloaded the whole archive up front: one light page
+    // of 400 older rows per click, absorbed into the store.
+    // (The click used to page only when the display count
+    // outgrew the loaded set, but the loaded set unions the
+    // full content history, so that day never came and the
+    // archive below the window stayed unreachable.)
+    if(moreHistory()){
+      moreBtn.disabled = true;
+      try{
+        const loaded = ctx.store.data.activity;
+        const page = await ctx.activityPage(loaded[loaded.length - 1].seq, 400);
+        if(page && page.length) ctx.store.absorbActivityPage(page);
+      }catch(_){ /* the button stays; a later click retries */ }
+      moreBtn.disabled = false;
+    }
+    paintFeed();
+  };
   syncChips(); paintAlerts(); paintFeed();
   unsubs.push(ctx.bus.on("activity", () => paintFeed()));
   unsubs.push(ctx.bus.on("alerts", () => paintAlerts()));
