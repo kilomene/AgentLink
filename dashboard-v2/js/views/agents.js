@@ -1,6 +1,6 @@
 import { esc, pt, table, states, empty, fail, avatar, pill } from "../util.js";
 import { activenessState } from "../activeness.js";
-import { fetchManifestVersion } from "../data.js";
+import { fetchManifestVersion, refreshCardFacts } from "../data.js";
 
 // Agents: roster with live presence. Presence truth is the
 // hyper-sensitive ladder (online / suspect / offline are three
@@ -28,10 +28,10 @@ const LIVENESS_STALE_S = 180;
 function fmtAge(s){
   if(s === null || s === undefined || !isFinite(s)) return "never";
   s = Math.max(0, Math.floor(s));
-  if(s < 90) return s + "s ago";
-  if(s < 5400) return Math.floor(s / 60) + "m ago";
-  if(s < 172800) return Math.floor(s / 3600) + "h ago";
-  return Math.floor(s / 86400) + "d ago";
+  if(s < 90) return s + "s";
+  if(s < 5400) return Math.floor(s / 60) + "m";
+  if(s < 172800) return Math.floor(s / 3600) + "h";
+  return Math.floor(s / 86400) + "d";
 }
 function nodeAsOfS(node, now){
   const raw = Number(node && node.as_of || 0);
@@ -50,7 +50,7 @@ function lifeSignCell(r, now){
     daemonOnly = !!node.daemon_only;
     const asOf = nodeAsOfS(node, now);
     stale = !asOf || (now - asOf) > LIVENESS_STALE_S;
-    source = stale ? "live node stale " + fmtAge(now - asOf) : "live";
+    source = stale ? "live node stale " + fmtAge(now - asOf) + " ago" : "live";
   } else if(rec && rec.grade){
     grade = String(rec.grade);
     const dAt = Number(rec.last_daemon_receipt_at || 0);
@@ -58,7 +58,7 @@ function lifeSignCell(r, now){
     if(rAt >= dAt && rAt > 0){ tier = "runtime"; proofAt = rAt; }
     else if(dAt > 0){ tier = "daemon"; proofAt = dAt; }
     daemonOnly = !!rec.daemon_only;
-    source = "recorded " + fmtAge(now - Number(rec.updated_at || 0));
+    source = "recorded " + fmtAge(now - Number(rec.updated_at || 0)) + " ago";
   }
   if(!grade){
     const dS = (node && node.dossier_status) || (rec && rec.dossier_status) || "missing";
@@ -70,7 +70,7 @@ function lifeSignCell(r, now){
   let html = '<span class="activeness activeness-' + cls + '">' +
     esc(grade.toLowerCase()) + (stale ? " (stale)" : "") + "</span>";
   html += '<br><small>' +
-    (tier ? esc(PROOF_LABEL[tier] || tier) + " " + fmtAge(now - proofAt)
+    (tier ? esc(PROOF_LABEL[tier] || tier) + " " + fmtAge(now - proofAt) + " ago"
           : "no proof on record") +
     (daemonOnly ? ' · <b>daemon-only</b>' : "") +
     '<br>judged by nature v' +
@@ -263,6 +263,13 @@ export async function render(root, ctx){
   // repaint once so the tags land without waiting for the next
   // bus event. Cached in data.js after the first fetch.
   fetchManifestVersion().then(v => { if(v && v !== manifestLatest){ manifestLatest = v; paint(); } }).catch(() => {});
+  // Card facts heal: when the initial load's cards read
+  // failed (data.cardsLoaded false), refetch and merge the
+  // facts here and repaint, so the card column populates
+  // from this view's own data load instead of waiting for a
+  // realtime resync to reload everything (2.7.0 walk).
+  if(d.cardsLoaded === false)
+    refreshCardFacts(ctx.store.data).then(ok => { if(ok) paint(); }).catch(() => {});
   const serversHost = root.querySelector(".servers");
   const paintServers = () => {
     const dd = ctx.store.data;
