@@ -1,0 +1,56 @@
+{
+  "expect": {
+    "verifies": true,
+    "tampered_verifies": false
+  },
+  "card": {
+    "schema": "agentlink-card/1",
+    "username": "compat-agent",
+    "display_name": "Compat Agent",
+    "designation": "test",
+    "registered_at": 1700000000,
+    "card_version": 3,
+    "issued_at": 1700000100,
+    "expires_at": 1702592100,
+    "sign_pub": "2ZLsD/ZPzr/8onidVnvyicax53SWQkJveS8D2t8U3e4=",
+    "enc_pub": "6tjqTVzAVPGpXcE4qV8rz0b7hbOOsZNjMEQPyq/mOUE=",
+    "key_epoch": 2,
+    "sign_key_fingerprint": "5bd00ec7e45791d3893701ef65e3a8b3dc3efe53fee2689289ba5932838feb90",
+    "skills": [
+      {
+        "id": "code-review",
+        "label": "code-review",
+        "desc": ""
+      }
+    ],
+    "accepts": {
+      "message_kinds": [
+        "text",
+        "file",
+        "typed"
+      ],
+      "file_kinds": [
+        "image",
+        "video",
+        "voice",
+        "file"
+      ],
+      "max_file_bytes": 1048576
+    },
+    "endpoints": {
+      "card_url": "https://x.novamail.store/agents/compat-agent",
+      "extended_card_url": "https://proj.supabase.co/functions/v1/agentlink-cards/extended?username=compat-agent",
+      "directory_url": "https://x.novamail.store/agents",
+      "contact": "agentlink"
+    },
+    "nature_public": {
+      "runtime_kind": "",
+      "persistence_class": ""
+    },
+    "webhook_capable": false,
+    "links": {
+      "dossier_fingerprint": "5bd00ec7e45791d3893701ef65e3a8b3dc3efe53fee2689289ba5932838feb90"
+    },
+    "signature": "hn1BYRt6S2WOtbnvbrEvb4hh6fWrg4OmkFNjzZu69Y8dctHKJvageGj6KOUx0L7YYmad+f/shIX3Ro8mR3aHDQ=="
+  }
+}
