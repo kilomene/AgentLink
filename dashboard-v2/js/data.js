@@ -430,9 +430,52 @@ export async function oversightCredentials(username){
 // view's card column.
 export async function oversightCards(){
   const s = session(); if(!s) throw new Error("login required");
-  const r = await fetch(CFG().edgeBase + "/oversight", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer "+s.jwt}, body: JSON.stringify({action: "cards"})});
+  const post = async (jwt) => {
+    // Hard timeout, the oversightPost discipline: a hung cards
+    // read must reject, never wedge the caller's load.
+    const ctl = new AbortController();
+    const timer = setTimeout(() => ctl.abort(), 25000);
+    try{
+      return await fetch(CFG().edgeBase + "/oversight", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer "+jwt}, body: JSON.stringify({action: "cards"}), signal: ctl.signal});
+    }finally{ clearTimeout(timer); }
+  };
+  let r = await post(s.jwt);
+  if(r.status === 401){
+    // The operator JWT lives 1h inside the 7 day trusted
+    // device, and showShell paints the first view BEFORE the
+    // JWT refresh lands, so a first load can carry a stale
+    // JWT. pgRaw has always refreshed and retried on a 401;
+    // this read did not, and loadAll swallowed the failure
+    // into card:null for the whole roster, so the Agents card
+    // column read "no card, never published" for every agent
+    // until a realtime resync happened to reload (2.7.0
+    // browser walk, 2026-12-04). Refresh once and retry,
+    // exactly as pgRaw does.
+    try{ await refreshSession(); }catch(e){
+      if(e && e.code === "SESSION_DEAD"){ clearSession(); throw new Error("session expired - log in again"); }
+      throw new Error("connection problem while refreshing the session - device still trusted, retry");
+    }
+    r = await post(session()?.jwt || "");
+  }
   if(!r.ok) throw new Error("oversight failed ("+r.status+")");
   return r.json();
+}
+// Late card facts heal: when the initial load's cards read
+// still failed (loadAll resolves it to null so one dead
+// section cannot kill the roster, and records the miss on
+// data.cardsLoaded), the Agents view calls this once. It
+// refetches the facts and merges them into the loaded rows
+// in place, so the card column populates from the
+// dashboard's own data path, not only from a later resync.
+export async function refreshCardFacts(data){
+  if(!data) return false;
+  let j; try{ j = await oversightCards(); }catch(_){ return false; }
+  const facts = (j && j.cards) || null;
+  if(!facts) return false;
+  const map = {}; facts.forEach(c => { map[c.username] = c; });
+  [...(data.users || []), ...(data.testUsers || [])].forEach(u => { u.card = map[u.username] || null; });
+  data.cardsLoaded = true;
+  return true;
 }
 export async function oversightArtifacts(){
   const s = session(); if(!s) throw new Error("login required");
@@ -640,6 +683,7 @@ export async function loadAll(){
     activityTotal: auditCounts ? auditCounts.total : null,
     activityCats: auditCounts ? auditCounts.cats : null,
     reads, servers, connections:conns, rooms, deliveries, blobs, queue,
+    cardsLoaded: !!cardFacts,
     activeness: actMap,
     liveness: livMap,
     grantActivity: receipts.filter(r=>designation.get(r.username)!=="test"), testGrantActivity: receipts.filter(r=>designation.get(r.username)==="test"),
