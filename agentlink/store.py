@@ -3428,7 +3428,7 @@ class Store:
         # here until the assigner (or a group admin) decides.
         "awaiting_approval": {"completed", "changes_requested",
                               "cancelled"},
-        "awaiting_agent": {"assigned"},
+        "awaiting_agent": {"assigned", "cancelled"},
         "covered": set(),
         "completed": set(),
         "cancelled": set(),
