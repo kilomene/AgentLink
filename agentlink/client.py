@@ -1419,6 +1419,8 @@ class Agent:
         # role, nickname, custom role, settings — updated the instant
         # a realtime event lands and fully re-synced on reconnect.
         self.memberships: dict[str, dict] = {}
+        self._membership_sync_lock = asyncio.Lock()
+        self._membership_sync_last = 0.0
         self.channel_roles: dict[str, str] = {}
         self.home_probe_count = 0
         self.connection_state = "connecting"
@@ -7313,6 +7315,84 @@ class Agent:
             if c["channel_id"] not in self._channel_keys:
                 await self._ensure_channel_key(c["channel_id"])
             await self._load_channel_key_archive(c["channel_id"])
+        self._heal_group_classes()
+
+    def _wake_demotes(self, msg: dict, gset: dict) -> bool:
+        """Phase 4 wait for mention: in a mentions group, a
+        message that does not mention me (and does not mention
+        all) surfaces at idle class. Interrupt is never
+        demoted. Pure rule, shared by takein and the heal."""
+        if str((gset or {}).get("wake") or "all") != "mentions":
+            return False
+        if msg.get("class") == "interrupt":
+            return False
+        mentions = msg.get("mentions") or []
+        return self.username not in mentions and \
+            "all" not in mentions
+
+    def _heal_group_classes(self) -> None:
+        """Recompute the surface class of stored group items
+        from the membership settings now known. Takein bakes
+        the class from the settings visible at that moment;
+        an item journaled before the first successful resync
+        (or while a resync was deferred by a transport fault)
+        would otherwise keep the default class forever, and a
+        mentions group's unmentioned backlog would surface at
+        normal class in defiance of the setting. Items whose
+        sender set a class (it rides the sealed meta) and
+        interrupt items are never touched."""
+        mb = getattr(self, "mailbox", None)
+        if mb is None:
+            return
+        try:
+            items = mb.all_items()
+        except Exception:
+            return
+        for item in items:
+            gid = item.get("group_id")
+            if not gid:
+                continue
+            if (item.get("meta") or {}).get("class"):
+                continue
+            if item.get("class") == "interrupt":
+                continue
+            gset = (self.memberships.get(gid) or {}).get(
+                "settings") or {}
+            want = "idle" if self._wake_demotes(item, gset) \
+                else "normal"
+            if item.get("class") != want:
+                item["class"] = want
+                try:
+                    mb.replace_msg(item)
+                except Exception:
+                    pass
+
+    async def _ensure_membership_known(self, group_id: str) \
+            -> None:
+        """One bounded membership resync when a group frame
+        arrives for a group the local view has never heard
+        of, so the takein class rule reads real settings
+        instead of the default. Single flight, 20 second
+        cooldown; a failed attempt leaves the default in
+        place and the resync heal repairs the stored class
+        once the settings land."""
+        if group_id in self.memberships:
+            return
+        lock = getattr(self, "_membership_sync_lock", None)
+        if lock is None:
+            return
+        async with lock:
+            if group_id in self.memberships:
+                return
+            now = time.time()
+            if now - getattr(self, "_membership_sync_last",
+                             0.0) < 20:
+                return
+            self._membership_sync_last = now
+            try:
+                await self._resync_memberships()
+            except Exception:
+                pass
 
     async def _record_repair(self, event: str, detail: str = "") -> None:
         rec = {"event": event, "detail": detail,
@@ -8725,14 +8805,15 @@ class Agent:
             # mentions group, unmentioned backlog surfaces at
             # idle class priority; mentioned messages keep
             # their class (normal unless the sender set one).
+            # A group the local view has never heard of gets
+            # one bounded resync first, so the rule reads the
+            # real settings instead of the default.
+            await self._ensure_membership_known(
+                frame["group_id"])
             gset = (self.memberships.get(frame["group_id"])
                     or {}).get("settings") or {}
-            if str(gset.get("wake") or "all") == "mentions":
-                mentions = frame.get("mentions") or []
-                if self.username not in mentions and \
-                        "all" not in mentions and \
-                        msg.get("class") != "interrupt":
-                    msg["class"] = "idle"
+            if self._wake_demotes(msg, gset):
+                msg["class"] = "idle"
         if isinstance(payload, dict) and payload.get("payload_type"):
             # Phase 4 typed payload: validate against the
             # registry. A valid one rides the message as
