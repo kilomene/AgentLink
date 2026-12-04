@@ -86,7 +86,9 @@ key; there is no client-side decryption anywhere in this tree.
   tick, nav badges, live-state pill, session keep-fresh.
 - `js/data.js` — session contract + all PostgREST reads + oversight
   calls; composes the conversations/activity/agents datasets.
-- `js/realtime.js` — the Realtime channel (supabase-js via esm.sh).
+- `js/realtime.js` — the Ably live feed (vendored PubSub device
+  SDK v3 in `js/vendor/`, compact audit doorbells drained through
+  the REST seq delta).
 - `js/store.js` — the live event store every view renders from.
 - `js/presence.js` — RTDB doorbell stream + activeness ladder.
 - `js/activeness.js`, `js/trust.js` — pure state/trust engines.
