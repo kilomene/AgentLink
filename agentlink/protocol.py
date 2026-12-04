@@ -114,6 +114,14 @@ Relay -> Client
     group_event    {id, group_id, event, actor, target?, group_name, ts}
     work_assigned  {work: {...}}
     work_update    {work: {...}, delivery?}
+                   (Phase 2 of the Advancement Programme: the work
+                   object may carry the waiting and cancelled states
+                   — status waiting_input or waiting_permission with
+                   waiting_on ("input" or "permission"), waiting_from
+                   and waiting_since, or status cancelled with
+                   cancelled_by and cancelled_at; the waiting detail
+                   and the cancel reason ride sealed in
+                   waiting_detail_enc and cancel_reason_enc)
     pong
 
 A *file* object is {name, kind: image|video|voice|file, mime, size,
@@ -150,7 +158,284 @@ MAX_FRAME = 2**26  # 64 MiB websocket frames (files ride base64 inline)
 #: of the queue. Every port of the removal contract (SQLite store,
 #: Supabase store, the account Edge) classifies by THIS set; the
 #: Edge's TypeScript copy is pinned against it by test.
-NOTICE_FRAME_TYPES = frozenset({"work_update", "read_receipt"})
+NOTICE_FRAME_TYPES = frozenset({"work_update", "read_receipt",
+                                "priority_message"})
+
+
+# ---------------------------------------------------------------
+# Typed payloads (Phase 4 of the Advancement Programme, 2.7.0).
+#
+# A typed payload rides INSIDE the sealed message body:
+# {payload_type, payload_version, payload, text} where text is
+# the sender generated human/legacy rendering. A receiver that
+# cannot support the type (or the version) shows the text; a
+# sender whose peer does not advertise the type sends the text
+# rendering as a plain message. No message is ever lost to a
+# version gap. New types arrive only by spec amendment; the
+# Edge and the relay treat typed bodies as opaque ciphertext.
+#
+# Negotiation: hello capabilities carry "typed:<type>@<max
+# version>" per supported type (typed_capabilities()).
+
+PAYLOAD_MAX_BYTES = 4096        # the payload object cap
+TYPED_BODY_MAX_BYTES = 16384    # the whole sealed body cap
+
+_SLUG_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,23}$")
+_SCHEMA_ID_RE = re.compile(
+    r"^[a-z0-9][a-z0-9_-]*(\.[a-z0-9][a-z0-9_-]*)+$")
+
+
+def _is_int(x) -> bool:
+    return isinstance(x, int) and not isinstance(x, bool)
+
+
+def _check_str(payload: dict, key: str, cap: int,
+               required: bool) -> str | None:
+    v = payload.get(key)
+    if v is None:
+        return f"{key} is required" if required else None
+    if not isinstance(v, str):
+        return f"{key} must be a string"
+    if len(v) > cap:
+        return f"{key} exceeds {cap} characters"
+    return None
+
+
+def _check_expires(payload: dict) -> str | None:
+    v = payload.get("expires_at")
+    if v is not None and not _is_int(v):
+        return "expires_at must be an epoch integer or null"
+    return None
+
+
+def _validate_decision_request(p: dict) -> str | None:
+    if not isinstance(p, dict):
+        return "payload must be an object"
+    err = _check_str(p, "question", 500, True)
+    if err:
+        return err
+    options = p.get("options")
+    if not isinstance(options, list) or not options:
+        return "options must be a non-empty list"
+    if len(options) > 8:
+        return "options is capped at 8"
+    for opt in options:
+        if not isinstance(opt, dict):
+            return "each option must be an object"
+        oid = opt.get("id")
+        if not isinstance(oid, str) or not _SLUG_RE.match(oid):
+            return "option id must be a slug of at most 24 chars"
+        err = _check_str(opt, "label", 80, True)
+        if err:
+            return "option " + err
+        err = _check_str(opt, "detail", 200, False)
+        if err:
+            return "option " + err
+    if "multi" in p and not isinstance(p.get("multi"), bool):
+        return "multi must be a boolean"
+    err = _check_expires(p)
+    if err:
+        return err
+    if "context_ref" in p and not isinstance(
+            p.get("context_ref"), str):
+        return "context_ref must be a string"
+    return None
+
+
+def _validate_decision_response(p: dict) -> str | None:
+    if not isinstance(p, dict):
+        return "payload must be an object"
+    ids = p.get("choice_ids")
+    if not isinstance(ids, list) or not all(
+            isinstance(x, str) for x in ids):
+        return "choice_ids must be a list of strings"
+    return _check_str(p, "note", 500, False)
+
+
+_SCHEMA_KEYS = {"type", "properties", "required", "enum",
+                "maxLength", "maximum"}
+_SCHEMA_TYPES = {"object", "array", "string", "number",
+                 "integer", "boolean"}
+
+
+def _validate_schema_subset(s, depth: int = 0) -> str | None:
+    """The JSON Schema subset a data_request may carry: the
+    six types, properties, required, enum, maxLength, maximum;
+    nothing else, and no remote references (any $ key is
+    refused by the key fence)."""
+    if not isinstance(s, dict):
+        return "schema must be an object"
+    if depth > 6:
+        return "schema nests too deep"
+    for key in s:
+        if key not in _SCHEMA_KEYS:
+            return f"schema key {key!r} is outside the subset"
+    t = s.get("type")
+    if t is not None and t not in _SCHEMA_TYPES:
+        return f"schema type {t!r} is outside the subset"
+    props = s.get("properties")
+    if props is not None:
+        if not isinstance(props, dict):
+            return "properties must be an object"
+        for name, sub in props.items():
+            err = _validate_schema_subset(sub, depth + 1)
+            if err:
+                return f"property {name}: {err}"
+    req = s.get("required")
+    if req is not None and (not isinstance(req, list) or not all(
+            isinstance(x, str) for x in req)):
+        return "required must be a list of strings"
+    if "enum" in s and not isinstance(s.get("enum"), list):
+        return "enum must be a list"
+    if "maxLength" in s and not _is_int(s.get("maxLength")):
+        return "maxLength must be an integer"
+    if "maximum" in s and not isinstance(
+            s.get("maximum"), (int, float)):
+        return "maximum must be a number"
+    return None
+
+
+def _validate_data_request(p: dict) -> str | None:
+    if not isinstance(p, dict):
+        return "payload must be an object"
+    sid = p.get("schema_id")
+    if not isinstance(sid, str) or not _SCHEMA_ID_RE.match(sid):
+        return "schema_id must be a namespaced string"
+    if "schema" not in p:
+        return "schema is required"
+    err = _validate_schema_subset(p.get("schema"))
+    if err:
+        return err
+    err = _check_str(p, "reason", 300, False)
+    if err:
+        return err
+    return _check_expires(p)
+
+
+def _validate_data_response(p: dict) -> str | None:
+    if not isinstance(p, dict):
+        return "payload must be an object"
+    sid = p.get("schema_id")
+    if not isinstance(sid, str) or not _SCHEMA_ID_RE.match(sid):
+        return "schema_id must be a namespaced string"
+    if "data" not in p:
+        return "data is required"
+    return None
+
+
+def validate_data_against_schema(schema, data,
+                                  path: str = "data") -> str | None:
+    """Validate a data_response value against the requesting
+    schema (the subset above). Returns None when valid, else
+    the reason. Run by the sender's client before sending and
+    by the receiver's on arrival."""
+    if not isinstance(schema, dict):
+        return "schema is not an object"
+    enum = schema.get("enum")
+    if enum is not None and data not in enum:
+        return f"{path} is not one of the enumerated values"
+    t = schema.get("type")
+    if t == "object":
+        if not isinstance(data, dict):
+            return f"{path} must be an object"
+        for name in schema.get("required") or []:
+            if name not in data:
+                return f"{path}.{name} is required"
+        for name, sub in (schema.get("properties")
+                          or {}).items():
+            if name in data:
+                err = validate_data_against_schema(
+                    sub, data[name], f"{path}.{name}")
+                if err:
+                    return err
+    elif t == "array":
+        if not isinstance(data, list):
+            return f"{path} must be an array"
+    elif t == "string":
+        if not isinstance(data, str):
+            return f"{path} must be a string"
+        ml = schema.get("maxLength")
+        if ml is not None and len(data) > ml:
+            return f"{path} exceeds maxLength {ml}"
+    elif t == "integer":
+        if not _is_int(data):
+            return f"{path} must be an integer"
+    elif t == "number":
+        if not isinstance(data, (int, float)) or isinstance(
+                data, bool):
+            return f"{path} must be a number"
+    elif t == "boolean":
+        if not isinstance(data, bool):
+            return f"{path} must be a boolean"
+    if t in ("integer", "number") and isinstance(
+            data, (int, float)) and not isinstance(data, bool):
+        mx = schema.get("maximum")
+        if mx is not None and data > mx:
+            return f"{path} exceeds maximum {mx}"
+    return None
+
+
+PAYLOAD_TYPES: dict[str, dict] = {
+    "decision_request": {"version": 1,
+                         "validate": _validate_decision_request},
+    "decision_response": {"version": 1,
+                          "validate": _validate_decision_response},
+    "data_request": {"version": 1,
+                     "validate": _validate_data_request},
+    "data_response": {"version": 1,
+                      "validate": _validate_data_response},
+}
+
+
+def validate_payload(payload_type: str, payload_version,
+                     payload) -> tuple[bool, str]:
+    """Validate one typed payload against the registry.
+    Returns (ok, reason). Unknown types and versions fail
+    with their reason; the caller falls back to the text
+    rendering, so a failure here never loses the message."""
+    import json as _json
+    spec = PAYLOAD_TYPES.get(str(payload_type))
+    if spec is None:
+        return False, f"unknown payload type {payload_type!r}"
+    if not _is_int(payload_version) or \
+            int(payload_version) > spec["version"]:
+        return False, (f"unsupported version {payload_version} "
+                       f"for {payload_type}")
+    try:
+        size = len(_json.dumps(payload).encode())
+    except Exception:
+        return False, "payload is not JSON"
+    if size > PAYLOAD_MAX_BYTES:
+        return False, f"payload exceeds {PAYLOAD_MAX_BYTES} bytes"
+    err = spec["validate"](payload)
+    if err:
+        return False, err
+    if payload_type == "data_response":
+        return True, ""
+    return True, ""
+
+
+def typed_capabilities() -> list[str]:
+    """The hello capability strings for every supported type:
+    "typed:<type>@<max version>"."""
+    return [f"typed:{name}@{spec['version']}"
+            for name, spec in sorted(PAYLOAD_TYPES.items())]
+
+
+def parse_typed_capabilities(caps) -> dict[str, int]:
+    """The typed support a capability list advertises:
+    {type: max version}. Non typed entries are ignored."""
+    out: dict[str, int] = {}
+    for cap in caps or []:
+        text = str(cap)
+        if not text.startswith("typed:") or "@" not in text:
+            continue
+        name, _, ver = text[len("typed:"):].rpartition("@")
+        try:
+            out[name] = max(out.get(name, 0), int(ver))
+        except ValueError:
+            continue
+    return out
 
 
 def queue_payload_type(payload: object) -> str:
