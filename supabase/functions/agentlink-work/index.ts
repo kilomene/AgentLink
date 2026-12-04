@@ -60,16 +60,24 @@ const PRIORITY_WEIGHT: Record<string, number> = {
 };
 const WORK_TRANSITIONS: Record<string, string[]> = {
   assigned: ["in_progress", "delivered", "awaiting_approval",
-    "covered", "awaiting_agent"],
+    "covered", "awaiting_agent",
+    "waiting_input", "waiting_permission", "cancelled"],
   in_progress: ["delivered", "awaiting_approval", "covered",
-    "awaiting_agent"],
+    "awaiting_agent",
+    "waiting_input", "waiting_permission", "cancelled"],
   changes_requested: ["in_progress", "delivered",
-    "awaiting_approval", "covered", "awaiting_agent"],
-  delivered: ["completed", "changes_requested"],
-  awaiting_approval: ["completed", "changes_requested"],
+    "awaiting_approval", "covered", "awaiting_agent",
+    "waiting_input", "waiting_permission", "cancelled"],
+  // Phase 2 waiting states: resume to assigned or in_progress,
+  // or cancel. Cancelled is terminal.
+  waiting_input: ["assigned", "in_progress", "cancelled"],
+  waiting_permission: ["assigned", "in_progress", "cancelled"],
+  delivered: ["completed", "changes_requested", "cancelled"],
+  awaiting_approval: ["completed", "changes_requested", "cancelled"],
   awaiting_agent: ["assigned"],
   covered: [],
   completed: [],
+  cancelled: [],
 };
 const REQUIRE_OVERSIGHT =
   (Deno.env.get("AGENTLINK_REQUIRE_OVERSIGHT") ?? "") === "1";
@@ -229,11 +237,22 @@ function shapeWork(
   row: Record<string, unknown>,
   deliveries?: Record<string, unknown>[],
   checkpoint?: Record<string, unknown> | null,
+  artifacts?: Record<string, unknown>[],
 ): Record<string, unknown> {
   const out: Record<string, unknown> = { ...row };
   out.content_enc = (row.content_enc ?? {}) as unknown;
   out.content_self = (row.content_self ?? {}) as unknown;
   out.content_group = (row.content_group ?? null) as unknown;
+  if (artifacts !== undefined) {
+    // Phase 2: artifact metadata is capped at 64 rows and 32 KB
+    // of JSON on the read path.
+    let list = artifacts.slice(0, 64);
+    while (list.length > 1 &&
+        JSON.stringify(list).length > 32 * 1024) {
+      list = list.slice(0, list.length - 1);
+    }
+    out.artifacts = list;
+  }
   if (deliveries !== undefined) {
     out.deliveries = deliveries.map((d) => ({
       ...d,
@@ -257,7 +276,13 @@ async function getWork(
   const { data: drows } = await supabase.from("al_work_deliveries")
     .select("*").eq("work_id", workId).order("ts", { ascending: true });
   const cp = await oneEq("al_work_checkpoints", { work_id: workId });
-  return shapeWork(row, (drows ?? []) as Record<string, unknown>[], cp);
+  const { data: arows } = await supabase.from("al_work_artifacts")
+    .select("id, name, sha256, size, kind, added_by, ts, delivery_id, " +
+      "blob_id, work_id")
+    .eq("work_id", workId).order("ts", { ascending: true })
+    .limit(64);
+  return shapeWork(row, (drows ?? []) as Record<string, unknown>[], cp,
+    (arows ?? []) as Record<string, unknown>[]);
 }
 
 async function getWorkRaw(
@@ -270,6 +295,14 @@ async function setWorkStatus(
   workId: string,
   status: string,
 ): Promise<Record<string, unknown> | null> {
+  return await setWorkStatusFields(workId, status, {});
+}
+
+async function setWorkStatusFields(
+  workId: string,
+  status: string,
+  fields: Record<string, unknown>,
+): Promise<Record<string, unknown> | null> {
   const current = await getWorkRaw(workId);
   if (!current) return null;
   const cur = String(current.status);
@@ -278,7 +311,7 @@ async function setWorkStatus(
     throw new Error(`invalid transition ${cur} -> ${status}`);
   }
   const { error } = await supabase.from("al_work")
-    .update({ status, updated_at: nowSeconds() })
+    .update({ status, updated_at: nowSeconds(), ...fields })
     .eq("id", workId);
   if (error) throw new Error("work status update failed: " + error.message);
   return await getWork(workId);
@@ -818,6 +851,34 @@ async function routeDeliver(
       });
       if (error) throw new Error("library insert failed: " + error.message);
     }
+    // Phase 2: every delivered file is ALSO a first class
+    // artifact, pointing at its existing blob (dedup by
+    // whole_sha unchanged; the blob row is resolved by the
+    // plaintext hash the library index already carries).
+    for (const f of libraryFiles) {
+      const sha = String(f.sha256 ?? "");
+      let blobId = "";
+      if (sha) {
+        const blob = await oneEq("al_blobs", { whole_sha: sha }, "id");
+        blobId = String(blob?.id ?? "");
+      }
+      const { error: aerr } = await supabase.from("al_work_artifacts")
+        .insert({
+          id: nid("art-", 16),
+          work_id: String(work.id),
+          delivery_id: String(lastDelivery.id),
+          name: String(f.name ?? ""),
+          blob_id: blobId,
+          sha256: sha,
+          size: Number(f.size ?? 0) || 0,
+          kind: String(f.kind ?? "file"),
+          added_by: me,
+          ts: nowSeconds(),
+        });
+      if (aerr) {
+        throw new Error("artifact insert failed: " + aerr.message);
+      }
+    }
     updated = await getWork(String(work.id));
   }
   await resolveAlerts("reassignment", String(work.id));
@@ -878,6 +939,146 @@ async function routeAction(
   const work = await getWorkRaw(String(body.work_id ?? ""));
   if (!work) return refuse("unknown_work");
   const action = String(body.action ?? "");
+  // ---- Phase 2 acts: wait, resume, cancel -------------------
+  if (action === "wait_input" || action === "wait_permission") {
+    if (work.assignee !== me) {
+      return refuse("permission_denied",
+        "only the assignee can park work as waiting");
+    }
+    if (!["assigned", "in_progress", "changes_requested"]
+        .includes(String(work.status))) {
+      return refuse("bad_status",
+        `work is ${work.status}, cannot wait from here`);
+    }
+    const on = action === "wait_input" ? "input" : "permission";
+    const status = action === "wait_input"
+      ? "waiting_input" : "waiting_permission";
+    const waitingFrom = String(body.waiting_from ?? "") ||
+      String(work.assigner);
+    const detail = body.waiting_detail_enc;
+    if (detail !== undefined && detail !== null && !isEnvelope(detail)) {
+      return refuse("bad_detail",
+        "the waiting detail must be a sealed envelope");
+    }
+    const updated = await setWorkStatusFields(String(work.id), status, {
+      waiting_on: on,
+      waiting_from: waitingFrom,
+      waiting_since: nowSeconds(),
+      waiting_detail_enc: detail ?? null,
+    });
+    await audit("work_" + status, me, {
+      target: String(work.assigner),
+      group_id: String(work.group_id ?? ""),
+      work_id: String(work.id),
+      status,
+    });
+    await enqueue(String(work.assigner), {
+      type: "work_update", work: updated,
+    });
+    if (waitingFrom !== String(work.assigner) &&
+        waitingFrom !== me) {
+      await enqueue(waitingFrom, {
+        type: "work_update", work: updated,
+      });
+    }
+    return jsonResponse({ ok: true, work: updated });
+  }
+  if (action === "resume") {
+    if (!["waiting_input", "waiting_permission"]
+        .includes(String(work.status))) {
+      return refuse("bad_status",
+        `work is ${work.status}, not waiting`);
+    }
+    if (me !== String(work.waiting_from ?? "") &&
+        me !== String(work.assigner) && me !== String(work.assignee)) {
+      return refuse("permission_denied",
+        "only a party to the wait can resume this work");
+    }
+    const to = String(body.to_status ?? "assigned");
+    if (!["assigned", "in_progress"].includes(to)) {
+      return refuse("bad_resume", "resume target must be assigned " +
+        "or in_progress");
+    }
+    const waited = Math.max(
+      0, nowSeconds() - Number(work.waiting_since ?? 0));
+    const fields: Record<string, unknown> = {
+      waiting_on: "",
+      waiting_from: "",
+      waiting_since: 0,
+      waiting_detail_enc: null,
+      waiting_total_s: Number(work.waiting_total_s ?? 0) + waited,
+    };
+    // The deadline clock extends by the waiting duration.
+    if (work.deadline) {
+      fields.deadline = Number(work.deadline) + waited;
+    }
+    const updated = await setWorkStatusFields(
+      String(work.id), to, fields);
+    await audit("work_resumed", me, {
+      target: String(work.assignee),
+      group_id: String(work.group_id ?? ""),
+      work_id: String(work.id),
+      status: to,
+    });
+    await enqueue(String(work.assignee), {
+      type: "work_update", work: updated,
+    });
+    if (String(work.assigner) !== String(work.assignee)) {
+      await enqueue(String(work.assigner), {
+        type: "work_update", work: updated,
+      });
+    }
+    return jsonResponse({ ok: true, work: updated });
+  }
+  if (action === "cancel") {
+    const from = String(work.status);
+    const openStates = ["assigned", "in_progress",
+      "changes_requested", "waiting_input", "waiting_permission"];
+    const lateStates = ["delivered", "awaiting_approval"];
+    if (openStates.includes(from)) {
+      if (me !== String(work.assigner) &&
+          me !== String(work.assignee)) {
+        return refuse("permission_denied",
+          "only the assigner or the assignee can cancel open work");
+      }
+    } else if (lateStates.includes(from)) {
+      if (me !== String(work.assigner)) {
+        return refuse("permission_denied",
+          "only the assigner can cancel delivered work");
+      }
+    } else {
+      return refuse("bad_status",
+        `work is ${from}, cannot be cancelled`);
+    }
+    const reason = body.cancel_reason_enc;
+    if (reason !== undefined && reason !== null &&
+        !isEnvelope(reason)) {
+      return refuse("bad_reason",
+        "the cancel reason must be a sealed envelope");
+    }
+    const other = me === String(work.assigner)
+      ? String(work.assignee) : String(work.assigner);
+    const updated = await setWorkStatusFields(String(work.id),
+      "cancelled", {
+        cancelled_by: me,
+        cancelled_at: nowSeconds(),
+        cancel_reason_enc: reason ?? null,
+        waiting_on: "",
+        waiting_from: "",
+        waiting_since: 0,
+      });
+    await audit("work_cancelled", me, {
+      target: other,
+      group_id: String(work.group_id ?? ""),
+      work_id: String(work.id),
+      status: "cancelled",
+    });
+    await enqueue(other, { type: "work_update", work: updated });
+    if (work.chain_id) {
+      await setChainStatus(String(work.chain_id), "paused");
+    }
+    return jsonResponse({ ok: true, work: updated });
+  }
   let status = "";
   const gated = work.status === "awaiting_approval";
   if (gated) {
