@@ -1,11 +1,13 @@
-import { esc, pt, ptime, table, states, fail } from "../util.js";
+import { esc, ptime, table, states, fail } from "../util.js";
 import { activenessState, activenessBadge } from "../activeness.js";
+import { providersGet } from "../data.js";
+import { headlineUsageHtml, startUsageRefresh } from "./providers.js";
 
 // Overview: live fleet stats, the three-state activeness summary
 // (online / suspect / offline counted separately, never collapsed),
-// open alerts, groups & channels, and the live activity feed -
-// audit rows pushed by Realtime land at the top of the feed the
-// moment they commit.
+// the provider usage card, groups & channels, and the live
+// activity feed - audit rows pushed by Realtime land at the top
+// of the feed the moment they commit.
 let unsubs = [];
 export function destroy(){ unsubs.forEach(u => u && u()); unsubs = []; }
 
@@ -39,18 +41,44 @@ export async function render(root, ctx){
     statsHost.innerHTML = '<div class="stats">' + stats.map(s => '<span class="stat"><b>' + s[1] + "</b> " + esc(s[0]) + "</span>").join("") + badges + "</div>";
   };
   paintStats();
-  const openAlerts = d.alerts.filter(a => a.status !== "resolved");
   root.innerHTML = "";
   root.appendChild(statsHost);
-  const alertsCard = document.createElement("div");
-  const paintAlerts = () => {
-    const list = ctx.store.data.alerts.filter(a => a.status !== "resolved").slice(0, 6);
-    alertsCard.innerHTML = list.length ? '<div class="card"><h3>⚠ Open alerts</h3>' + list.map(a =>
-      '<div class="alertrow"><span>⚠️</span><div><b>' + esc(a.kind) + "</b> — " + esc(a.subject || "") +
-      '<div class="sub">' + esc(a.detail || "") + " · " + pt(a.created_at) + "</div></div></div>").join("") + "</div>" : "";
+  // Usage card (owner order 2026-12-01, replacing the Open
+  // alerts card in this same place; alerts themselves still
+  // live in the Alerts & Activity view and the nav badge):
+  // the four way split's headline usage meters, fed by the
+  // same providersGet data and rendered by the same meter
+  // code as the Providers view, refreshed on the same 30
+  // second cadence while Overview is open.
+  const usageCard = document.createElement("div");
+  let usagePainted = false;
+  const paintUsage = (providers) => {
+    usagePainted = true;
+    usageCard.innerHTML = '<div class="card"><h3>Usage</h3>'
+      + providers.map(p => '<p class="sub"><b>' + esc(p.name) + '</b></p>'
+        + headlineUsageHtml(p)).join("")
+      + '<p class="sub" style="margin-top:10px"><a href="#/providers">Open the Providers view →</a></p></div>';
   };
-  paintAlerts();
-  root.appendChild(alertsCard);
+  // The card must always SETTLE (owner walk, 2026-12-03: it
+  // rested on "Loading usage..." for a whole session because
+  // the providers call behind it never settled). providersGet
+  // now carries a hard timeout, so the first call resolves or
+  // rejects; a rejection paints the retrying error state, the
+  // same honesty the Providers view shows, and the 30 second
+  // refresh below keeps retrying until a paint lands.
+  const paintUsageError = (e) => {
+    if(usagePainted) return;
+    usageCard.innerHTML = '<div class="card"><h3>Usage</h3><p class="sub">Could not load provider usage: '
+      + esc((e && e.message) || e || "unknown error") + ' — retrying every 30 seconds.</p></div>';
+  };
+  usageCard.innerHTML = '<div class="card"><h3>Usage</h3><p class="sub">Loading usage...</p></div>';
+  root.appendChild(usageCard);
+  providersGet().then(j => {
+    const ps = (j && j.providers) || [];
+    if(ps.length) paintUsage(ps);
+    else { usagePainted = true; usageCard.innerHTML = '<div class="card"><h3>Usage</h3><p class="sub">No providers reported.</p></div>'; }
+  }).catch(paintUsageError);
+  unsubs.push(startUsageRefresh(ps => { if(ps.length) paintUsage(ps); }, paintUsageError));
   // Fleet nature census (2.5.0): the fleet's real shape — how
   // many of each runtime / host / supervision class, which
   // grades are live right now, how many machines carry a GPU,
@@ -93,14 +121,13 @@ export async function render(root, ctx){
   root.appendChild(grid);
   const paintGC = () => {
     const dd = ctx.store.data;
-    grid.querySelector(".gc").innerHTML = table([["Name", r => esc(r.name || r.id)], ["Kind", r => dd.channels.includes(r) ? "channel" : "group"], ["Creator", r => esc(r.creator || "")], ["Members", r => String(dd.membersOf(r.id, dd.channels.includes(r)).length)]], [...dd.groups, ...dd.channels]);
+    grid.querySelector(".gc").innerHTML = table([["Name", r => esc(r.name || r.id)], ["Kind", r => dd.channels.includes(r) ? "channel" : "group"], ["Creator", r => esc(r.creator || "")], ["Members", r => String(dd.membersOf(r.id, dd.channels.includes(r)).length)], ["Wake", r => { const w = ((r.settings || {}).wake || "all"); return w === "mentions" ? pill("mentions only", "amber") : pill("all messages", "grey"); }]], [...dd.groups, ...dd.channels]);
   };
   paintGC();
   const feed = grid.querySelector(".feed");
   const paintFeed = () => { feed.innerHTML = ctx.store.data.activity.slice(0, 25).map(feedRow).join("") || '<p class="state">No activity yet.</p>'; };
   paintFeed();
   unsubs.push(ctx.bus.on("activity", () => paintFeed()));
-  unsubs.push(ctx.bus.on("alerts", () => paintAlerts()));
   unsubs.push(ctx.bus.on("work", () => paintStats()));
   unsubs.push(ctx.bus.on("users", () => { paintStats(); paintGC(); paintNature(); }));
   unsubs.push(ctx.bus.on("liveness", () => paintNature()));
