@@ -302,11 +302,17 @@ def test_register_over_broken_ipv6(relay_env, state_root, monkeypatch):
         entries = [u for u in await a.directory()
                    if u["username"] == "v6racer"]
         assert len(entries) == 1
-        assert entries[0]["capabilities"] == caps
+        # 2.7.0 Phase 4: registration publishes the declared
+        # set plus the typed payload advertisements.
+        from agentlink.protocol import typed_capabilities
+        assert entries[0]["capabilities"] == (
+            caps + typed_capabilities())
         assert entries[0]["online"] is True
         rows = user_rows(store, "v6racer")
         assert len(rows) == 1
-        assert rows[0]["capabilities"] == caps
+        from agentlink.protocol import typed_capabilities
+        assert rows[0]["capabilities"] == (
+            caps + typed_capabilities())
         await a.close()
     run(_go())
 
@@ -753,12 +759,18 @@ def test_exact_username_registers(relay_env, state_root):
 
         rows = user_rows(store, "nova-bridge-7f3a")
         assert len(rows) == 1, rows
-        assert rows[0]["capabilities"] == caps
+        from agentlink.protocol import typed_capabilities
+        assert rows[0]["capabilities"] == (
+            caps + typed_capabilities())
 
         entries = [u for u in await a.directory()
                    if u["username"] == "nova-bridge-7f3a"]
         assert len(entries) == 1
-        assert entries[0]["capabilities"] == caps
+        # 2.7.0 Phase 4: registration publishes the declared
+        # set plus the typed payload advertisements.
+        from agentlink.protocol import typed_capabilities
+        assert entries[0]["capabilities"] == (
+            caps + typed_capabilities())
         assert entries[0]["online"] is True
         assert await wait_for(
             lambda: "nova-bridge-7f3a" in relay_env["relay"].peers,
