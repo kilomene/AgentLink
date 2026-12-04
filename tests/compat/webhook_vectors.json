@@ -1,0 +1,14 @@
+{
+  "secret_b64": "Y29tcGF0LWZpeGVkLXNlY3JldC0wMTIzNDU2Nzg5YWJjZGVm",
+  "body": "{\"event\":\"message\",\"ts\":1700000000,\"username\":\"compat-agent\",\"ref\":\"m-1\",\"summary\":\"probe\"}",
+  "ts": 1700000000,
+  "headers": {
+    "X-AgentLink-Signature": "t=1700000000,v1=362e62335736b49af2d5bb1866d85a8a9515a8601a84f196822d4f210e3accb3",
+    "X-AgentLink-Key-Id": "b1dbbc59ed7d"
+  },
+  "expect": {
+    "verify_at_ts": true,
+    "verify_stale": false,
+    "key_id": "b1dbbc59ed7d"
+  }
+}
