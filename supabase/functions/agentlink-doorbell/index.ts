@@ -262,6 +262,51 @@ Deno.serve(async (req: Request) => {
     }
   }
 
+  // Phase 4 wait for mention: in a mentions group, a group
+  // message tap wakes only the members named in the message's
+  // mentions (plus group admins for group_event traffic).
+  // Delivery is untouched — the queue rows stand for ordinary
+  // sync; only the waking changes. This filter lives here, in
+  // the doorbell Edge, so the setting needs no migration: it
+  // rides the group's settings jsonb, read at tap time.
+  if (table === "al_doorbell_outbox" && taps.length) {
+    const kind0 = String(record.kind ?? "");
+    if (kind0 === "group_message" || kind0 === "channel_message" ||
+        kind0 === "group_event") {
+      const auditRow = await selectOne(supabase, "al_audit_log",
+        "mentions, group_id, kind",
+        { ref_id: String(record.ref ?? "") });
+      const gid = String(auditRow?.group_id ?? "");
+      if (gid) {
+        const grp = await selectOne(supabase, "al_groups",
+          "settings", { id: gid });
+        const wake = String(((grp?.settings ?? {}) as
+          Record<string, unknown>).wake ?? "all");
+        if (wake === "mentions") {
+          const mentions = (auditRow?.mentions ?? []) as string[];
+          const kept: Tap[] = [];
+          for (const tap of taps) {
+            if (mentions.includes(tap.username)) {
+              kept.push(tap);
+              continue;
+            }
+            if (kind0 === "group_event") {
+              const m = await selectOne(supabase,
+                "al_group_members", "role",
+                { group_id: gid, username: tap.username });
+              if (m && ["admin", "superadmin"].includes(
+                  String(m.role))) {
+                kept.push(tap);
+              }
+            }
+          }
+          taps.length = 0;
+          taps.push(...kept);
+        }
+      }
+    }
+  }
+
   const conversationId = String(body.conversation_id ?? body.conversation_key ?? "");
   const latestItemId = String(body.latest_item_id ?? "");
 
