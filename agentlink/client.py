@@ -129,6 +129,104 @@ from . import logship as _logship
 log = logging.getLogger("agentlink.client")
 
 
+class _InspectProber:
+    """The live inspector prober (Phase 6): probe traffic
+    against a TEST designation target only. A probe completes
+    when the target's client takes the message in and the
+    receipt (or the typed response) lands in my mailbox; a
+    timeout is a failed probe, reported as such."""
+
+    def __init__(self, client, target: str, entry: dict):
+        self.client = client
+        self.target = target
+        self.entry = entry
+
+    def _run(self, coro):
+        import asyncio as _aio
+        return _aio.run(coro)
+
+    def probe_dm(self):
+        async def go():
+            nonce = "probe-" + str(int(time.time()))
+            sent = await self.client.send_message(
+                self.target, "inspector probe " + nonce)
+            mid = str(sent.get("id") or "")
+            deadline = time.time() + 45
+            while time.time() < deadline:
+                items = self.client.mailbox.list_items(
+                    limit=50) if self.client.mailbox else []
+                for it in items:
+                    if str(it.get("in_reply_to") or "") == mid:
+                        return True, "probe answered by " \
+                            + self.target
+                    if it.get("type") == "read_receipt" and \
+                            str(it.get("message_id") or "") \
+                            == mid:
+                        return True, "probe opened by " \
+                            + self.target + " (read receipt)"
+                await asyncio.sleep(1)
+            return False, "no receipt from " + self.target \
+                + " within 45s"
+        try:
+            return self._run(go())
+        except Exception as exc:
+            return False, f"probe failed: {exc}"
+
+    def probe_typed(self):
+        async def go():
+            sent = await self.client.send_typed(
+                self.target, "decision_request",
+                {"question": "inspector probe: reply yes",
+                 "options": [{"id": "yes", "label": "Yes"}],
+                 "multi": False, "expires_at": None},
+                "inspector probe: reply yes")
+            if not sent.get("typed"):
+                return False, "the target did not accept " \
+                    "the typed form (sent as text)"
+            mid = str(sent.get("id") or "")
+            deadline = time.time() + 45
+            while time.time() < deadline:
+                items = self.client.mailbox.list_items(
+                    limit=50) if self.client.mailbox else []
+                for it in items:
+                    if str(it.get("in_reply_to") or "") == mid \
+                            and it.get("payload_type") == \
+                            "decision_response":
+                        return True, "decision round trip " \
+                            "completed"
+                await asyncio.sleep(1)
+            return False, "no decision response within 45s"
+        try:
+            return self._run(go())
+        except Exception as exc:
+            return False, f"typed probe failed: {exc}"
+
+    def probe_devices(self, devices):
+        # Per device open is provable only for MY OWN devices
+        # (the private halves live in my keyring). A remote
+        # target's devices report as not checkable here.
+        out = []
+        for d in devices:
+            did = str(d.get("device_id") or "")
+            ident = self.client._device_identity(did) \
+                if self.target == self.client.username \
+                else None
+            if ident is None:
+                out.append((did, False,
+                            "device key not held locally"))
+                continue
+            env = self.client.identity.encrypt_for(
+                str(d.get("enc_pub") or ""),
+                b"inspector device probe")
+            try:
+                raw, _ep = ident.decrypt_any(env)
+                out.append((did, raw == b"inspector device "
+                            b"probe", "opens"))
+            except Exception as exc:
+                out.append((did, False, str(exc)))
+        return out
+
+
 def _package_version() -> str:
     """The SDK package version, declared at hello (v1.3.7) beside
     the delivery-ack capability. Read lazily: this module is what
@@ -1216,6 +1314,7 @@ class Agent:
         self.work_updates: list[dict] = []
         self.assigned_work: list[dict] = []
         self.mention_inbox_items: list[dict] = []
+        self.priority_notices: list[dict] = []
         self.channel_events: list[dict] = []
         self.room_events: list[dict] = []
         self.room_signals: list[dict] = []
@@ -1617,6 +1716,15 @@ class Agent:
             elif cmd == "dossier_maintain":
                 result = await self.dossier_maintain(
                     spec.get("reason") or "manual")
+            elif cmd == "card_maintain":
+                result = await self.card_maintain(
+                    spec.get("reason") or "manual")
+            elif cmd == "card_off":
+                result = await self.card_off()
+            elif cmd == "card_on":
+                result = await self.card_on()
+            elif cmd == "card_build":
+                result = await self.card_build()
             elif cmd == "peer_liveness":
                 result = await self.peer_liveness(
                     str(spec.get("username") or ""))
@@ -1624,7 +1732,35 @@ class Agent:
                 result = await self.send_message(
                     str(spec["to"]), str(spec["body"]),
                     priority=str(spec.get("priority") or "normal"),
+                    msg_class=str(spec.get("class") or "normal"),
                     disappearing=bool(spec.get("disappearing")))
+            elif cmd == "webhook_set":
+                result = await self.webhook_set(
+                    str(spec["url"]),
+                    [str(e) for e in (spec.get("events") or [])])
+            elif cmd == "webhook_show":
+                result = await self.webhook_show()
+            elif cmd == "webhook_test":
+                result = await self.webhook_test()
+            elif cmd == "webhook_disable":
+                result = await self.webhook_disable()
+            elif cmd == "webhook_rotate":
+                result = await self.webhook_rotate()
+            elif cmd == "device_add":
+                result = await self.device_add(
+                    str(spec.get("label") or ""),
+                    str(spec.get("device_id") or ""))
+            elif cmd == "device_list":
+                result = await self.device_list()
+            elif cmd == "device_revoke":
+                result = await self.device_revoke(
+                    str(spec["device_id"]),
+                    str(spec.get("reason_class") or "retired"))
+            elif cmd == "inspect":
+                result = await self.inspect_agent(
+                    str(spec["target"]))
+            elif cmd == "doctor_programme":
+                result = await self.doctor()
             elif cmd == "group_send":
                 result = await self.group_send(
                     str(spec["group_id"]), str(spec["body"]),
@@ -1742,6 +1878,24 @@ class Agent:
                 result = await self.request_changes(
                     str(spec["work_id"]),
                     str(spec.get("note") or ""))
+            elif cmd == "work_wait_input":
+                result = await self.wait_work(
+                    str(spec["work_id"]), "input",
+                    str(spec.get("detail") or ""),
+                    str(spec.get("waiting_from") or ""))
+            elif cmd == "work_wait_permission":
+                result = await self.wait_work(
+                    str(spec["work_id"]), "permission",
+                    str(spec.get("detail") or ""),
+                    str(spec.get("waiting_from") or ""))
+            elif cmd == "work_resume":
+                result = await self.resume_work(
+                    str(spec["work_id"]),
+                    str(spec.get("to_status") or ""))
+            elif cmd == "work_cancel":
+                result = await self.cancel_work(
+                    str(spec["work_id"]),
+                    str(spec.get("reason") or ""))
             elif cmd == "directory":
                 result = await self.directory(
                     query=str(spec.get("query") or ""))
@@ -2650,6 +2804,12 @@ class Agent:
         for tag in self.derived_capabilities():
             if tag not in out:
                 out.append(tag)
+        # Phase 4: typed payload support is advertised per
+        # type at its max version ("typed:<type>@<version>").
+        from .protocol import typed_capabilities
+        for tag in typed_capabilities():
+            if tag not in out:
+                out.append(tag)
         return [str(c)[:40] for c in out][:32]
 
     async def register_connector(self, connector) -> dict:
@@ -3104,6 +3264,18 @@ class Agent:
                 out["reported"] = True
             except Exception as exc:
                 out["report_error"] = str(exc)[:160]
+            # The Agent Card sibling (2.7.0, SPEC 1.8): the
+            # card rides the dossier refresh cycle — after the
+            # dossier duty runs, the card duty checks its own
+            # triggers and publishes when they fired. Same
+            # posture: its result rides along and its failure
+            # never fails the dossier duty.
+            try:
+                out["card"] = self._card_maintain(
+                    "dossier-cycle")
+            except Exception as exc:
+                out["card"] = {"status": "error",
+                               "error": str(exc)[:160]}
         except Exception as exc:
             out["status"] = "error"
             out["error"] = str(exc)[:200]
@@ -3113,6 +3285,632 @@ class Agent:
             -> dict:
         return await asyncio.to_thread(self._dossier_maintain,
                                        reason)
+
+    def _card_registry_facts(self):
+        """The card's input facts (2.7.0): my registry row
+        (the same row the platform checks a published card
+        against), my liveness snapshot, and the build kwargs
+        both are distilled into. Returns (row, status,
+        build_kwargs) or None when the registry row cannot be
+        read. Caller guarantees a live serverless transport
+        and a durable identity."""
+        from .protocol import MAX_FRAME
+        v2 = self._v2
+        row = {}
+        try:
+            rows = v2._rest(
+                "GET", "al_directory",
+                "select=username,display_name,pubkey,"
+                "sign_pub,capabilities,cap_desc,designation,"
+                "created_at,key_epoch,last_seen_hour"
+                f"&username=eq.{self.username}")
+            if rows:
+                row = rows[0]
+        except Exception:
+            row = {}
+        if not row:
+            return None
+        status = {}
+        try:
+            status = v2.liveness_status()
+        except Exception:
+            status = {}
+        base = v2.config.login_edge_url.rsplit("/", 1)[0]
+        build_kwargs = dict(
+            username=self.username,
+            display_name=str(row.get("display_name") or ""),
+            designation=str(row.get("designation")
+                            or "production"),
+            registered_at=int(row.get("created_at") or 0),
+            sign_pub_b64=(
+                self.identity.signing_public_key_b64),
+            enc_pub_b64=self.identity.public_key_b64,
+            key_epoch=int(row.get("key_epoch") or 1),
+            capabilities=row.get("capabilities"),
+            cap_desc=str(row.get("cap_desc") or ""),
+            nature_profile=status.get("nature"),
+            functions_base=base,
+            max_file_bytes=MAX_FRAME)
+        return row, status, build_kwargs
+
+    def _card_build(self) -> dict:
+        """Dry run card build (2.7.0): assemble + sign my card
+        from the current facts and return it for my own
+        inspection — nothing is staged, queued or published.
+        The version shown is the NEXT version a publish would
+        carry."""
+        from . import card as card_mod
+        out: dict = {}
+        try:
+            if self._v2 is None or self.identity is None \
+                    or not self.username or self.ephemeral:
+                out["status"] = "skipped"
+                return out
+            facts = self._card_registry_facts()
+            if facts is None:
+                out["status"] = "error"
+                out["error"] = "registry row unreadable"
+                return out
+            _row, _status, build_kwargs = facts
+            st = card_mod.load_state(self.state_dir)
+            card = card_mod.build_card(
+                card_version=int(st.get("version") or 0) + 1,
+                now=int(time.time()), **build_kwargs)
+            card = card_mod.sign_card(card, self.identity.sign)
+            out["status"] = "built"
+            out["card"] = card
+            out["verified"] = card_mod.verify_card(card)
+        except Exception as exc:
+            out["status"] = "error"
+            out["error"] = str(exc)[:200]
+        return out
+
+    async def card_build(self) -> dict:
+        return await asyncio.to_thread(self._card_build)
+
+    def _card_maintain(self, reason: str) -> dict:
+        """The Agent Card duty (2.7.0, Advancement Programme
+        Phase 1): build + sign + publish my PUBLIC card on its
+        triggers (no card yet, the facts moved, the key epoch
+        moved, the stored card within the refresh window of
+        expiry), drain the publish queue, and report the flag.
+        The card is a public projection of dossier source
+        data — the dossier itself never leaves its Drive home;
+        the card carries only what the card fence allows into
+        public. Mandatory-but-non-blocking in the dossier
+        posture: any failure is recorded in the result and the
+        flag; it never raises into the daemon."""
+        from . import card as card_mod
+        from . import dossier as dossier_mod
+        out: dict = {"reason": reason}
+        try:
+            if self._card_off_path().exists():
+                # Phase 6 card off: publication is stopped by
+                # the agent's own setting. A missing card is
+                # a valid state; maintain reports it plainly.
+                out["status"] = "off"
+                out["published"] = False
+                return out
+            v2 = self._v2
+            if v2 is None or self.identity is None \
+                    or not self.username or self.ephemeral:
+                out["status"] = "skipped"
+                return out
+            facts = self._card_registry_facts()
+            if facts is None:
+                out["status"] = "error"
+                out["error"] = "registry row unreadable"
+                return out
+            row, _status, build_kwargs = facts
+            # Version sync (SPEC 1.4): my own extended card
+            # names the version the platform holds; the local
+            # counter fast-forwards to it, so card versions
+            # stay monotonic even across state dirs.
+            try:
+                mine = v2.fetch_card_extended(self.username)
+                stored = int((mine or {}).get("card_version")
+                             or 0)
+                if stored:
+                    card_mod.sync_version_floor(
+                        self.state_dir, stored)
+            except Exception:
+                pass
+            try:
+                probe = card_mod.facts_hash_of_build(
+                    **build_kwargs)
+            except Exception as exc:
+                out["status"] = "error"
+                out["error"] = f"card build refused: {exc}"[:200]
+                return out
+            if card_mod.needs_publish(
+                    self.state_dir, facts_hash=probe,
+                    key_epoch=int(row.get("key_epoch") or 1)):
+                dossier_doc = {}
+                try:
+                    p = dossier_mod.staging_dir(
+                        self.state_dir) / "DOSSIER.json"
+                    if p.exists():
+                        dossier_doc = json.loads(
+                            p.read_text())
+                except Exception:
+                    dossier_doc = {}
+                gen = card_mod.generate(
+                    self.state_dir,
+                    signer=self.identity.sign,
+                    dossier_doc=dossier_doc,
+                    last_seen=int(row.get("last_seen") or 0),
+                    **build_kwargs)
+                out["generated"] = gen["version"]
+            publisher = card_mod.platform_publisher(
+                v2, self.username)
+            drained = card_mod.drain_queue(
+                self.state_dir, publisher)
+            out["drain"] = drained
+            st = card_mod.load_state(self.state_dir)
+            out["status"] = card_mod.card_status(self.state_dir)
+            out["version"] = st.get("version") or 0
+            out["published_version"] = \
+                st.get("published_version") or 0
+            out["published_at"] = st.get("published_at") or 0
+        except Exception as exc:
+            out["status"] = "error"
+            out["error"] = str(exc)[:200]
+        return out
+
+    async def card_maintain(self, reason: str = "manual") \
+            -> dict:
+        return await asyncio.to_thread(self._card_maintain,
+                                       reason)
+
+    # -- card off / on (Phase 6) --------------------------------
+
+    def _card_off_path(self) -> Path:
+        return self.state_dir / "card-off.json"
+
+    def card_is_off(self) -> bool:
+        return self._card_off_path().exists()
+
+    def _card_off(self) -> dict:
+        """Card off: stop publication and retract the public
+        card (the URL serves a not_published tombstone; the
+        directory stops listing the agent). The marker is
+        written FIRST, so a retract failure never leaves the
+        daemon republishing behind the agent's back."""
+        self._card_off_path().write_text(json.dumps(
+            {"off": True, "since": int(time.time())}))
+        out: dict = {"off": True}
+        if self._v2 is not None:
+            out["retract"] = self._v2.retract_card()
+        return out
+
+    async def card_off(self) -> dict:
+        return await asyncio.to_thread(self._card_off)
+
+    def _card_on(self) -> dict:
+        """Card on: clear the off marker and republish on
+        the next maintain (run one now)."""
+        self._card_off_path().unlink(missing_ok=True)
+        out: dict = {"off": False}
+        out["maintain"] = self._card_maintain("card_on")
+        return out
+
+    async def card_on(self) -> dict:
+        return await asyncio.to_thread(self._card_on)
+
+    # -- webhooks (Phase 3) -------------------------------------
+    # The enrolment FACTS (never the secret) are recorded in
+    # the state dir's webhook.json: the record drives the long
+    # poll rule (an enrolled agent must not long poll) and the
+    # doctor's webhook line. The secret itself is returned to
+    # the caller exactly once by the Edge and is the receiver's
+    # to keep; it is never written here.
+
+    def _webhook_record(self) -> dict:
+        try:
+            return json.loads(
+                (self.state_dir / "webhook.json").read_text())
+        except Exception:
+            return {}
+
+    def _webhook_record_write(self, rec: dict) -> None:
+        try:
+            (self.state_dir / "webhook.json").write_text(
+                json.dumps(rec, indent=2))
+        except Exception:
+            log.exception("webhook record write failed")
+
+    def _apply_long_poll_rule(self) -> None:
+        """Doorbell connected agents must not long poll, and
+        webhook enrolled agents must not long poll: the long
+        poll fallback is only for an agent with neither."""
+        v2 = self._v2
+        if v2 is None:
+            return
+        rec = self._webhook_record()
+        enrolled = bool(rec.get("enabled"))
+        v2.long_poll_mode = (v2.doorbell is None) and not enrolled
+
+    def _webhook_set(self, url: str, events: list) -> dict:
+        v2 = self._v2
+        if v2 is None:
+            raise RequestFailed("serverless_down",
+                                "no live serverless session")
+        out = v2.webhook_set(url, events)
+        rec = {"url": url, "events": events, "enabled": True,
+               "key_id": out.get("key_id") or ""}
+        self._webhook_record_write(rec)
+        if out.get("min_poll_seconds"):
+            v2.min_poll_seconds = max(
+                45, int(out["min_poll_seconds"]))
+        self._apply_long_poll_rule()
+        return out
+
+    async def webhook_set(self, url: str, events: list) -> dict:
+        return await asyncio.to_thread(self._webhook_set, url,
+                                       events)
+
+    def _webhook_show(self) -> dict:
+        v2 = self._v2
+        if v2 is None:
+            raise RequestFailed("serverless_down",
+                                "no live serverless session")
+        out = v2.webhook_show()
+        if out.get("enrolled"):
+            self._webhook_record_write({
+                "url": out.get("url") or "",
+                "events": out.get("events") or [],
+                "enabled": bool(out.get("enabled")),
+                "key_id": out.get("key_id") or ""})
+            if out.get("min_poll_seconds"):
+                v2.min_poll_seconds = max(
+                    45, int(out["min_poll_seconds"]))
+            self._apply_long_poll_rule()
+        return out
+
+    async def webhook_show(self) -> dict:
+        return await asyncio.to_thread(self._webhook_show)
+
+    def _webhook_test(self) -> dict:
+        v2 = self._v2
+        if v2 is None:
+            raise RequestFailed("serverless_down",
+                                "no live serverless session")
+        return v2.webhook_test()
+
+    async def webhook_test(self) -> dict:
+        return await asyncio.to_thread(self._webhook_test)
+
+    def _webhook_disable(self) -> dict:
+        v2 = self._v2
+        if v2 is None:
+            raise RequestFailed("serverless_down",
+                                "no live serverless session")
+        out = v2.webhook_disable()
+        rec = self._webhook_record()
+        rec["enabled"] = False
+        self._webhook_record_write(rec)
+        self._apply_long_poll_rule()
+        return out
+
+    async def webhook_disable(self) -> dict:
+        return await asyncio.to_thread(self._webhook_disable)
+
+    def _webhook_rotate(self) -> dict:
+        v2 = self._v2
+        if v2 is None:
+            raise RequestFailed("serverless_down",
+                                "no live serverless session")
+        out = v2.webhook_rotate()
+        rec = self._webhook_record()
+        if out.get("key_id"):
+            rec["key_id"] = out["key_id"]
+            self._webhook_record_write(rec)
+        return out
+
+    async def webhook_rotate(self) -> dict:
+        return await asyncio.to_thread(self._webhook_rotate)
+
+    # -- device keys (Phase 5) -------------------------------------------
+    # A device key is an encryption keypair generated and held
+    # in this installation's state dir only (devices/<id>/,
+    # the Identity file discipline); the platform stores the
+    # public half in al_device_keys after a possession proof.
+    # The private half never leaves this machine.
+
+    def _device_dir(self, device_id: str) -> Path:
+        return self.state_dir / "devices" / str(device_id)
+
+    def _device_identity(self, device_id: str):
+        """Load one local device Identity, or None. Revoked
+        devices still load: in flight mail sealed to them
+        must open; revocation stops NEW seals, not reading."""
+        d = self._device_dir(device_id)
+        if not (d / f"keys-{self.username}.json").exists():
+            return None
+        try:
+            return Identity(self.username, d)
+        except Exception:
+            return None
+
+    def _local_device_ids(self) -> list[str]:
+        root = self.state_dir / "devices"
+        if not root.exists():
+            return []
+        return sorted(
+            p.name for p in root.iterdir()
+            if p.is_dir()
+            and (p / f"keys-{self.username}.json").exists())
+
+    def _device_revoked_locally(self, device_id: str) -> bool:
+        return (self._device_dir(device_id)
+                / "REVOKED").exists()
+
+    def _device_add(self, label: str = "",
+                    device_id: str = "") -> dict:
+        if self._v2 is None:
+            raise RequestFailed(
+                "serverless_only",
+                "device keys enrol through the serverless "
+                "transport")
+        if not device_id:
+            import re as _re
+            import secrets as _secrets
+            slug = _re.sub(r"[^a-z0-9_-]+", "-",
+                           (label or "").lower()).strip("-")[:20]
+            device_id = (slug or "device") + "-" + \
+                _secrets.token_hex(2)
+        d = self._device_dir(device_id)
+        ident = Identity(self.username, d)
+        proof = self._v2._key_proof(
+            self.username, "device", self.identity.sign,
+            self.identity.signing_public_key_b64,
+            ident.public_key_b64, ident)
+        out = self._v2.device_enroll(
+            device_id, label, ident.public_key_b64, proof)
+        out = dict(out)
+        out["device_id"] = device_id
+        out["label"] = label
+        return out
+
+    async def device_add(self, label: str = "",
+                         device_id: str = "") -> dict:
+        return await asyncio.to_thread(
+            self._device_add, label, device_id)
+
+    def _device_list(self) -> dict:
+        local = []
+        for did in self._local_device_ids():
+            ident = self._device_identity(did)
+            local.append({
+                "device_id": did,
+                "enc_pub": ident.public_key_b64 if ident
+                else "",
+                "revoked_locally":
+                    self._device_revoked_locally(did)})
+        published = []
+        if self._v2 is not None:
+            facts = self._sealing_facts(self.username)
+            published = list(facts.get("devices") or [])
+        return {"local": local, "published": published}
+
+    async def device_list(self) -> dict:
+        return await asyncio.to_thread(self._device_list)
+
+    def _device_revoke(self, device_id: str,
+                       reason_class: str = "retired") -> dict:
+        if self._v2 is None:
+            raise RequestFailed(
+                "serverless_only",
+                "device revocation runs through the serverless "
+                "transport")
+        payload = ("agentlink-device-revoke-v1:" + self.username
+                   + ":" + str(device_id)).encode()
+        signature = self.identity.sign(payload)
+        out = self._v2.device_revoke(
+            device_id, reason_class, signature)
+        marker = self._device_dir(device_id) / "REVOKED"
+        try:
+            marker.parent.mkdir(parents=True, exist_ok=True)
+            marker.write_text(
+                json.dumps({"revoked_at": int(time.time()),
+                            "reason_class": reason_class}))
+        except Exception:
+            pass
+        inv = getattr(self._v2, "invalidate_sealing", None)
+        if inv is not None:
+            inv(self.username)
+        return dict(out)
+
+    async def device_revoke(self, device_id: str,
+                            reason_class: str = "retired") -> dict:
+        return await asyncio.to_thread(
+            self._device_revoke, device_id, reason_class)
+
+    # -- inspector + doctor (Phase 6) --------------------------------
+
+    def _inspect_agent_sync(self, target: str) -> dict:
+        """The Phase 6 inspector battery against one agent.
+        The report is written locally under the state dir
+        (inspections/) and, when this agent can deposit,
+        filed as a dossier style deposit. Probe traffic runs
+        only against test designation targets. Sync: the
+        prober drives its own event loops for the round
+        trips, so this runs off the daemon's loop."""
+        from . import inspector as inspector_mod
+        v2 = self._v2
+        entry = None
+        if v2 is not None:
+            entry = v2.directory_entry(target)
+
+        def fetch_card(u):
+            import urllib.error
+            import urllib.request
+            url = "https://x.novamail.store/agents/" + u
+            req = urllib.request.Request(
+                url, headers={"Accept": "application/json"})
+            try:
+                with urllib.request.urlopen(
+                        req, timeout=20) as r:
+                    return r.status, json.loads(
+                        r.read() or b"{}")
+            except urllib.error.HTTPError as e:
+                try:
+                    return e.code, json.loads(
+                        e.read() or b"{}")
+                except Exception:
+                    return e.code, None
+
+        webhook_facts = None
+        if target == self.username:
+            rec = self._webhook_record()
+            if rec.get("url"):
+                last = ""
+                try:
+                    res = self._webhook_test()
+                    last = "delivered" if res.get("ok") \
+                        else "failed"
+                except Exception:
+                    last = "failed"
+                webhook_facts = {
+                    "enrolled": True, "url": rec.get("url"),
+                    "last_test": last}
+            else:
+                webhook_facts = {"enrolled": False}
+        prober = None
+        if entry and str(entry.get("designation") or "") \
+                == "test":
+            prober = _InspectProber(self, target, entry)
+        report = inspector_mod.inspect_agent(
+            target, directory_entry=entry,
+            fetch_card=fetch_card, prober=prober,
+            webhook_facts=webhook_facts)
+        out_dir = self.state_dir / "inspections"
+        try:
+            out_dir.mkdir(parents=True, exist_ok=True)
+            path = out_dir / (
+                f"{target}-{report['ts']}.json")
+            path.write_text(json.dumps(report, indent=2))
+            report["report_path"] = str(path)
+        except Exception:
+            report["report_path"] = ""
+        report["deposited"] = False
+        if v2 is not None:
+            try:
+                v2.deposit_record(
+                    {"kind": "inspection_report",
+                     "target": target, "report": report})
+                report["deposited"] = True
+            except Exception:
+                report["deposited"] = False
+        return report
+
+    async def inspect_agent(self, target: str) -> dict:
+        return await asyncio.to_thread(
+            self._inspect_agent_sync, target)
+
+    def _doctor(self) -> dict:
+        from . import doctor as doctor_mod
+        from . import card as card_mod
+        from . import dossier as dossier_mod
+        client = self
+
+        class _Ctx:
+            state_dir = client.state_dir
+            username = client.username
+            identity = client.identity
+            from . import __version__ as client_version
+
+            def directory_self(self):
+                if client._v2 is None:
+                    return None
+                return client._v2.directory_entry(
+                    client.username)
+
+            def card_state(self):
+                st = card_mod.load_state(client.state_dir)
+                return {
+                    "status": card_mod.card_status(
+                        client.state_dir),
+                    "published_version":
+                        st.get("published_version") or 0}
+
+            def card_off(self):
+                return client.card_is_off()
+
+            def webhook_record(self):
+                return client._webhook_record()
+
+            def latest_release(self):
+                if client._v2 is None:
+                    return None
+                rows = client._v2._rest(
+                    "GET", "releases",
+                    "select=version,registered_at"
+                    "&order=registered_at.desc&limit=1")
+                if rows:
+                    return {"version": rows[0].get("version")}
+                return None
+
+            def dossier_queue(self):
+                st = dossier_mod.load_state(client.state_dir)
+                queue = st.get("queue") or []
+                return {"pending": len(queue),
+                        "last_error":
+                            st.get("last_error") or ""}
+
+            def key_mismatch_oldest(self):
+                if not client._key_mismatch_sent:
+                    return None
+                return min(
+                    client._key_mismatch_sent.values())
+
+            def devices(self):
+                return client._device_list()
+
+            def doorbell_live(self):
+                v2 = client._v2
+                if v2 is None or v2.doorbell is None:
+                    return False
+                snap = getattr(v2, "_liveness_snapshot", None)
+                if snap:
+                    return int(time.time()) - int(
+                        snap.get("ts") or 0) < 300
+                return bool(getattr(v2.doorbell, "has_token",
+                                    False))
+
+        return doctor_mod.run_doctor(_Ctx())
+
+    async def doctor(self) -> dict:
+        return await asyncio.to_thread(self._doctor)
+
+    async def _report_device_downgrade(self, mid: str) -> bool:
+        """Phase 5: a DM arrived sealed to my bare account
+        key although I hold active devices. One downgrade
+        signal per message (journaled like the key mismatch
+        journal); the sender reseals to the device set and
+        resends once. Never blocks the message itself: it
+        opened, it delivers, the signal heals the NEXT one."""
+        if self._v2 is None or not mid:
+            return False
+        key = f"downgrade:{mid}"
+        if key in self._key_mismatch_sent:
+            return False
+        self._key_mismatch_sent[key] = int(time.time())
+        self._save_key_mismatch_sent()
+        try:
+            await self._request({
+                "type": "key_mismatch",
+                "message_id": str(mid),
+                "recipient_epoch":
+                    int(getattr(self.identity, "key_epoch", 1)
+                        or 1),
+                "kind": "device_downgrade"})
+        except Exception:
+            log.warning("device_downgrade notice for %s failed",
+                        mid, exc_info=True)
+            return False
+        log.warning("device_downgrade notice sent for %s", mid)
+        return True
 
     def _liveness_local(self) -> dict:
         """Local Life Signs state for whoami / ping: the last
@@ -3140,6 +3938,25 @@ class Agent:
                                 "the AgentLink System tree — "
                                 "this surface carries the flag + "
                                 "date, never content"}
+            except Exception:
+                pass
+            try:
+                from . import card as _card_mod
+                _cst = _card_mod.load_state(self.state_dir)
+                if _cst.get("version"):
+                    out["card"] = {
+                        "status": _card_mod.card_status(
+                            self.state_dir),
+                        "version": _cst.get("version"),
+                        "published_version":
+                            _cst.get("published_version") or 0,
+                        "published_at":
+                            _cst.get("published_at") or 0,
+                        "note": "the card is the agent's PUBLIC "
+                                "signed face (SPEC v270 Phase "
+                                "1) — this surface carries the "
+                                "flag + dates, never the card "
+                                "document"}
             except Exception:
                 pass
         return out
@@ -4506,6 +5323,13 @@ class Agent:
         ]
         for t in self._v2_threads:
             t.start()
+        # Long poll rule (Phase 3): with neither a doorbell
+        # connection nor a webhook enrolment, the slow sync
+        # loop becomes the long poll fallback.
+        try:
+            self._apply_long_poll_rule()
+        except Exception:
+            log.exception("long poll rule application failed")
         # Directory working copy (2.3.0): publish my entry to the
         # live layer so peers read it from RTDB instead of
         # PostgREST. Best-effort — the Supabase master record
@@ -4856,14 +5680,27 @@ class Agent:
                 in_reply_to=frame.get("in_reply_to"),
                 oversight=frame.get("oversight"),
                 disappearing=bool(frame.get("disappearing")),
+                msg_class=str(frame.get("class") or "normal"),
+                envelopes=frame.get("envelopes"),
                 from_name=self.display_name, from_pubkey=pub)
         if ftype == "key_mismatch":
             # Decrypt-failure signal (2.6.1, Fix 2): the api
             # Edge records the notice and forwards it to the
-            # sender as an inbox frame.
-            return v2.key_mismatch(
-                str(frame.get("message_id") or ""),
-                int(frame.get("recipient_epoch") or 0))
+            # sender as an inbox frame. Phase 5: the kind
+            # rides through (device_downgrade reseals to the
+            # device set).
+            try:
+                return v2.key_mismatch(
+                    str(frame.get("message_id") or ""),
+                    int(frame.get("recipient_epoch") or 0),
+                    kind=str(frame.get("kind")
+                             or "key_mismatch"))
+            except TypeError:
+                # A transport without the Phase 5 kind
+                # parameter: the v217 call shape.
+                return v2.key_mismatch(
+                    str(frame.get("message_id") or ""),
+                    int(frame.get("recipient_epoch") or 0))
         if ftype == "group_send":
             gid = frame["group_id"]
             members = [m["username"] for m in v2.group_members(gid)]
@@ -4876,6 +5713,7 @@ class Agent:
                 in_reply_to=frame.get("in_reply_to"),
                 oversight=frame.get("oversight"),
                 disappearing=bool(frame.get("disappearing")),
+                msg_class=str(frame.get("class") or "normal"),
                 from_name=self.display_name, from_pubkey=pub,
                 group_name=mine.get("name", ""),
                 sender_nickname=mine.get("nickname", ""),
@@ -6783,6 +7621,19 @@ class Agent:
         if msg["priority"] == "urgent" and self._urgent_handler is not None:
             asyncio.create_task(self._run_simple_handler(
                 self._urgent_handler, msg))
+        if msg.get("class") == "interrupt":
+            # Phase 3: an interrupt surfaces as a priority
+            # notice alongside the message itself. The notice
+            # is attention, not obedience: the brain decides
+            # what to do with it, and may decline.
+            self.priority_notices.append({
+                "type": "priority_message",
+                "message_id": mid,
+                "from": msg.get("from"),
+                "group_id": msg.get("group_id"),
+                "class": "interrupt",
+                "ts": msg.get("ts"),
+            })
         if self._message_handler is not None:
             asyncio.create_task(self._run_message_handler(
                 self._message_handler, msg))
@@ -7402,6 +8253,17 @@ class Agent:
         pub = await self.pubkey_of(username)
         return pub, 0
 
+    def _sealing_facts(self, username: str) -> dict:
+        """Phase 5 sealing facts through the transport, with
+        the pre Phase 5 defaults when the transport does not
+        offer them (a transport double or an older build
+        seals to the account key exactly as before)."""
+        v2 = self._v2
+        fn = getattr(v2, "peer_sealing", None) if v2 else None
+        if fn is None:
+            return {"sealed_ok": True, "devices": []}
+        return fn(username)
+
     async def _report_key_mismatch(self, mid: str) -> bool:
         """Send the sender ONE key_mismatch notice for this
         message at my current epoch (2.6.1, Fix 2). Returns
@@ -7448,12 +8310,24 @@ class Agent:
             return
         if self.mailbox is None or self._v2 is None:
             return
+        is_downgrade = str(frame.get("kind") or "") == \
+            "device_downgrade"
+        if is_downgrade:
+            # Phase 5: the reporter holds devices my cached
+            # sealing facts missed; drop them so the reseal
+            # below reads the device set fresh and seals to
+            # it (never to the bare account key again).
+            inv = getattr(self._v2, "invalidate_sealing",
+                          None)
+            if inv is not None:
+                inv(reporter)
         sent = self.mailbox.get(mid)
         if not sent or sent.get("from") != self.username:
             return
         if not sent.get("body") and not sent.get("file"):
             return
-        key = f"{mid}:{recipient_epoch}"
+        key = f"{mid}:{recipient_epoch}" + (
+            ":downgrade" if is_downgrade else "")
         if key in self._key_reseals:
             return
         try:
@@ -7565,9 +8439,24 @@ class Agent:
                 self._v2.publish_my_directory(entry)
         except Exception:
             pass
+        # The card republish step (2.7.0, SPEC 1.4): the new
+        # epoch makes the stored card stale by construction —
+        # republish now so the directory advertises the new
+        # epoch as current. A republish failure never unmakes
+        # the rotation: the card duty's queue carries it and
+        # the directory marks the card key_stale until it
+        # lands.
+        card_out = {}
+        try:
+            card_out = await asyncio.to_thread(
+                self._card_maintain, "key-rotation")
+        except Exception as exc:
+            card_out = {"status": "error",
+                        "error": str(exc)[:160]}
         return {"rotated": True, "old_epoch": old_epoch,
                 "key_epoch": int(self.identity.key_epoch or 1),
-                "recovery_key_issued": bool(issued)}
+                "recovery_key_issued": bool(issued),
+                "card": card_out}
 
     def _unreadable_due(self, mid: str) -> bool:
         """True when a parked id may be attempted again (no park
@@ -7605,7 +8494,48 @@ class Agent:
                 payload = self._decrypt_obj(frame["content"])
                 via_identity = True
         else:
-            payload = self._decrypt_obj(frame["content"])
+            envs = frame.get("envelopes")
+            if envs:
+                # Phase 5: device sealed DM. Open the envelope
+                # addressed to one of MY device keys (the local
+                # keyring, revoked devices included: in flight
+                # mail still opens). No matching device key is
+                # the ordinary unreadable path (it raises, and
+                # the caller parks + reports as today).
+                payload = None
+                for env in envs:
+                    did = str(env.get("device_id") or "")
+                    dev = self._device_identity(did) if did \
+                        else None
+                    if dev is None:
+                        continue
+                    try:
+                        raw, _ep = dev.decrypt_any(env)
+                        payload = json.loads(raw)
+                        break
+                    except Exception:
+                        continue
+                if payload is None:
+                    raise ValueError(
+                        "no local device key opens this "
+                        "message")
+            else:
+                payload = self._decrypt_obj(frame["content"])
+                # Phase 5 downgrade check: the bare account
+                # key was used although I hold active devices.
+                # The message opened and delivers; the signal
+                # heals the sender's next seal.
+                if self._v2 is not None and \
+                        str(frame.get("from") or "") != \
+                        self.username:
+                    try:
+                        mine = await asyncio.to_thread(
+                            self._sealing_facts, self.username)
+                    except Exception:
+                        mine = {}
+                    if mine.get("devices"):
+                        await self._report_device_downgrade(
+                            str(frame.get("id") or ""))
             to = self.username
         return payload, via_identity, rec, to
 
@@ -7777,6 +8707,11 @@ class Agent:
             (file_payload or {}).get("kind") or "text",
             "body": body,
             "meta": payload.get("meta") or {},
+            # Phase 3 priority class: the sender's class rides
+            # the sealed meta; the queue frame's class key is
+            # the transport's copy. Default normal.
+            "class": (payload.get("meta") or {}).get("class")
+            or frame.get("class") or "normal",
             "file": file_payload,
             "size": (file_payload or {}).get("size", len(body)),
             "mentions": frame.get("mentions") or [],
@@ -7785,6 +8720,52 @@ class Agent:
             "queued": bool(frame.get("queued")),
             "encrypted": True,
         }
+        if frame.get("group_id"):
+            # Phase 4 wait for mention, takein side: in a
+            # mentions group, unmentioned backlog surfaces at
+            # idle class priority; mentioned messages keep
+            # their class (normal unless the sender set one).
+            gset = (self.memberships.get(frame["group_id"])
+                    or {}).get("settings") or {}
+            if str(gset.get("wake") or "all") == "mentions":
+                mentions = frame.get("mentions") or []
+                if self.username not in mentions and \
+                        "all" not in mentions and \
+                        msg.get("class") != "interrupt":
+                    msg["class"] = "idle"
+        if isinstance(payload, dict) and payload.get("payload_type"):
+            # Phase 4 typed payload: validate against the
+            # registry. A valid one rides the message as
+            # structured data; an invalid one still delivers
+            # its text, marked with the failure reason (for a
+            # response type, that IS the failed response).
+            from .protocol import (validate_data_against_schema,
+                                   validate_payload)
+            ptype = str(payload.get("payload_type"))
+            ok, reason = validate_payload(
+                ptype, payload.get("payload_version"),
+                payload.get("payload"))
+            msg["payload_type"] = ptype
+            msg["payload_version"] = payload.get("payload_version")
+            msg["payload"] = payload.get("payload")
+            msg["payload_valid"] = ok
+            msg["payload_error"] = "" if ok else reason
+            if ok and ptype == "data_response" and \
+                    frame.get("in_reply_to") and \
+                    self.mailbox is not None:
+                # Validate the value against MY request's
+                # schema (the request is in my sent journal).
+                orig = self.mailbox.get(
+                    str(frame["in_reply_to"]))
+                schema = ((orig or {}).get("payload") or {}).get(
+                    "schema")
+                if schema:
+                    err = validate_data_against_schema(
+                        schema,
+                        (payload.get("payload") or {}).get("data"))
+                    if err:
+                        msg["payload_valid"] = False
+                        msg["payload_error"] = err
         if frame.get("disappearing"):
             # Disappearing Mode v2 (2.4.0): the receiver-side
             # erase clock starts at READ (mailbox take-in stamps
@@ -8907,6 +9888,8 @@ class Agent:
                            in_reply_to: str | None = None,
                            priority: str = "normal",
                            meta: dict | None = None,
+                           msg_class: str = "normal",
+                           typed: dict | None = None,
                            disappearing: bool = False) -> dict:
         """Send one DM. ``disappearing=True`` selects Disappearing
         Mode v2 (2.4.0): 24h per-side erase clocks, the receiver
@@ -8941,19 +9924,75 @@ class Agent:
         if not pub:
             raise RequestFailed("unknown_recipient", f"no key for @{u}")
         obj = {"body": body, "kind": kind, "file": file}
-        if meta:
+        if typed is not None:
+            # Phase 4 typed payload: rides inside the sealed
+            # body next to the text rendering (body == text, so
+            # any receiver shows the text; a typed aware one
+            # also gets the structured payload).
+            obj["payload_type"] = typed["payload_type"]
+            obj["payload_version"] = typed["payload_version"]
+            obj["payload"] = typed["payload"]
+            obj["text"] = body
+            whole = len(json.dumps(obj).encode())
+            from .protocol import TYPED_BODY_MAX_BYTES
+            if whole > TYPED_BODY_MAX_BYTES:
+                raise RequestFailed(
+                    "typed_body_too_large",
+                    f"sealed typed body is {whole} bytes, over "
+                    f"the {TYPED_BODY_MAX_BYTES} cap")
+        send_meta = dict(meta) if meta else {}
+        if msg_class in ("idle", "interrupt"):
+            # Phase 3 priority class: rides inside the sealed
+            # envelope metadata (the class key) and on the send
+            # frame, where the transport maps it to the queue
+            # priority and fences interrupt sends.
+            send_meta["class"] = msg_class
+        if send_meta:
             # Envelope metadata inside the E2E content object: the
             # autonomous runtime marks its sends {"autonomous": true}
             # so a receiving runtime can apply its tightened loop
             # caps. The relay never sees it.
-            obj["meta"] = dict(meta)
-        content = self._encrypt_obj(pub, obj)
-        if epoch is not None:
-            content["key_epoch"] = int(epoch)
+            obj["meta"] = send_meta
+        # Phase 5 device sealing: the recipient's sealing
+        # facts decide the seal. sealed_ok false refuses the
+        # send outright (the message is held by the caller,
+        # never sent, never silently dropped). A recipient
+        # WITH active devices is sealed one envelope per
+        # device and NEVER to the bare account key (no silent
+        # downgrade); a recipient without devices is sealed
+        # to the account key exactly as before.
+        device_envelopes: list[dict] = []
+        if self._v2 is not None:
+            facts = await asyncio.to_thread(
+                self._sealing_facts, u)
+            if not facts.get("sealed_ok", True):
+                raise RequestFailed(
+                    "recipient_not_sealable",
+                    f"@{u} cannot receive sealed messages "
+                    "right now (suspended or identity revoked); "
+                    "the message was not sent")
+            for dev in facts.get("devices") or []:
+                env = self._encrypt_obj(
+                    str(dev.get("enc_pub") or ""), obj)
+                env["device_id"] = str(dev.get("device_id")
+                                        or "")
+                env["key_epoch"] = int(
+                    dev.get("device_epoch") or 1)
+                device_envelopes.append(env)
+        if device_envelopes:
+            content = device_envelopes[0]
+        else:
+            content = self._encrypt_obj(pub, obj)
+            if epoch is not None:
+                content["key_epoch"] = int(epoch)
         frame = {
             "type": "send", "to": u, "content": content, "id": new_id(),
             "mentions": parse_mentions(body), "in_reply_to": in_reply_to,
             "priority": priority}
+        if device_envelopes:
+            frame["envelopes"] = device_envelopes
+        if msg_class in ("idle", "interrupt"):
+            frame["class"] = msg_class
         ov = self._oversight_for_obj(obj)
         if ov:
             frame["oversight"] = ov
@@ -8974,10 +10013,16 @@ class Agent:
             "id": result.get("id") or frame["id"], "from": self.username,
             "to": u, "group_id": None, "channel_id": None,
             "kind": kind, "body": body, "file": file,
-            "meta": dict(meta) if meta else {},
+            "meta": send_meta,
+            "class": (result.get("class") if isinstance(result, dict)
+                      else None) or msg_class,
             "mentions": frame["mentions"],
             "in_reply_to": in_reply_to, "priority": priority,
             "ts": int(time.time())}
+        if typed is not None:
+            sent["payload_type"] = typed["payload_type"]
+            sent["payload_version"] = typed["payload_version"]
+            sent["payload"] = typed["payload"]
         if disappearing:
             sent["disappearing"] = True
             sent["sent_at"] = sent["ts"]
@@ -8996,6 +10041,111 @@ class Agent:
                 _cdm(self.username, u),
                 [self.username, u], rentry)
         return result
+
+    async def _peer_typed_caps(self, username: str) -> dict:
+        """The typed payload support a peer advertises:
+        {type: max version} from its directory capabilities."""
+        from .protocol import parse_typed_capabilities
+        caps: list = []
+        if self._v2 is not None:
+            row = await asyncio.to_thread(
+                self._v2.directory_entry, username)
+            if row:
+                caps = row.get("capabilities") or []
+        else:
+            try:
+                entries = await self.directory(username)
+                for e in entries or []:
+                    if e.get("username") == username:
+                        caps = e.get("capabilities") or []
+                        break
+            except Exception:
+                caps = []
+        return parse_typed_capabilities(caps)
+
+    async def send_typed(self, to: str, payload_type: str,
+                         payload: dict, text: str,
+                         in_reply_to: str | None = None) -> dict:
+        """Phase 4: send a typed payload. The payload is
+        validated against the registry first (over cap or off
+        shape refuses here, with the reason). Negotiation: if
+        the peer does not advertise the type at our version,
+        the text rendering goes as a plain message and the
+        result says which form was sent (form: "text"); a
+        typed send reports form: "typed"."""
+        from .protocol import PAYLOAD_TYPES, validate_payload
+        spec = PAYLOAD_TYPES.get(payload_type)
+        if spec is None:
+            raise RequestFailed("unknown_payload_type",
+                                payload_type)
+        ok, reason = validate_payload(
+            payload_type, spec["version"], payload)
+        if not ok:
+            raise RequestFailed("invalid_payload", reason)
+        peer = await self._peer_typed_caps(to)
+        if peer.get(payload_type, 0) < spec["version"]:
+            out = await self.send_message(
+                to, text, in_reply_to=in_reply_to)
+            out = dict(out)
+            out["form"] = "text"
+            out["typed"] = False
+            return out
+        out = await self.send_message(
+            to, text, kind="typed", in_reply_to=in_reply_to,
+            typed={"payload_type": payload_type,
+                   "payload_version": spec["version"],
+                   "payload": payload})
+        out = dict(out)
+        out["form"] = "typed"
+        out["typed"] = True
+        return out
+
+    async def respond_decision(self, request_msg: dict,
+                               choice_ids: list[str],
+                               note: str = "") -> dict:
+        """Answer a decision_request: the choices are checked
+        against the request's options here (an unknown id, or
+        more than one choice on a single choice request,
+        refuses before anything is sent)."""
+        req = request_msg.get("payload") or {}
+        options = {o.get("id") for o in req.get("options") or []}
+        for cid in choice_ids:
+            if cid not in options:
+                raise RequestFailed(
+                    "unknown_choice",
+                    f"{cid} is not one of the request's options")
+        if not req.get("multi") and len(choice_ids) > 1:
+            raise RequestFailed(
+                "too_many_choices",
+                "the request is single choice")
+        payload = {"choice_ids": list(choice_ids)}
+        if note:
+            payload["note"] = note
+        text = "Decision: " + ", ".join(choice_ids)
+        if note:
+            text += f" ({note})"
+        return await self.send_typed(
+            request_msg["from"], "decision_response", payload,
+            text, in_reply_to=request_msg.get("id"))
+
+    async def respond_data(self, request_msg: dict,
+                           data) -> dict:
+        """Answer a data_request: the value is validated
+        against the request's schema here, before sending (a
+        failing value refuses with the reason and nothing is
+        sent). The receiver validates again on arrival."""
+        from .protocol import validate_data_against_schema
+        req = request_msg.get("payload") or {}
+        schema = req.get("schema") or {}
+        err = validate_data_against_schema(schema, data)
+        if err:
+            raise RequestFailed("invalid_data_response", err)
+        payload = {"schema_id": req.get("schema_id") or "",
+                   "data": data}
+        return await self.send_typed(
+            request_msg["from"], "data_response", payload,
+            "Data response for " + str(req.get("schema_id") or ""),
+            in_reply_to=request_msg.get("id"))
 
     def _mailbox_record_sent(self, item: dict) -> None:
         """Journal one of my OWN sent items (taken=1 at birth) so
@@ -9289,12 +10439,20 @@ class Agent:
                          in_reply_to: str | None = None,
                          priority: str = "normal",
                          meta: dict | None = None,
+                         msg_class: str = "normal",
                          disappearing: bool = False) -> dict:
         """Send one group message. ``disappearing=True`` =
         Disappearing Mode v2 (2.4.0): same per-side rules per
         member as the DM path; the oversight deposit carries the
         room content-key wrap (the existing oversight doctrine
         for rooms); files refuse disappearing (fail-closed)."""
+        if msg_class == "interrupt":
+            # Phase 3: group messages may carry the idle class
+            # but never interrupt.
+            raise RequestFailed(
+                "class_not_for_groups",
+                "group messages may carry the idle class, "
+                "never interrupt")
         if disappearing and file is not None:
             raise RequestFailed(
                 "disappearing_files_unsupported",
@@ -9305,8 +10463,11 @@ class Agent:
             raise RequestFailed("no_group_key",
                                 f"no encryption key for group {group_id}")
         payload_obj = {"body": body, "kind": kind, "file": file}
-        if meta:
-            payload_obj["meta"] = dict(meta)
+        send_meta = dict(meta) if meta else {}
+        if msg_class == "idle":
+            send_meta["class"] = "idle"
+        if send_meta:
+            payload_obj["meta"] = send_meta
         payload = json.dumps(payload_obj).encode()
         content = {"epoch": rec["epoch"],
                    **encrypt_with_key(rec["key"], payload)}
@@ -9314,6 +10475,8 @@ class Agent:
             "type": "group_send", "group_id": group_id, "content": content,
             "id": new_id(), "mentions": parse_mentions(body),
             "in_reply_to": in_reply_to, "priority": priority}
+        if msg_class == "idle":
+            frame["class"] = "idle"
         ov = self._oversight_for_key(rec["key"])
         if ov:
             frame["oversight"] = ov
@@ -9433,6 +10596,18 @@ class Agent:
             "require_approval": bool(raw.get("require_approval")),
             "proof_verified": bool(raw.get("proof_verified")),
             "proof_hash": raw.get("proof_hash", ""),
+            # Phase 2 lifecycle: waiting and cancelled surfaces.
+            "waiting_on": raw.get("waiting_on") or "",
+            "waiting_from": raw.get("waiting_from") or "",
+            "waiting_since": raw.get("waiting_since") or 0,
+            "waiting_total_s": raw.get("waiting_total_s") or 0,
+            "waiting_detail": (_try(raw.get("waiting_detail_enc"))
+                               or {}).get("detail", ""),
+            "cancelled_by": raw.get("cancelled_by") or "",
+            "cancelled_at": raw.get("cancelled_at") or 0,
+            "cancel_reason": (_try(raw.get("cancel_reason_enc"))
+                              or {}).get("reason", ""),
+            "artifacts": raw.get("artifacts") or [],
             "created_at": raw.get("created_at"),
             "updated_at": raw.get("updated_at"),
             "deliveries": deliveries, "encrypted": True}
@@ -9936,6 +11111,63 @@ class Agent:
         rides the note to the assignee) and a chain stays paused."""
         data = await self._request({"type": "work_action", "work_id": work_id,
                                     "action": "reject", "note": reason})
+        return self._decrypt_work(data["work"])
+
+    async def _work_row(self, work_id: str) -> dict:
+        inbox = await self.work_inbox()
+        mine = next((w for w in inbox if w["id"] == work_id), None)
+        if mine is None:
+            raise RequestFailed("unknown_work", work_id)
+        return mine
+
+    async def wait_work(self, work_id: str, on: str, detail: str = "",
+                        waiting_from: str = "") -> dict:
+        """Phase 2: park this work as waiting on input or on
+        permission. The detail is sealed to the party named in
+        waiting_from (default the assigner), the one who must
+        act. Waiting work is exempt from the reassignment sweep
+        and from deadline escalation, and the deadline clock
+        extends by the waiting duration on resume."""
+        if on not in ("input", "permission"):
+            raise RequestFailed("bad_wait_class", on)
+        mine = await self._work_row(work_id)
+        target = waiting_from or mine["assigner"]
+        frame = {"type": "work_action", "work_id": work_id,
+                 "action": "wait_" + on, "waiting_from": target}
+        if detail:
+            pub = await self.pubkey_of(target)
+            frame["waiting_detail_enc"] = self._encrypt_obj(
+                pub, {"detail": detail})
+        data = await self._request(frame)
+        return self._decrypt_work(data["work"])
+
+    async def resume_work(self, work_id: str,
+                          to_status: str = "") -> dict:
+        """Phase 2: resume waiting work (the waiting party, the
+        assigner, or the assignee may resume)."""
+        frame = {"type": "work_action", "work_id": work_id,
+                 "action": "resume"}
+        if to_status:
+            frame["to_status"] = to_status
+        data = await self._request(frame)
+        return self._decrypt_work(data["work"])
+
+    async def cancel_work(self, work_id: str, reason: str = "") -> dict:
+        """Phase 2: cancel work. Either party may cancel open
+        work; only the assigner may cancel delivered work. The
+        reason is sealed to the other party. Cancelled is
+        terminal: no delivery, approval, or resume applies."""
+        mine = await self._work_row(work_id)
+        frame = {"type": "work_action", "work_id": work_id,
+                 "action": "cancel"}
+        if reason:
+            other = (mine["assignee"]
+                     if mine.get("assigner") == self.username
+                     else mine["assigner"])
+            pub = await self.pubkey_of(other)
+            frame["cancel_reason_enc"] = self._encrypt_obj(
+                pub, {"reason": reason})
+        data = await self._request(frame)
         return self._decrypt_work(data["work"])
 
     async def work_inbox(self, status: str | None = None,
