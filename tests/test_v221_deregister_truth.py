@@ -53,8 +53,11 @@ ACCOUNT_TS = (ROOT / "supabase/functions/agentlink-account/index.ts"
 # ----------------------------------------------------------------------
 
 def test_notice_class_is_exactly_the_state_reports():
+    # 2.7.0 Phase 3: the priority message notice joined the
+    # class (SPEC v270 section 3); the set is exactly these
+    # three state reports now.
     assert NOTICE_FRAME_TYPES == frozenset(
-        {"work_update", "read_receipt"})
+        {"work_update", "read_receipt", "priority_message"})
     assert queue_payload_type(
         json.dumps({"type": "message", "id": "x"})) == "message"
     assert queue_payload_type({"type": "work_update"}) == "work_update"
@@ -66,7 +69,7 @@ def test_notice_class_is_exactly_the_state_reports():
 
 
 def test_edge_ts_carries_the_same_notice_set_and_verdict():
-    assert 'new Set(["work_update", "read_receipt"])' in ACCOUNT_TS
+    assert 'new Set(["work_update", "read_receipt", "priority_message"])' in ACCOUNT_TS
     assert "NOTICE_FRAME_TYPES" in ACCOUNT_TS
     assert "already_removed" in ACCOUNT_TS
     assert 'eq("kind", "user_removed")' in ACCOUNT_TS
