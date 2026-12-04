@@ -42,8 +42,8 @@ def _flat(p):
 
 def test_version_262_and_orders_stay_260():
     import agentlink
-    assert agentlink.__version__ == "2.6.2"
-    assert 'version = "2.6.2"' in (ROOT / "pyproject.toml").read_text()
+    assert agentlink.__version__ == "2.7.0"
+    assert 'version = "2.7.0"' in (ROOT / "pyproject.toml").read_text()
     orders = (ROOT / "agentlink" / "STANDING-ORDERS.md").read_text()
     assert "Orders version: 2.6.0" in orders
 
@@ -356,11 +356,16 @@ def test_realtime_js_has_no_supabase_feed():
     # the postgres_changes MECHANISM is gone (the header comment
     # may still name what it replaced; no subscription may exist)
     assert 'on("postgres_changes"' not in src
-    assert "createClient" not in src
     assert "supabase-js" not in src
     assert "agentlink-live" in src
     assert "loadAudit" in src
-    assert "ablyKey" in src and "esm.sh/ably" in src
+    assert "ablyKey" in src
+    # the feed client is the Ably PubSub device SDK v3 factory,
+    # never the classic SDK constructor and never a CDN import
+    # of the incompatible v2 package (see Part 10)
+    assert "window.AblyPubSub" in src and ".createClient({" in src
+    assert "esm.sh" not in src
+    assert "Ably.Realtime" not in src and "new Ably" not in src
     # the store path is untouched: applyAudit still normalizes
     store = _flat(DASH / "js" / "store.js")
     assert "r.seq = Number(r.seq)" in store
@@ -405,16 +410,17 @@ def test_dashboard_feed_drains_delta_on_ably_event():
         "  conversations: [], testConversations: [],"
         "  designation: new Map(), membersOf: () => [],"
         "  nameOf: id => id, users: [], testUsers: [], queue: [] });"
-        # stub Ably SDK: capture the channel listener
+        # stub Ably PubSub v3 SDK: a createClient factory whose
+        # channel captures the message listener
         "let listener = null;"
         "class FakeChannel {"
         "  on(){ } subscribe(name, fn){ listener = fn; }"
         "  unsubscribe(){ } }"
-        "class FakeRealtime {"
+        "class FakeClient {"
         "  constructor(){ this.connection = { on(){ } };"
         "    this.channels = { get: () => new FakeChannel() }; }"
         "  close(){ } }"
-        "rt.__setAblyCtor({ Realtime: FakeRealtime });"
+        "rt.__setAblyCtor({ createClient: () => new FakeClient() });"
         "const fed = [];"
         "rt.startRealtime({ onEvent: ev => fed.push(ev),"
         "  onResync: () => {} });"
@@ -453,8 +459,299 @@ def test_providers_edge_contract():
     assert "Firebase console" in src
     assert "Axiom console" in src and "Ably console" in src
     assert "al_dashboard_sessions" in src  # operator auth contract
+    # the Supabase log leg: the current month's log event count
+    # from the project's own analytics log store (Management
+    # API logs endpoint, count() summed over 24 hour windows),
+    # read with the operator access token secret; the figure
+    # is an event count, never a billing byte figure, and any
+    # failure leaves the field null with the console note
+    assert "supabaseLogUsage" in src
+    assert "analytics/endpoints/logs" in src
+    assert "select count() as c from logs" in src
+    # the token rides as MGMT_ACCESS_TOKEN: the platform
+    # reserves the SUPABASE_ prefix for its own secrets
+    assert "MGMT_ACCESS_TOKEN" in src
+    assert "log_events_month" in src
+    assert "live log count unavailable; read the Supabase console" \
+        in src
     mig = (ROOT / "supabase" / "migration-v218-provider-size.sql")
     body = mig.read_text()
     assert "al_provider_db_size" in body
     assert "pg_database_size(current_database())" in body
     assert "service_role" in body
+
+
+# --- Part 8: live provider meters + Overview usage card ---------
+# Owner order 2026-12-01 23:09 PST: all four provider cards show
+# readable live usage meters in the Supabase card's pattern, the
+# Providers view refreshes itself every 30 seconds while open,
+# and the Overview Open alerts card is replaced by a usage card
+# fed by the same providersGet data and meter rendering.
+
+def test_providers_view_live_refresh_and_shared_meters():
+    pv = (DASH / "js" / "views" / "providers.js").read_text()
+    # the shared 30 second refresh machinery exists and is used
+    assert "export function startUsageRefresh" in pv
+    assert "REFRESH_MS = 30000" in pv
+    assert "startUsageRefresh(" in pv
+    # the freshness line in the view header
+    assert "data-prov-updated" in pv
+    assert '"Updated " + clockNow()' in pv
+    # the timer stops on destroy (app.js view lifecycle)
+    assert "export function destroy()" in pv
+    assert "stopRefresh();" in pv
+    # the shared headline meter rendering for the Overview card
+    assert "export function headlineUsageHtml" in pv
+    # no long dash characters in the providers view UI text
+    assert "—" not in pv and "–" not in pv
+
+
+def test_supabase_card_shows_log_event_count_line():
+    pv = (DASH / "js" / "views" / "providers.js").read_text()
+    # the Supabase card (and, through headlineUsageHtml, the
+    # Overview usage card) renders the log event count as a
+    # plain value line with the exact label; the field is in
+    # the metered set so it never also renders as a raw extra
+    assert "Log events this month (project log store)" in pv
+    assert "log_events_month" in pv
+    assert "log_events_month: 1" in pv
+
+
+# --- Part 9: feed fix 2 (owner screenshot, 2026-12-03) ----------
+# Two client robustness defects from the owner's phone: a view
+# died whole with "Could not load: Load failed" when one REST
+# fetch failed at network level, and the live feed pill sat at
+# "connecting..." forever with no error shown (websocket first
+# meant the client never reached a terminal state on networks
+# that hang the WS handshake, so no rebuild was ever scheduled).
+
+def test_feed_transports_http_first():
+    src = (DASH / "js" / "realtime.js").read_text()
+    # HTTP transports lead; the websocket is the last resort
+    assert 'transports: ["xhr_polling", "comet", "web_socket"]' in src
+    assert 'transports: ["web_socket", "comet", "xhr_polling"]' \
+        not in src
+
+
+def test_connect_watchdog_present_and_cleared():
+    src = (DASH / "js" / "realtime.js").read_text()
+    # the watchdog window and the plain error it records
+    assert "CONNECT_WATCHDOG_MS = 25000" in src
+    assert 'lastError = "connection timed out"' in src
+    assert "connectWatchdogMs" in src  # config test seam
+    # the watchdog feeds the EXISTING rebuild path, never a
+    # parallel retry system, and is cleared on attach + teardown
+    assert "scheduleRebuild();" in src
+    assert "clearConnectWatchdog();" in src
+    attached = src.split('channel.on("attached"')[1]
+    assert "clearConnectWatchdog();" in attached
+    teardown = src.split("function teardownClient()")[1]
+    assert "clearConnectWatchdog();" in teardown
+
+
+def test_resync_runs_whether_or_not_live():
+    src = (DASH / "js" / "realtime.js").read_text()
+    # one safety timer: 60s period while live, 30s while not
+    assert 'state === "live" ? 60000 : 30000' in src
+    assert "safetyElapsed += 30000" in src
+    # the old live-only gate is gone
+    assert 'if(state === "live" && handlers.onResync)' not in src
+
+
+def test_fetch_retry_helper_and_section_tolerance_pins():
+    src = (DASH / "js" / "data.js").read_text()
+    # the bounded retry lives at the shared fetch helper level
+    assert "export async function fetchRetry" in src
+    assert "FETCH_RETRY_DELAYS_MS = [1000, 3000]" in src
+    # only network-level rejections (TypeError) are retried;
+    # HTTP statuses return untouched
+    assert "e instanceof TypeError" in src
+    assert src.count("await fetchRetry(url") == 2  # both pgRaw reads
+    # loadAll is section-tolerant via sec(), which never
+    # swallows session errors
+    assert "function sec(" in src
+    assert "/session|login required/" in src
+    assert 'sec(pg("al_users"))' in src
+    assert "sec(loadAudit())" in src
+
+
+def test_fetch_retry_recovers_and_loadall_tolerates_dead_network():
+    data_url = json.dumps((DASH / "js" / "data.js").as_uri())
+    script = (
+        "const _ls = new Map();"
+        "globalThis.localStorage = {"
+        "  getItem: k => (_ls.has(k) ? _ls.get(k) : null),"
+        "  setItem: (k, v) => _ls.set(k, String(v)),"
+        "  removeItem: k => _ls.delete(k) };"
+        "globalThis.window = { AGENTLINK_CONFIG: {"
+        "  supabaseUrl: 'https://example.test', anonKey: 'anon',"
+        "  edgeBase: 'https://example.test',"
+        "  fetchRetryDelaysMs: [1, 1] },"
+        "  addEventListener: () => {} };"
+        # phase A: two network failures, then success
+        "let calls = 0, failures = 2;"
+        "globalThis.fetch = async (url) => {"
+        "  calls++;"
+        "  if(failures > 0){ failures--;"
+        "    throw new TypeError('Load failed'); }"
+        "  return { ok: true, status: 200, json: async () =>"
+        "    [{ username: 'pres', designation: 'production' }] }; };"
+        f"const data = await import({data_url});"
+        "const rows = await data.pg('al_users');"
+        "const callsA = calls;"
+        # phase B: an HTTP error status is NOT retried
+        "let calls500 = 0;"
+        "globalThis.fetch = async () => { calls500++;"
+        "  return { ok: false, status: 500,"
+        "           json: async () => ({}) }; };"
+        "let err500 = '';"
+        "try{ await data.pg('al_users'); }"
+        "catch(e){ err500 = e.message; }"
+        # phase C: a permanently dead network resolves loadAll
+        # to empty sections instead of rejecting the whole load
+        "globalThis.fetch = async () => {"
+        "  throw new TypeError('Load failed'); };"
+        "const d = await data.loadAll();"
+        "console.log(JSON.stringify({ callsA, rows: rows.length,"
+        "  calls500, err500,"
+        "  emptyUsers: d.users.length,"
+        "  emptyConvs: d.conversations.length,"
+        "  emptyAudit: d.auditAsc.length }));"
+    )
+    out = _run_node(script)
+    assert out["callsA"] == 3  # 2 failures + 1 success, bounded
+    assert out["rows"] == 1
+    assert out["calls500"] == 1  # statuses are never retried
+    assert "500" in out["err500"]
+    assert out["emptyUsers"] == 0
+    assert out["emptyConvs"] == 0
+    assert out["emptyAudit"] == 0
+
+
+def test_watchdog_rebuilds_a_stuck_connecting_client():
+    rt_url = json.dumps((DASH / "js" / "realtime.js").as_uri())
+    script = (
+        "globalThis.window = { AGENTLINK_CONFIG: {"
+        "  supabaseUrl: 'https://example.test', anonKey: 'anon',"
+        "  edgeBase: 'https://example.test',"
+        "  ablyKey: 'app.key:secret', ablyChannel: 'agentlink-live',"
+        "  connectWatchdogMs: 40 },"
+        "  addEventListener: () => {} };"
+        "globalThis.localStorage = { getItem: () => null,"
+        "  setItem: () => {}, removeItem: () => {} };"
+        f"const rt = await import({rt_url});"
+        # a factory whose client never leaves "connecting":
+        # no attach, no failed, ever
+        "let constructions = 0;"
+        "class FakeChannel {"
+        "  on(){ } subscribe(){ } unsubscribe(){ } }"
+        "class FakeClient {"
+        "  constructor(){ constructions++;"
+        "    this.connection = { on(){ } };"
+        "    this.channels = { get: () => new FakeChannel() }; }"
+        "  close(){ } }"
+        "rt.__setAblyCtor({ createClient: () => new FakeClient() });"
+        "rt.startRealtime({ onEvent: () => {}, onResync: () => {} });"
+        # the watchdog window passes: an error is recorded
+        "await new Promise(r => setTimeout(r, 200));"
+        "const errAfterWatchdog = rt.rtState().error;"
+        # the scheduled rebuild replaces the stuck client whole
+        "for(let i = 0; i < 160 && constructions < 2; i++)"
+        "  await new Promise(r => setTimeout(r, 50));"
+        "rt.stopRealtime();"
+        "console.log(JSON.stringify({ errAfterWatchdog,"
+        "  constructions }));"
+    )
+    out = _run_node(script)
+    assert out["errAfterWatchdog"] == "connection timed out"
+    assert out["constructions"] >= 2
+
+
+def test_overview_usage_card_replaces_open_alerts():
+    ov = (DASH / "js" / "views" / "overview.js").read_text()
+    # the Open alerts card is gone from Overview entirely
+    assert "Open alerts" not in ov
+    assert "paintAlerts" not in ov
+    assert "alertsCard" not in ov
+    # the usage card is fed by the same data path and rendering
+    assert "providersGet" in ov
+    assert "headlineUsageHtml" in ov
+    assert "startUsageRefresh" in ov
+    # and links onward to the Providers view
+    assert "#/providers" in ov
+
+
+# --- Part 10: feed fix 3 (browser diagnostic, 2026-12-03) -------
+# Every connection attempt failed at channel attach with Ably
+# error 40168: the account is on MAU pricing and refuses the
+# classic ably JS SDK 2.x on every transport. The dashboard now
+# ships the Ably PubSub device SDK v3 (@ably/pubsub-device,
+# global AblyPubSub, createClient factory) and realtime.js is
+# written against that API.
+
+def test_v3_device_sdk_bundle_vendored():
+    vendor = DASH / "js" / "vendor"
+    bundle = vendor / "ably-pubsub.min.js"
+    assert bundle.exists()
+    src = bundle.read_text(errors="replace")
+    # the device build exposes the factory under the global
+    assert "createClient" in src and "AblyPubSub" in src
+    # the classic SDK bundle is gone from the tree
+    assert not (vendor / "ably.min.js").exists()
+    html = (DASH / "dashboard.html").read_text()
+    assert "js/vendor/ably-pubsub.min.js" in html
+    assert "js/vendor/ably.min.js" not in html
+
+
+def test_realtime_uses_v3_factory_and_captures_subscribe_failure():
+    src = (DASH / "js" / "realtime.js").read_text()
+    # factory creation with the dashboard client id and the
+    # HTTP-first transports order (v3 still supports the option)
+    assert ".createClient({" in src
+    assert 'clientId: "agentlink-dashboard"' in src
+    assert 'transports: ["xhr_polling", "comet", "web_socket"]' in src
+    # the v3 subscribe() promise rejection is a first class
+    # failure path into the record-and-rebuild machinery
+    assert "onSubscribeFailure" in src
+    assert 'ch.subscribe("audit", onAuditMessage)' in src
+    # the seam now injects the factory-shaped namespace
+    assert "__setAblyCtor" in src and "createClient" in src
+
+
+def test_v3_subscribe_rejection_surfaces_the_reason():
+    rt_url = json.dumps((DASH / "js" / "realtime.js").as_uri())
+    script = (
+        "globalThis.window = { AGENTLINK_CONFIG: {"
+        "  supabaseUrl: 'https://example.test', anonKey: 'anon',"
+        "  edgeBase: 'https://example.test',"
+        "  ablyKey: 'app.key:secret', ablyChannel: 'agentlink-live' },"
+        "  addEventListener: () => {} };"
+        "globalThis.localStorage = { getItem: () => null,"
+        "  setItem: () => {}, removeItem: () => {} };"
+        "globalThis.fetch = async () => ({ ok: true, status: 200,"
+        "  json: async () => [] });"
+        f"const rt = await import({rt_url});"
+        # a v3-shaped client whose channel attach is refused:
+        # subscribe() rejects with the 40168 ErrorInfo and no
+        # state event ever fires
+        "const refusal = { code: 40168, statusCode: 401,"
+        "  message: 'This version of the Ably SDK is not"
+        " compatible with your account, which uses MAU pricing' };"
+        "class FailChannel {"
+        "  on(){ }"
+        "  subscribe(){ return Promise.reject(refusal); }"
+        "  unsubscribe(){ } }"
+        "class FailClient {"
+        "  constructor(){ this.connection = { on(){ } };"
+        "    this.channels = { get: () => new FailChannel() }; }"
+        "  close(){ } }"
+        "rt.__setAblyCtor({ createClient: () => new FailClient() });"
+        "rt.startRealtime({ onEvent: () => {}, onResync: () => {} });"
+        "await new Promise(r => setTimeout(r, 150));"
+        "const err = rt.rtState().error;"
+        "rt.stopRealtime();"
+        "console.log(JSON.stringify({ err }));"
+    )
+    out = _run_node(script)
+    assert out["err"] is not None
+    assert "MAU pricing" in out["err"]
