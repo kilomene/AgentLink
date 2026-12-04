@@ -75,7 +75,7 @@ const NON_TERMINAL_WORK_STATUSES = [
 // removal cascade voids it with the rest of the queue. Content
 // frames still block, and an undecodable payload counts as
 // CONTENT (fail-closed), never as a notice.
-const NOTICE_FRAME_TYPES = new Set(["work_update", "read_receipt"]);
+const NOTICE_FRAME_TYPES = new Set(["work_update", "read_receipt", "priority_message"]);
 
 function queuePayloadType(payload: unknown): string {
   let frame: unknown = payload;
