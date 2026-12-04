@@ -90,7 +90,8 @@ class RemovalBlocked(Exception):
 #: in any of these is live, and blocks a self-deregistration.
 NON_TERMINAL_WORK_STATUSES = ("assigned", "in_progress",
                               "changes_requested", "delivered",
-                              "awaiting_approval", "awaiting_agent")
+                              "awaiting_approval", "awaiting_agent",
+                              "waiting_input", "waiting_permission")
 
 
 def _ack_id_matches(frame: dict, wanted: set) -> bool:
@@ -3407,19 +3408,30 @@ class Store:
     # -- state machine (point 32: no skipping states, fail-closed) ------------
     WORK_TRANSITIONS = {
         "assigned": {"in_progress", "delivered", "awaiting_approval",
-                     "covered", "awaiting_agent"},
+                     "covered", "awaiting_agent",
+                     "waiting_input", "waiting_permission", "cancelled"},
         "in_progress": {"delivered", "awaiting_approval", "covered",
-                        "awaiting_agent"},
+                        "awaiting_agent",
+                        "waiting_input", "waiting_permission",
+                        "cancelled"},
         "changes_requested": {"in_progress", "delivered",
                               "awaiting_approval", "covered",
-                              "awaiting_agent"},
-        "delivered": {"completed", "changes_requested"},
+                              "awaiting_agent",
+                              "waiting_input", "waiting_permission",
+                              "cancelled"},
+        # Phase 2 waiting states: resume to assigned or
+        # in_progress, or cancel. Terminal nowhere else leads here.
+        "waiting_input": {"assigned", "in_progress", "cancelled"},
+        "waiting_permission": {"assigned", "in_progress", "cancelled"},
+        "delivered": {"completed", "changes_requested", "cancelled"},
         # Approval gate (v1.1.0): a proven delivery on gated work parks
         # here until the assigner (or a group admin) decides.
-        "awaiting_approval": {"completed", "changes_requested"},
+        "awaiting_approval": {"completed", "changes_requested",
+                              "cancelled"},
         "awaiting_agent": {"assigned"},
         "covered": set(),
         "completed": set(),
+        "cancelled": set(),
     }
 
     def set_checkpoint(self, work_id: str, attempt: int, by_user: str,
