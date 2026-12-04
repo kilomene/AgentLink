@@ -102,6 +102,7 @@ import {
   decryptWithKey,
   env,
   errorResponse,
+  insertRow,
   jsonResponse,
   methodGuard,
   normalizeUsername,
@@ -117,6 +118,8 @@ import {
   sha256Hex,
   verifyAgentJwt,
 } from "../_shared/v200.ts";
+import { publishAuditLive } from "../_shared/live.ts";
+import { shipLog } from "../_shared/logship.ts";
 
 const supabase = createClient(
   Deno.env.get("SUPABASE_URL")!,
@@ -494,6 +497,135 @@ function matchDeliveryFile(
   return null;
 }
 
+/** The card revocation step of suspension (2.7.0, SPEC v270
+ * section 1.9): when the operator suspends an agent, its
+ * public card is revoked in the same act — al_cards gains
+ * revoked_at, the R2 object at cards/<username>.json is
+ * replaced by the tombstone document, and one audit row
+ * (card_revoked) is written for the feed. Fail-soft by
+ * design: the suspension itself has already landed; a card
+ * failure is reported in the suspend response and logged,
+ * never allowed to unmake the suspension. */
+async function cardTombstoneOnSuspend(
+  target: string,
+  now: number,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const row = await selectOne(supabase, "al_cards",
+      "card_version", { username: target });
+    const lastVersion = Number(row?.card_version ?? 0);
+    const tombstone = {
+      schema: "agentlink-card-tombstone/1",
+      username: target,
+      revoked_at: now,
+      card_version: lastVersion,
+      reason: "suspended",
+    };
+    if (row) {
+      await patchRows(supabase, "al_cards",
+        { username: target },
+        { revoked_at: now, updated_at: now });
+    } else {
+      await insertRow(supabase, "al_cards", {
+        username: target,
+        card: tombstone,
+        extended: {},
+        card_version: 0,
+        key_epoch: 0,
+        skills: [],
+        published_at: 0,
+        updated_at: now,
+        revoked_at: now,
+      });
+    }
+    const cfg = r2ConfigFromEnv();
+    const url = await presignR2Url(
+      cfg, "PUT", "cards/" + target + ".json", 300);
+    const res = await fetch(url, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify(tombstone),
+    });
+    if (!res.ok) {
+      throw new Error("R2 tombstone PUT answered " +
+        res.status);
+    }
+    const { data: auditRow, error } = await supabase
+      .from("al_audit_log").insert({
+        ts: now,
+        kind: "card_revoked",
+        actor: "operator",
+        target,
+        group_id: "",
+        work_id: "",
+        status: "",
+        priority: "",
+        size: 0,
+        mentions: [],
+        ref_id: String(lastVersion),
+        sender_nickname: "",
+        sender_role: "",
+        sender_custom_role: "",
+        oversight: "",
+        content_envelope: "",
+      }).select("seq, ts, kind, actor, ref_id").single();
+    if (error) throw new Error("audit insert: " +
+      error.message);
+    await publishAuditLive(auditRow ?? {});
+    shipLog("agentlink-oversight", "info", "card_revoked", {
+      username: target, card_version: lastVersion });
+    // Phase 3: the card_revoked webhook delivery (the one
+    // event a suspended agent still receives). Its own fail
+    // soft shell: the tombstone above stands either way, and
+    // the deliveries table exists only once v222 applied.
+    try {
+      const hook = await selectOne(supabase, "al_webhooks",
+        "*", { username: target });
+      if (hook && hook.enabled === true &&
+          ((hook.events as string[]) ?? []).includes(
+            "card_revoked")) {
+        await insertRow(supabase, "al_webhook_deliveries", {
+          id: "wh-" + crypto.randomUUID().replace(/-/g, "")
+            .slice(0, 16),
+          username: target, event_ref: target,
+          kind: "card_revoked", attempt: 0, status: "pending",
+          next_at: now, created_at: now, delivered_at: 0,
+        });
+      }
+    } catch (_e) { /* the tombstone stands either way */ }
+    return { ok: true };
+  } catch (e) {
+    console.error("card tombstone failed for " + target +
+      ": " + String(e));
+    shipLog("agentlink-oversight", "error",
+      "card_tombstone_failed", {
+        username: target, error: String(e).slice(0, 200) });
+    return { ok: false, error: String(e).slice(0, 200) };
+  }
+}
+
+/** Reinstatement clears the revocation mark (2.7.0, SPEC
+ * 1.9): the platform never restores the old card bytes — the
+ * client republishes on its next cycle — but the row must
+ * stop reading revoked so the directory and the extended
+ * route treat the agent as live again once it does. */
+async function cardClearRevocation(
+  target: string,
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const row = await selectOne(supabase, "al_cards",
+      "username", { username: target });
+    if (row) {
+      await patchRows(supabase, "al_cards",
+        { username: target },
+        { revoked_at: null, updated_at: nowSeconds() });
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, error: String(e).slice(0, 200) };
+  }
+}
+
 Deno.serve(async (req: Request) => {
   const guard = methodGuard(req);
   if (guard) return guard;
@@ -529,6 +661,51 @@ Deno.serve(async (req: Request) => {
   //   POST {action:"reinstate", username} -> {ok, username}
   // Every act is recorded in al_operator_events.
   const opAction = String(body.action ?? "");
+  if (opAction === "work_artifacts") {
+    // Phase 2 (2.7.0): delivery artifact FACTS for the
+    // dashboard Work view. al_work_artifacts is service role
+    // only; metadata rides here, blob bytes never do.
+    const { data, error } = await supabase.from("al_work_artifacts")
+      .select("id, work_id, delivery_id, name, sha256, size, " +
+        "kind, added_by, ts")
+      .order("ts", { ascending: false }).limit(500);
+    if (error) {
+      return errorResponse("artifacts_read_failed",
+        String(error.message), 500);
+    }
+    return jsonResponse({ ok: true, artifacts: data ?? [] });
+  }
+  if (opAction === "cards") {
+    // The Agents view card column feed (2.7.0, SPEC v270
+    // section 1.10): al_cards is service role only, so the
+    // card FACTS (never the card documents) ride this
+    // operator read and the dashboard merges them into its
+    // agent rows by username.
+    const { data, error } = await supabase.from("al_cards")
+      .select("username, card_version, key_epoch, " +
+        "published_at, updated_at, revoked_at, card");
+    if (error) {
+      return errorResponse("cards_read_failed",
+        String(error.message), 500);
+    }
+    const facts = (data ?? []).map(
+      (r: Record<string, unknown>) => {
+        const card = (r.card ?? {}) as
+          Record<string, unknown>;
+        return {
+          username: String(r.username ?? ""),
+          card_version: Number(r.card_version ?? 0),
+          key_epoch: Number(r.key_epoch ?? 0),
+          published_at: Number(r.published_at ?? 0),
+          updated_at: Number(r.updated_at ?? 0),
+          revoked_at: r.revoked_at === null ||
+            r.revoked_at === undefined
+            ? null : Number(r.revoked_at),
+          expires_at: Number(card.expires_at ?? 0),
+        };
+      });
+    return jsonResponse({ ok: true, cards: facts });
+  }
   if (opAction === "provisioning_issue" ||
       opAction === "provisioning_revoke" ||
       opAction === "suspend" || opAction === "reinstate") {
@@ -628,8 +805,29 @@ Deno.serve(async (req: Request) => {
         "operator", target,
         "agent suspended" + (reason ? ": " + reason : ""),
         { reason });
+      // The card revocation step (2.7.0): the suspended
+      // agent's public card becomes a tombstone in the same
+      // act (SPEC v270 section 1.9).
+      const tomb = await cardTombstoneOnSuspend(target, now);
+      // Phase 5: the identity revocation ledger row. The
+      // directory's sealed_ok reads it alongside the
+      // suspension, so senders stop sealing at once. Fail
+      // soft with the error reported, like the tombstone.
+      let revocationError: string | undefined;
+      try {
+        await insertRow(supabase, "al_revocations", {
+          username: target, scope: "identity", device_id: "",
+          revoked_at: now, reason_class: "operator_order",
+          actor: "operator",
+        });
+      } catch (e) {
+        revocationError = String(e).slice(0, 200);
+      }
       return jsonResponse({ ok: true, username: target,
-        suspended_at: now });
+        suspended_at: now, card_revoked: tomb.ok,
+        ...(tomb.ok ? {} : { card_error: tomb.error }),
+        ...(revocationError
+          ? { revocation_error: revocationError } : {}) });
     }
     await patchRows(supabase, "al_users", { username: target }, {
       suspended_at: null,
@@ -638,8 +836,21 @@ Deno.serve(async (req: Request) => {
     });
     await recordOperatorEvent(supabase, "agent_reinstated",
       "operator", target, "agent reinstated", {});
+    const cleared = await cardClearRevocation(target);
+    // Phase 5: reinstatement also clears the identity
+    // revocation ledger row, so sealed_ok recovers with the
+    // suspension lift. A delete through the service client;
+    // fail soft (the response reports it).
+    let revocationCleared = false;
+    try {
+      await supabase.from("al_revocations").delete()
+        .eq("username", target).eq("scope", "identity");
+      revocationCleared = true;
+    } catch { /* reported below */ }
     return jsonResponse({ ok: true, username: target,
-      reinstated: true });
+      reinstated: true,
+      revocation_cleared: revocationCleared,
+      card_revocation_cleared: cleared.ok });
   }
 
   let priv: string;
@@ -656,23 +867,37 @@ Deno.serve(async (req: Request) => {
   // ---- batch contract (dashboard-v2 conversations) ---------------
   if (Array.isArray(body.items)) {
     const out: Record<string, unknown> = {};
-    for (const raw of body.items as Record<string, unknown>[]) {
-      const id = String(raw?.id ?? "");
-      const wrap = parseWrap(raw?.oversight);
-      if (!id || !wrap) continue;
-      const ce = parseWrap(raw?.content_envelope) as
-        | { nonce?: string; ct?: string }
-        | null;
-      try {
-        const fields = await fieldsFromPlaintext(
-          priv,
-          await openWrapToBytes(priv, wrap, ce),
-        );
-        if (fields) out[id] = fields;
-      } catch {
-        // stays sealed: omitted, exactly dashboard.py's None
+    const raws = body.items as Record<string, unknown>[];
+    // Items open in parallel lanes (eight): the serial walk
+    // made a request's latency the sum of every item's crypto
+    // (~160 ms each measured from the dashboard), which is
+    // what made long threads take minutes to open. Semantics
+    // are unchanged: an item that fails to open is omitted,
+    // exactly dashboard.py's None.
+    let nextItem = 0;
+    async function lane() {
+      while (nextItem < raws.length) {
+        const raw = raws[nextItem++];
+        const id = String(raw?.id ?? "");
+        const wrap = parseWrap(raw?.oversight);
+        if (!id || !wrap) continue;
+        const ce = parseWrap(raw?.content_envelope) as
+          | { nonce?: string; ct?: string }
+          | null;
+        try {
+          const fields = await fieldsFromPlaintext(
+            priv,
+            await openWrapToBytes(priv, wrap, ce),
+          );
+          if (fields) out[id] = fields;
+        } catch {
+          // stays sealed: omitted, exactly dashboard.py's None
+        }
       }
     }
+    await Promise.all(
+      Array.from({ length: Math.min(8, raws.length) }, () => lane()),
+    );
     return jsonResponse(out);
   }
 
