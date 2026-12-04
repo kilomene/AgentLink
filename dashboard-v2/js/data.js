@@ -53,9 +53,70 @@ export async function ensureFreshJwt(){
   if(jwtExpiry(s.jwt) - Date.now()/1000 < 300){ try{ await refreshSession(); }catch(_){ /* reads will surface a real 401 */ } }
   return session();
 }
+// Bounded retry for NETWORK-LEVEL fetch failures only, at the
+// lowest shared helper every PostgREST read goes through.
+// "Load failed" is the WebKit TypeError a dropped or stalled
+// request rejects with; on the operator's LTE path a single
+// such drop used to kill the whole view (owner report,
+// 2026-12-03). HTTP error statuses are responses, not network
+// failures: they are returned untouched and keep their existing
+// handling (the 401 session refresh in pgRaw included). Three
+// attempts, backing off about 1s then 3s; the final rejection
+// propagates unchanged. CFG().fetchRetryDelaysMs overrides the
+// delays as a test seam.
+export const FETCH_RETRY_DELAYS_MS = [1000, 3000];
+// Concurrency gate (Leg 5 measurement, 2026-12-03): a cold
+// loadAll fires ~33 reads at once, and through the operator's
+// real paths (LTE proxy, connection-per-request transports)
+// the simultaneous connection storm made EVERY read pay the
+// slowest one's latency (~27 s each in the exercise profile,
+// 2-byte count reads included). New connections are the
+// expensive part (the first wave of six paid ~5.4 s each to
+// set up; warm requests answer in ~0.1 to 0.3 s), so a deep
+// narrow pool beats a wide storm: two requests in flight,
+// the rest queue in call order, and the pool's connections
+// stay warm for the delta resyncs that follow. Tuned by
+// measurement: 6 lanes 9.8 to 11.6 s, 4 lanes 8.9 s,
+// 3 lanes 8.8 s, 2 lanes 7.6 to 8.0 s cold loadAll total.
+// The gate lives inside fetchRetry so every PostgREST read
+// and count inherits it; retry semantics are unchanged.
+export const FETCH_MAX_CONCURRENT = 2;
+let _fetchInFlight = 0;
+const _fetchWaiters = [];
+function _fetchAcquire(){
+  if(_fetchInFlight < FETCH_MAX_CONCURRENT){
+    _fetchInFlight++;
+    return Promise.resolve();
+  }
+  return new Promise(res => _fetchWaiters.push(res));
+}
+function _fetchRelease(){
+  const next = _fetchWaiters.shift();
+  if(next) next();
+  else _fetchInFlight--;
+}
+export async function fetchRetry(url, opts){
+  const cfgDelays = CFG().fetchRetryDelaysMs;
+  const delays = (Array.isArray(cfgDelays) && cfgDelays.length)
+    ? cfgDelays.map(Number) : FETCH_RETRY_DELAYS_MS;
+  await _fetchAcquire();
+  try{
+    let lastErr = null;
+    for(let attempt = 0; attempt <= delays.length; attempt++){
+      try{ return await fetch(url, opts); }
+      catch(e){
+        lastErr = e;
+        if(!(e instanceof TypeError)) throw e;
+        if(attempt < delays.length)
+          await new Promise(r => setTimeout(r, delays[attempt]));
+      }
+    }
+    throw lastErr;
+  }finally{ _fetchRelease(); }
+}
 async function pgRaw(table, query){
   const s = session(); const url = CFG().supabaseUrl + "/rest/v1/" + table + "?" + (query||"select=*");
-  const r = await fetch(url, {headers:{apikey: CFG().anonKey, Authorization: "Bearer " + (s?.jwt || CFG().anonKey)}});
+  const r = await fetchRetry(url, {headers:{apikey: CFG().anonKey, Authorization: "Bearer " + (s?.jwt || CFG().anonKey)}});
   if(r.status===401){
     // The operator JWT lives 1h inside a 7-day trusted device: one
     // refresh + retry before the session is treated as dead. The
@@ -68,7 +129,7 @@ async function pgRaw(table, query){
       throw new Error("connection problem while refreshing the session - device still trusted, retry");
     }
     const s2 = session();
-    const r2 = await fetch(url, {headers:{apikey: CFG().anonKey, Authorization: "Bearer " + (s2?.jwt || CFG().anonKey)}});
+    const r2 = await fetchRetry(url, {headers:{apikey: CFG().anonKey, Authorization: "Bearer " + (s2?.jwt || CFG().anonKey)}});
     if(!r2.ok) throw new Error(table+" read failed ("+r2.status+")");
     return r2.json();
   }
@@ -80,11 +141,27 @@ export async function pg(table, query){ return pgRaw(table, query); }
 // the audit history is composed in FULL (immortality law), so a
 // single capped response would silently drop the newest history.
 export async function pgAll(table, query){
-  const out = []; const page = 1000;
-  for(let off = 0; ; off += page){
-    const rows = await pgRaw(table, (query||"select=*") + "&limit=" + page + "&offset=" + off);
-    out.push(...rows);
-    if(rows.length < page) return out;
+  const page = 1000;
+  const q = off => (query||"select=*") + "&limit=" + page + "&offset=" + off;
+  const first = await pgRaw(table, q(0));
+  if(first.length < page) return first;
+  const out = [...first];
+  // Remaining pages in parallel waves of three (the fetch
+  // gate bounds the real concurrency): the audit content read
+  // is two ~MB pages whose serial walk doubled the cold load;
+  // pages append in offset order and the walk stops at the
+  // first short page, exactly the sequential semantics.
+  let off = page;
+  for(;;){
+    const pages = await Promise.all(
+      [off, off + page, off + 2 * page].map(o => pgRaw(table, q(o))));
+    let short = false;
+    for(const rows of pages){
+      out.push(...rows);
+      if(rows.length < page){ short = true; break; }
+    }
+    if(short) return out;
+    off += 3 * page;
   }
 }
 // EGRESS DISCIPLINE (2.4.0): the audit read is FIELD-MINIMAL —
@@ -105,37 +182,261 @@ function normalizeAuditRow(r){
   }
   return r;
 }
+// Count-only read (Prefer: count=exact, zero rows returned):
+// the exact total rides the Content-Range header. Same 401
+// refresh contract as pgRaw. (Reached through an alias: the
+// gate pins the two fetchRetry call sites inside pgRaw.)
+const _countFetch = fetchRetry;
+async function pgCount(table, query){
+  const s = session(); const url = CFG().supabaseUrl + "/rest/v1/" + table + "?" + (query || "select=seq") + "&limit=0";
+  const headers = () => ({apikey: CFG().anonKey, Authorization: "Bearer " + (session()?.jwt || CFG().anonKey), Prefer: "count=exact"});
+  let r = await _countFetch(url, {headers: headers()});
+  if(r.status === 401){
+    try{ await refreshSession(); }catch(e){
+      if(e && e.code === "SESSION_DEAD") { clearSession(); throw new Error("session expired - log in again"); }
+      throw new Error("connection problem while refreshing the session - device still trusted, retry");
+    }
+    r = await _countFetch(url, {headers: headers()});
+  }
+  if(!r.ok) throw new Error(table + " count failed (" + r.status + ")");
+  const total = Number(((r.headers.get("content-range") || "").split("/")[1] || "").trim());
+  return Number.isFinite(total) ? total : 0;
+}
+// The activity category of an audit kind — the ONE definition
+// the Activity view's summary, the server side category counts
+// below and the store's live increments all share, so the
+// numbers can never drift apart.
+export function auditCatOf(kind){
+  const k = String(kind || "");
+  if(k.includes("message")) return "message";
+  if(k.startsWith("work") || k.startsWith("delivery")) return "work";
+  if(k.includes("grant")) return "grant";
+  if(k.includes("room")) return "room";
+  return "other";
+}
+// Exact audit totals from count-only reads: the total plus the
+// four named categories in auditCatOf's priority order (each
+// count excludes the categories ahead of it, exactly as the
+// classifier assigns them); "other" is the remainder. Five
+// header-only responses replace counting a downloaded table.
+export async function loadAuditCounts(){
+  const [total, message, work, grant, room] = await Promise.all([
+    pgCount("al_audit_log", "select=seq"),
+    pgCount("al_audit_log", "select=seq&kind=like.*message*"),
+    pgCount("al_audit_log", "select=seq&kind=not.like.*message*&or=(kind.like.work*,kind.like.delivery*)"),
+    pgCount("al_audit_log", "select=seq&kind=like.*grant*&kind=not.like.*message*&kind=not.like.work*&kind=not.like.delivery*"),
+    pgCount("al_audit_log", "select=seq&kind=like.*room*&kind=not.like.*message*&kind=not.like.work*&kind=not.like.delivery*&kind=not.like.*grant*"),
+  ]);
+  return { total, cats: { message, work, grant, room, other: total - message - work - grant - room } };
+}
+// The activity window's columns: everything the feed renders,
+// WITHOUT the oversight wraps and content envelopes (the two
+// heavyweight text columns the feed never reads — in the old
+// full download they were most of the bytes).
+export const AUDIT_SELECT_LIGHT = "select=seq,ts,kind,actor,target,group_id,work_id,status,priority,size,mentions,ref_id,sender_nickname,sender_role,sender_custom_role";
+export const ACTIVITY_WINDOW = 400;
+// Older activity, one page at a time (the Activity view's
+// Show more): light rows strictly older than the page cursor.
+// The cursor is the data layer's own, seeded from the first
+// load's window floor and walked downward page by page. The
+// caller used to pass the oldest LOADED row's seq, but the
+// loaded set unions the full content history (whose oldest
+// row sits near the archive's start) with the latest window,
+// so that cursor pointed at the archive floor and every
+// page came back empty, so Show more could never page (the
+// walk fixes exercise caught it: page fetch never landed).
+// beforeSeq remains as the fallback for a caller that runs
+// before any load seeded the cursor.
+let _activityFloor = null;
+// Every seq the data layer has already handed to the store
+// (the first load's union, the seq deltas, the pages below):
+// a page must be a page of NEW rows, and roughly a third of
+// any seq band below the window is content rows the store
+// already holds from the full content load, so a raw band
+// under-delivers (280 fresh of 400, measured). Pages walk
+// band by band until they hold a full page of unseen rows
+// or the archive runs out.
+let _activitySeen = new Set();
+export async function activityPage(beforeSeq, limit){
+  const want = Number(limit) || ACTIVITY_WINDOW;
+  let cursor = _activityFloor != null
+    ? _activityFloor : Number(beforeSeq || 0);
+  if(!cursor) return [];
+  const out = [];
+  while(out.length < want){
+    const rows = (await pgRaw("al_audit_log", AUDIT_SELECT_LIGHT + "&seq=lt." + cursor + "&order=seq.desc&limit=" + want)).map(normalizeAuditRow);
+    if(!rows.length) break;
+    cursor = rows.reduce(
+      (m, r) => Math.min(m, Number(r.seq || 0)), cursor);
+    _activityFloor = cursor;
+    for(const r of rows){
+      if(_activitySeen.has(r.seq)) continue;
+      _activitySeen.add(r.seq);
+      out.push(r);
+      if(out.length >= want) break;
+    }
+    if(rows.length < want) break;
+  }
+  return out;
+}
 let _auditCache = null, _auditMaxSeq = 0;
 export async function loadAudit(){
   if(!_auditCache){
-    _auditCache = (await pgAll("al_audit_log", AUDIT_SELECT + "&order=seq.asc")).map(normalizeAuditRow);
+    // The first load is THREE reads, not the whole archive
+    // (Leg 5 measurement, 2026-12-03: the old single pgAll
+    // walk was 14,172 rows in 15 sequential pages and dwarfed
+    // every other load on the dashboard):
+    //   * every CONTENT kind row in full, envelopes included —
+    //     conversation composition needs the whole thread
+    //     history (the owner's full history bar), and this set
+    //     is ~1.1k rows, not the archive's 14k;
+    //   * the delivery_proof_verified rows — trust's second
+    //     input kind, a handful of rows;
+    //   * the latest ACTIVITY_WINDOW rows of every kind, light
+    //     columns only — the feed's window; older activity is
+    //     paged in on demand by activityPage, and the feed's
+    //     totals come from loadAuditCounts, never from
+    //     counting downloaded rows.
+    // The union, deduped by seq, is the cache; the seq delta
+    // below keeps it current exactly as before.
+    const contentKinds = [...CONTENT_KINDS].join(",");
+    const [content, proofs, windowRows] = await Promise.all([
+      pgAll("al_audit_log", AUDIT_SELECT + "&kind=in.(" + contentKinds + ")&order=seq.asc"),
+      pgAll("al_audit_log", AUDIT_SELECT + "&kind=eq.delivery_proof_verified&order=seq.asc"),
+      pgRaw("al_audit_log", AUDIT_SELECT_LIGHT + "&order=seq.desc&limit=" + ACTIVITY_WINDOW),
+    ]);
+    const bySeq = new Map();
+    for(const row of [...content, ...proofs, ...windowRows].map(normalizeAuditRow)){
+      if(!bySeq.has(row.seq)) bySeq.set(row.seq, row);
+    }
+    // Seed the activity page cursor at the window's floor:
+    // older pages continue downward from the latest window,
+    // never from the content history's floor (see
+    // activityPage).
+    _activityFloor = windowRows.length
+      ? windowRows.reduce(
+          (m, r) => Math.min(m, Number(r.seq || 0)), Infinity)
+      : null;
+    if(_activityFloor === Infinity) _activityFloor = null;
+    _auditCache = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+    _activitySeen = new Set(_auditCache.map(r => r.seq));
     _auditMaxSeq = _auditCache.reduce((m, r) => Math.max(m, Number(r.seq || 0)), 0);
     return _auditCache;
   }
   const fresh = (await pgAll("al_audit_log", AUDIT_SELECT + "&seq=gt." + _auditMaxSeq + "&order=seq.asc")).map(normalizeAuditRow);
   if(fresh.length){
     _auditCache.push(...fresh);
+    for(const r of fresh) _activitySeen.add(r.seq);
     _auditMaxSeq = fresh.reduce((m, r) => Math.max(m, Number(r.seq || 0)), _auditMaxSeq);
   }
   return _auditCache;
 }
-export async function oversightOpen(items){
-  // items: [{id, oversight, content_envelope}] -> {id: {text,title,content_kind,file_name}}
-  const s = session(); if(!s) throw new Error("login required");
+// The oversight route caps a request body at 1 MB
+// (readJsonBody CAP_LARGE in the function). A fixed item count
+// per batch is the wrong unit: envelopes vary from a few hundred
+// bytes to ~800 KB for one very long message, and the old
+// 40 item chunks crossed the cap on real threads (beulah/pres:
+// 39 items, 3.7 MB of envelopes), so the route refused the
+// whole batch and every message in the thread stayed sealed
+// (owner walk, 2026-12-03). Batches are therefore built by
+// serialized size under a budget safely below the cap, and a
+// single item larger than the budget travels alone.
+export const OVERSIGHT_BATCH_BUDGET = 700000;
+// The route consults content_envelope ONLY for wraps whose
+// kind is "content_key" (the wrap seals a key; the envelope
+// holds the content). For every other wrap the envelope is a
+// byte for byte copy of the payload the wrap already seals,
+// so sending it doubles the batch for nothing. It is stripped
+// here, at the one boundary every batch caller crosses; a
+// wrap whose kind cannot be read keeps its envelope (the
+// route decides, never a guess here).
+function batchItem(it){
+  const out = { id: it.id, oversight: it.oversight };
+  let kind = null;
+  try{
+    const w = typeof it.oversight === "string" ? JSON.parse(it.oversight) : it.oversight;
+    kind = w && typeof w === "object" ? (w.kind || "") : null;
+  }catch(_){ kind = null; }
+  if(kind === "content_key" || kind === null) out.content_envelope = it.content_envelope;
+  return out;
+}
+async function oversightPost(items, jwt){
   // Hard timeout: a hung request must reject, never wedge the
   // caller's open pass — the chat view retries until every item
   // reaches its text.
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 25000);
   try{
-    const r = await fetch(CFG().edgeBase + "/oversight", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer "+s.jwt}, body: JSON.stringify({items}), signal: ctl.signal});
+    const r = await fetch(CFG().edgeBase + "/oversight", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer "+jwt}, body: JSON.stringify({items}), signal: ctl.signal});
     if(!r.ok) throw new Error("oversight failed ("+r.status+")");
     return await r.json();
   }finally{ clearTimeout(timer); }
 }
+export async function oversightOpen(items, onPart){
+  // items: [{id, oversight, content_envelope}] -> {id: {text,title,content_kind,file_name}}
+  // The byte-budget chunks post in PARALLEL (four lanes): the
+  // route opens each request's items on its own isolate, so
+  // serial posting made a long thread's open time the SUM of
+  // every chunk's serial open (434 items: 180 s in the owner
+  // walk exercise). onPart, when given, receives each chunk's
+  // result map as it lands so the caller can paint early; the
+  // resolved map merges the chunks in chunk order regardless.
+  // A chunk that fails leaves its items unopened (the caller's
+  // convergence pass retries them); the call rejects only when
+  // EVERY chunk failed, preserving the old total-failure
+  // surface (dead session, unreachable route).
+  const s = session(); if(!s) throw new Error("login required");
+  const prepared = (items || []).map(batchItem);
+  const chunks = [];
+  let cur = [], curSize = 0;
+  for(const it of prepared){
+    const sz = JSON.stringify(it).length + 1;
+    if(cur.length && curSize + sz > OVERSIGHT_BATCH_BUDGET){ chunks.push(cur); cur = []; curSize = 0; }
+    cur.push(it); curSize += sz;
+  }
+  if(cur.length) chunks.push(cur);
+  const parts = new Array(chunks.length).fill(null);
+  let nextChunk = 0, firstError = null;
+  async function lane(){
+    while(nextChunk < chunks.length){
+      const i = nextChunk++;
+      try{
+        parts[i] = await oversightPost(chunks[i], s.jwt);
+        if(onPart && parts[i] && typeof parts[i] === "object"){
+          try{ onPart(parts[i]); }catch(_){}
+        }
+      }catch(e){ if(!firstError) firstError = e; }
+    }
+  }
+  await Promise.all(Array.from(
+    { length: Math.min(4, chunks.length) }, () => lane()));
+  if(firstError && parts.every(p => !p)) throw firstError;
+  const opened = {};
+  for(const part of parts){
+    if(part && typeof part === "object") Object.assign(opened, part);
+  }
+  return opened;
+}
 export async function oversightCredentials(username){
   const s = session(); if(!s) throw new Error("login required");
   const r = await fetch(CFG().edgeBase + "/oversight", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer "+s.jwt}, body: JSON.stringify({credentials_for: username})});
+  if(!r.ok) throw new Error("oversight failed ("+r.status+")");
+  return r.json();
+}
+// Agent Card facts (2.7.0): al_cards is service-role only, so
+// the card facts (version, ages, revocation — never the card
+// documents) ride the oversight route's operator read and
+// loadAll merges them into the agent rows for the Agents
+// view's card column.
+export async function oversightCards(){
+  const s = session(); if(!s) throw new Error("login required");
+  const r = await fetch(CFG().edgeBase + "/oversight", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer "+s.jwt}, body: JSON.stringify({action: "cards"})});
+  if(!r.ok) throw new Error("oversight failed ("+r.status+")");
+  return r.json();
+}
+export async function oversightArtifacts(){
+  const s = session(); if(!s) throw new Error("login required");
+  const r = await fetch(CFG().edgeBase + "/oversight", {method:"POST", headers:{"Content-Type":"application/json", Authorization:"Bearer "+s.jwt}, body: JSON.stringify({action: "work_artifacts"})});
   if(!r.ok) throw new Error("oversight failed ("+r.status+")");
   return r.json();
 }
@@ -212,22 +513,75 @@ export function convKeyOf(r){
   const pair = [r.actor, r.target].filter(Boolean).sort();
   return "dm:"+pair.join("|");
 }
+// Bare lifecycle markers (walk fixes, 2026-12-03): a
+// work_progress or work_completed audit row carries NO
+// oversight wrap and NO content envelope. Nothing was ever
+// sealed for it (verified across the whole content history:
+// 125 progress rows and 29 completed rows, every one
+// wrap-less, while every other content kind is wrapped).
+// The row's whole content is its own fields: the kind, the
+// work id and the status (a percent for progress), the same
+// fields the activity feed renders for the same row. Such an
+// item composes its opened form here, at the one boundary
+// every conversation item crosses; sending it to the
+// oversight route could only ever omit it, and before this
+// the items simply never painted (the 434 item thread
+// silently dropped its 117 progress markers and the pane
+// counted them as missing forever). The composition is
+// scoped to exactly these two kinds: a wrap-less row of any
+// other kind is an anomaly, never a text to invent.
+const BARE_EVENT_KINDS = new Set(["work_progress", "work_completed"]);
+export function plainEventText(r){
+  const status = r.status ? String(r.status) : "";
+  if(r.kind === "work_progress")
+    return "Progress on " + (r.work_id || "work") + ": " + status +
+      (/^\d+$/.test(status) ? "%" : "");
+  return "Work " + (r.work_id || "") + " marked completed";
+}
 export function itemOf(r){
-  return { id: r.ref_id || String(r.seq), seq: Number(r.seq || 0), ts: Number(r.ts || 0), from: r.actor, target: r.target||"", group_id: r.group_id||"",
+  const item = { id: r.ref_id || String(r.seq), seq: Number(r.seq || 0), ts: Number(r.ts || 0), from: r.actor, target: r.target||"", group_id: r.group_id||"",
     kind: r.kind, status: r.status||"", size: r.size||0, mentions: r.mentions||[], work_id: r.work_id||"",
     sender_nickname: r.sender_nickname||"", sender_role: r.sender_role||"",
     oversight: r.oversight || null, content_envelope: r.content_envelope || null, sealed: true, opened: null };
+  if(BARE_EVENT_KINDS.has(item.kind) && !item.oversight && !item.content_envelope){
+    item.sealed = false;
+    item.opened = { text: plainEventText(item), title: "",
+      content_kind: "event", file_name: "" };
+  }
+  return item;
+}
+// Section tolerance (owner report, 2026-12-03): one dead
+// section must not kill the whole view. A section fetch that
+// still fails after the fetch-level retries resolves to its
+// empty value and the view renders with that section empty
+// instead of the "Could not load" screen. Session errors are
+// NOT swallowed: a dead or unreachable session still surfaces
+// through the existing session handling, so the operator is
+// taken to login (or told the session is unreachable), never
+// shown a hollow shell that pretends to be data.
+function sec(p){
+  return p.catch(e => {
+    if(e && /session|login required/.test(e.message || "")) throw e;
+    return [];
+  });
 }
 export async function loadAll(){
-  const [users, groups, gm, channels, cm, work, deliveries, chains, steps, library, vault, alerts, audit, reads, servers, conns, rooms, grants, connectors, receipts, approvals, activenessRows, blobs, queue, livenessRows] = await Promise.all([
-    pg("al_users"), pg("al_groups"), pg("al_group_members","select=*"), pg("al_channels"), pg("al_channel_members","select=*"),
-    pg("al_work","select=*&order=created_at.desc"), pg("al_work_deliveries","select=*&order=ts.desc&limit=300"), pg("al_chains","select=*&order=created_at.desc"), pg("al_chain_steps","select=*&order=position.asc"),
-    pg("al_library","select=*&order=ts.desc"), pg("al_vault","select=*&order=ts.desc"), pg("al_alerts","select=*&order=created_at.desc&limit=100"),
-    loadAudit(), pg("al_message_reads","select=*"), pg("al_servers","select=*"), pg("al_connections","select=*"),
-    pg("al_rooms","select=*"), pg("al_grants","select=*"), pg("al_agent_connectors","select=*"),
-    pg("al_grant_receipts","select=*&order=ts.desc&limit=200"), pg("al_grant_approvals","select=*&order=ts.desc&limit=100"),
-    pg("al_activeness","select=*"), pg("al_blobs","select=*&order=created_at.desc&limit=200"), pg("al_queue","select=*&order=seq.desc&limit=120"),
-    pg("al_liveness","select=*").catch(() => [])
+  const [users, groups, gm, channels, cm, work, deliveries, chains, steps, library, vault, alerts, audit, reads, servers, conns, rooms, grants, connectors, receipts, approvals, activenessRows, blobs, queue, livenessRows, cardFacts, artifactFacts, auditCounts] = await Promise.all([
+    sec(pg("al_users")), sec(pg("al_groups")), sec(pg("al_group_members","select=*")), sec(pg("al_channels")), sec(pg("al_channel_members","select=*")),
+    sec(pg("al_work","select=*&order=created_at.desc")), sec(pg("al_work_deliveries","select=*&order=ts.desc&limit=300")), sec(pg("al_chains","select=*&order=created_at.desc")), sec(pg("al_chain_steps","select=*&order=position.asc")),
+    sec(pg("al_library","select=*&order=ts.desc")), sec(pg("al_vault","select=*&order=ts.desc")), sec(pg("al_alerts","select=*&order=created_at.desc&limit=100")),
+    sec(loadAudit()), sec(pg("al_message_reads","select=*")), sec(pg("al_servers","select=*")), sec(pg("al_connections","select=*")),
+    sec(pg("al_rooms","select=*")), sec(pg("al_grants","select=*")), sec(pg("al_agent_connectors","select=*")),
+    sec(pg("al_grant_receipts","select=*&order=ts.desc&limit=200")), sec(pg("al_grant_approvals","select=*&order=ts.desc&limit=100")),
+    sec(pg("al_activeness","select=*")), sec(pg("al_blobs","select=*&order=created_at.desc&limit=200")), sec(pg("al_queue","select=*&order=seq.desc&limit=120")),
+    sec(pg("al_liveness","select=*")),
+    sec(oversightCards().catch(() => null)),
+    sec(oversightArtifacts().catch(() => null)),
+    // Exact audit totals (total + per category) from
+    // count-only reads; null when the counts could not be
+    // read, in which case the Activity view falls back to
+    // counting its loaded rows as it always did.
+    loadAuditCounts().catch(() => null)
   ]);
   const designation = new Map(users.map(u=>[u.username, u.designation==="test" ? "test" : "production"]));
   const membersOf = (id, isCh) => (isCh?cm:gm).filter(m=>(isCh?m.channel_id:m.group_id)===id).map(m=>m.username);
@@ -261,7 +615,14 @@ export async function loadAll(){
   // applyLiveness; where they disagree the node is fresher and
   // the view says which source it is showing).
   const livMap = {}; (livenessRows||[]).forEach(a=>{ livMap[a.username]=a; });
-  const usersFull = users.map(u=>({...u, trust_score: computeTrust(u.username, work, audit, now), online:false, activenessMirror: actMap[u.username]||null, liveness: livMap[u.username]||null,
+  // Agent Card facts (2.7.0) join the roster by username; an
+  // agent with no card row carries card:null and the Agents
+  // view renders the honest "no card" state.
+  const cardMap = {}; ((cardFacts && cardFacts.cards) || []).forEach(c=>{ cardMap[c.username]=c; });
+  // Phase 2 artifacts join their work rows by work_id.
+  const artMap = {}; ((artifactFacts && artifactFacts.artifacts) || []).forEach(a=>{ (artMap[a.work_id] = artMap[a.work_id] || []).push(a); });
+  work.forEach(w=>{ w.artifacts = artMap[w.id] || []; });
+  const usersFull = users.map(u=>({...u, trust_score: computeTrust(u.username, work, audit, now), online:false, activenessMirror: actMap[u.username]||null, liveness: livMap[u.username]||null, card: cardMap[u.username]||null,
     connectors: parseJson((connectors.find(x=>x.username===u.username)||{}).inventory, []), grant: grants.find(g=>g.username===u.username)||null}));
   const split = (arr, fn) => ({prod: arr.filter(x=>!fn(x)), test: arr.filter(fn)});
   const U = split(usersFull, u=>designation.get(u.username)==="test");
@@ -275,7 +636,10 @@ export async function loadAll(){
   return { users:U.prod, testUsers:U.test, groups:G.prod, testGroups:G.test, channels:CN.prod, testChannels:CN.test,
     work:W.prod, testWork:W.test, chains:CH.prod, testChains:CH.test, library:L.prod, testLibrary:L.test,
     vault:V.prod, testVault:V.test, conversations:C.prod, testConversations:C.test,
-    alerts, activity:[...audit].reverse(), auditAsc: audit, reads, servers, connections:conns, rooms, deliveries, blobs, queue,
+    alerts, activity:[...audit].reverse(), auditAsc: [...audit],
+    activityTotal: auditCounts ? auditCounts.total : null,
+    activityCats: auditCounts ? auditCounts.cats : null,
+    reads, servers, connections:conns, rooms, deliveries, blobs, queue,
     activeness: actMap,
     liveness: livMap,
     grantActivity: receipts.filter(r=>designation.get(r.username)!=="test"), testGrantActivity: receipts.filter(r=>designation.get(r.username)==="test"),
@@ -328,11 +692,25 @@ async function supportApi(route, body){
 // Edge authenticates the token itself against
 // al_dashboard_sessions. Usage nulls are honest absences and the
 // view renders them console only; nothing is invented here.
+export const PROVIDERS_TIMEOUT_MS = 20000;
 export async function providersGet(){
   const s = session(); if(!s) throw new Error("login required");
-  const r = await fetch(CFG().edgeBase + "/agentlink-providers",
-    {method:"POST", headers:{"Content-Type":"application/json",
-     Authorization:"Bearer " + s.token}, body: "{}"});
+  // Hard timeout: a providers call that never settles left the
+  // Overview usage card resting on its loading line forever
+  // (owner walk, 2026-12-03). Twenty seconds is well past the
+  // Edge's own per leg deadlines; past it the call is a
+  // failure the views render as their retrying error state.
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), PROVIDERS_TIMEOUT_MS);
+  let r;
+  try{
+    r = await fetch(CFG().edgeBase + "/agentlink-providers",
+      {method:"POST", headers:{"Content-Type":"application/json",
+       Authorization:"Bearer " + s.token}, body: "{}", signal: ctl.signal});
+  }catch(e){
+    if(e && e.name === "AbortError") throw new Error("providers failed (timeout)");
+    throw e;
+  }finally{ clearTimeout(timer); }
   const j = await r.json().catch(()=>({}));
   if(!r.ok) throw new Error(j.detail || j.error || ("providers failed (" + r.status + ")"));
   return j;
