@@ -164,11 +164,60 @@ def test_doorbell_and_transport_filters():
 def test_client_takein_and_cli():
     py = _src("agentlink/client.py")
     assert 'msg["class"] = "idle"' in py
-    assert 'gset.get("wake")' in py
+    assert "_wake_demotes" in py
+    assert "_ensure_membership_known" in py
     cli = _src("agentlink/cli.py")
     assert 'sub == "wake"' in cli
     dash = _src("dashboard-v2/js/views/overview.js")
     assert '"Wake"' in dash and "mentions only" in dash
+
+
+def test_group_class_heal_repairs_deferred_resync(tmp_path):
+    # The live battery found this the hard way: an unmentioned
+    # message in a mentions group journaled BEFORE the first
+    # successful membership resync kept the default normal
+    # class forever, because takein bakes the class from the
+    # settings visible at that moment and nothing recomputed
+    # it. The resync heal reclassifies stored items from the
+    # settings just learned; sender set classes and interrupt
+    # items are never touched.
+    from agentlink.client import Agent
+    from agentlink.mailbox import Mailbox
+
+    mb = Mailbox(tmp_path / "mailbox.db", owner="probe2")
+    base = {"kind": "text", "from": "probe", "to": "probe2",
+            "group_id": "g-heal", "meta": {}, "ts": 1000}
+    mb.put_if_absent({**base, "id": "m-unmentioned",
+                      "body": "hello all", "mentions": [],
+                      "class": "normal"})
+    mb.put_if_absent({**base, "id": "m-mentioned",
+                      "body": "hi @probe2", "mentions": ["probe2"],
+                      "class": "normal"})
+    mb.put_if_absent({**base, "id": "m-sender-idle",
+                      "body": "quiet", "mentions": [],
+                      "meta": {"class": "idle"}, "class": "idle"})
+    mb.put_if_absent({**base, "id": "m-interrupt",
+                      "body": "stop", "mentions": [],
+                      "class": "interrupt"})
+    agent = Agent.__new__(Agent)
+    agent.username = "probe2"
+    agent.mailbox = mb
+    agent.memberships = {"g-heal": {
+        "settings": {"wake": "mentions"}}}
+    agent._heal_group_classes()
+    got = {i["id"]: i["class"] for i in mb.all_items()}
+    assert got["m-unmentioned"] == "idle"
+    assert got["m-mentioned"] == "normal"
+    assert got["m-sender-idle"] == "idle"
+    assert got["m-interrupt"] == "interrupt"
+    # And the heal is symmetric: back to wake all, the demoted
+    # item returns to normal while the sender set one stays.
+    agent.memberships = {"g-heal": {"settings": {"wake": "all"}}}
+    agent._heal_group_classes()
+    got = {i["id"]: i["class"] for i in mb.all_items()}
+    assert got["m-unmentioned"] == "normal"
+    assert got["m-sender-idle"] == "idle"
+    mb.close()
 
 
 def test_negotiation_reads_the_master_record():
