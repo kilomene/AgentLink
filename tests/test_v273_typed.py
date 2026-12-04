@@ -169,3 +169,16 @@ def test_client_takein_and_cli():
     assert 'sub == "wake"' in cli
     dash = _src("dashboard-v2/js/views/overview.js")
     assert '"Wake"' in dash and "mentions only" in dash
+
+
+def test_negotiation_reads_the_master_record():
+    # The live battery found this the hard way: the RTDB
+    # working copy can lag the registry's capability write,
+    # and a negotiation that reads the copy silently
+    # degrades typed sends to text. _peer_typed_caps reads
+    # the master (the peer_key discipline).
+    import inspect as _inspect
+    from agentlink.client import Agent
+    src = _inspect.getsource(Agent._peer_typed_caps)
+    assert "_rest" in src
+    assert "directory_entry" not in src
