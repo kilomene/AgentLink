@@ -308,7 +308,8 @@ class Mailbox:
             if item.get("unreadable"):
                 continue
             out.append(item)
-        return out
+        return _takein_order(out)
+
 
     def list_items(self, limit: int = 50, before_ts: int | None = None,
                    conversation: str | None = None,
@@ -377,3 +378,38 @@ class Mailbox:
                 self._db.close()
             except Exception:
                 pass
+
+
+_CLASS_RANK = {"interrupt": 0, "normal": 1, "idle": 2}
+
+
+def _conversation_of(item: dict) -> str:
+    if item.get("group_id"):
+        return "g:" + str(item["group_id"])
+    if item.get("channel_id"):
+        return "c:" + str(item["channel_id"])
+    return "dm:" + str(item.get("from") or item.get("from_user")
+                       or "")
+
+
+def _takein_order(items: list[dict]) -> list[dict]:
+    """Phase 3 take-in ordering: within the same conversation,
+    interrupt first, normal second, idle last; never reordering
+    inside a class (arrival order holds), and conversations
+    keep their first arrival order relative to each other."""
+    groups: dict[str, list[dict]] = {}
+    order: list[str] = []
+    for item in items:
+        key = _conversation_of(item)
+        if key not in groups:
+            groups[key] = []
+            order.append(key)
+        groups[key].append(item)
+    out: list[dict] = []
+    for key in order:
+        out.extend(sorted(
+            groups[key],
+            key=lambda it: _CLASS_RANK.get(
+                str(it.get("class") or "normal"), 1)))
+    return out
+
