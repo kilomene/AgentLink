@@ -3113,7 +3113,10 @@ def test_directory_capabilities_deregister(tmp_path):
             # signature refuses.
             out = await bob.update_capabilities(
                 ["email.receive"], "reads mail")
-            assert out["capabilities"] == ["email.receive"]
+            # 2.7.0 Phase 4: typed advertisements ride along.
+            from agentlink.protocol import typed_capabilities
+            assert out["capabilities"] == (
+                ["email.receive"] + typed_capabilities())
             users = await alice.directory(
                 capability="email.receive")
             assert [u["username"] for u in users] == ["bob"]
