@@ -482,7 +482,7 @@ Deno.serve(async (req: Request) => {
   const parsed = await readJsonBody(req, CAP_CONTROL);
   if (parsed.response) return parsed.response;
   const body = parsed.body;
-  const claims = await verifyAgentJwt(req);
+  const claims = await verifyAgentJwt(bearerToken(req));
   if (!claims) {
     return refuse("unauthorized", "agent session required", 401);
   }
