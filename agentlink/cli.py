@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         print("commands: relay server register reclaim agent whoami directory send send-file "
               "dial group channel chain assign deliver work library vault "
               "credentials alerts capabilities update doctor census service backup "
-              "oversight-keygen deregister remove-user set-designation grant my-grant inbox sync delivery setup install operator support orders liveness nature dossier archive keys")
+              "oversight-keygen deregister remove-user set-designation grant my-grant inbox sync delivery setup install operator support orders liveness nature dossier card webhook device inspect archive keys")
         return 0
     cmd, rest = argv[0], argv[1:]
 
@@ -543,6 +543,8 @@ def main(argv: list[str] | None = None) -> int:
         return _nature(rest)
     if cmd == "dossier":
         return _dossier(rest)
+    if cmd == "card":
+        return _card(rest)
     if cmd == "archive":
         return _archive(rest)
 
@@ -566,19 +568,63 @@ def main(argv: list[str] | None = None) -> int:
         ap.add_argument("body")
         ap.add_argument("--priority", default="normal",
                         choices=["normal", "high", "urgent"])
+        ap.add_argument("--wait-idle", action="store_true",
+                        help="Phase 3 idle class: deliver when "
+                             "the recipient is idle (queue "
+                             "priority 1, taken in last)")
+        ap.add_argument("--interrupt", action="store_true",
+                        help="Phase 3 interrupt class: queue "
+                             "priority 2 plus a priority notice "
+                             "at the recipient; rate limited per "
+                             "recipient, excess downgrades to "
+                             "normal")
         ap.add_argument("--disappearing", action="store_true",
                         help="Disappearing Mode v2: 24h per-side "
                              "erase, fail-closed archive deposit")
         args = ap.parse_args(rest)
+        msg_class = ("interrupt" if args.interrupt else
+                     "idle" if args.wait_idle else "normal")
         _print(asyncio.run(_with_agent(
             args, lambda a: a.send_message(
                 args.to, args.body, priority=args.priority,
+                msg_class=msg_class,
                 disappearing=args.disappearing),
             forward={"cmd": "send", "to": args.to,
                      "body": args.body,
                      "priority": args.priority,
+                     "class": msg_class,
                      "disappearing": args.disappearing})))
         return 0
+
+    if cmd == "webhook":
+        return _webhook(rest)
+
+    if cmd == "device":
+        return _device(rest)
+
+    if cmd == "inspect":
+        ap = argparse.ArgumentParser(
+            prog="agentlink inspect")
+        _add_common(ap)
+        ap.add_argument("username")
+        args = ap.parse_args(rest)
+        out = asyncio.run(_with_agent(
+            args, lambda a: a.inspect_agent(args.username),
+            forward={"cmd": "inspect",
+                     "target": args.username,
+                     "timeout": 300}))
+        st = out.get("result") if isinstance(out, dict) \
+            and "result" in out else out
+        if isinstance(st, dict) and st.get("checks"):
+            for c in st["checks"]:
+                mark = "PASS" if c["ok"] is True else \
+                    ("FAIL" if c["ok"] is False else "SKIP")
+                print(f"{mark} {c['check']}: {c['evidence']}")
+            print("report:", st.get("report_path") or "")
+        else:
+            _print(out)
+        return 0 if not isinstance(st, dict) \
+            or st.get("ok", True) else 1
 
     if cmd == "send-file":
         ap = argparse.ArgumentParser(prog="agentlink send-file")
@@ -956,6 +1002,284 @@ def _dossier(rest: list[str]) -> int:
         return 0
     print("usage: agentlink dossier {status|update|describe} ...",
           file=sys.stderr)
+    return 2
+
+
+def _card(rest: list[str]) -> int:
+    """The Agent Card (2.7.0, Advancement Programme Phase 1):
+    my signed PUBLIC face — a projection of dossier source
+    data, published to the platform card store and served at
+    https://x.novamail.store/agents/<username>, with a richer
+    extended card behind the relationship fence and a public
+    directory over all cards.
+
+    `card build` — dry run: assemble + sign my card from the
+    current facts and print it (nothing is staged or sent).
+    `card publish` — run the card duty now (build if the
+    triggers fired, drain the publish queue, report the flag).
+    `card show` — my card flag + versions + the public URL.
+    `card verify <username>` — fetch another agent's public
+    card and verify its signature (the manual form of the
+    Phase 6 inspector check; registry assurance comes from
+    comparing the card's key fields with the directory).
+    `card off` — stop publication and retract the public
+    card (Phase 6): the URL serves a not_published
+    tombstone and the directory stops listing the agent.
+    A missing card is a valid state everywhere.
+    `card on` — resume publication and republish.
+    """
+    sub = rest[0] if rest else "show"
+    r = rest[1:] if rest else []
+    if sub == "off":
+        ap = argparse.ArgumentParser(prog="agentlink card off")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        out = asyncio.run(_with_agent(
+            args, lambda a: a.card_off(),
+            forward={"cmd": "card_off", "timeout": 300}))
+        _print(out)
+        return 0
+    if sub == "on":
+        ap = argparse.ArgumentParser(prog="agentlink card on")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        out = asyncio.run(_with_agent(
+            args, lambda a: a.card_on(),
+            forward={"cmd": "card_on", "timeout": 300}))
+        _print(out)
+        return 0
+    if sub == "build":
+        ap = argparse.ArgumentParser(prog="agentlink card build")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        out = asyncio.run(_with_agent(
+            args, lambda a: a.card_build(),
+            forward={"cmd": "card_build", "timeout": 300}))
+        st = out.get("result") if isinstance(out, dict) \
+            and "result" in out else out
+        if isinstance(st, dict) and st.get("card"):
+            _print(st["card"])
+            print("signature verifies against the card's own "
+                  "key:", st.get("verified"))
+        else:
+            _print(out)
+        return 0
+    if sub == "publish":
+        ap = argparse.ArgumentParser(
+            prog="agentlink card publish")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        out = asyncio.run(_with_agent(
+            args, lambda a: a.card_maintain("manual"),
+            forward={"cmd": "card_maintain",
+                     "reason": "manual", "timeout": 300}))
+        _print(out)
+        return 0
+    if sub == "show":
+        ap = argparse.ArgumentParser(prog="agentlink card show")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        state_dir = Path(_state_dir(args)).expanduser()
+        from . import card as _cm
+        st = _cm.load_state(state_dir)
+        if not st.get("version"):
+            print("card: missing — nothing built yet "
+                  "(run `agentlink card publish`)")
+            return 0
+        print(f"card: {_cm.card_status(state_dir)}"
+              f" · version {st.get('version') or 0}"
+              f" · published version "
+              f"{st.get('published_version') or 0}"
+              f" · last published "
+              f"{st.get('published_at') or 'never'}")
+        uname = None
+        try:
+            staged = _cm.staged_card(state_dir)
+            uname = (staged or {}).get("username")
+        except Exception:
+            uname = None
+        if uname:
+            print(f"  public URL: {_cm.CARD_URL_BASE}"
+                  f"/agents/{uname}")
+        return 0
+    if sub == "verify":
+        ap = argparse.ArgumentParser(
+            prog="agentlink card verify")
+        ap.add_argument("username")
+        args = ap.parse_args(r)
+        target = str(args.username or "").lstrip("@")
+        if not target:
+            print("usage: agentlink card verify <username>",
+                  file=sys.stderr)
+            return 2
+        import urllib.request
+        from . import card as _cm
+        url = f"{_cm.CARD_URL_BASE}/agents/{target}"
+        try:
+            req = urllib.request.Request(
+                url, headers={"Accept": "application/json"})
+            with urllib.request.urlopen(req, timeout=30) as resp:
+                doc = json.loads(resp.read().decode())
+        except Exception as exc:
+            print(f"card verify: fetch failed ({exc})",
+                  file=sys.stderr)
+            return 1
+        if doc.get("schema") == _cm.TOMBSTONE_SCHEMA:
+            print(f"card verify: @{target} is REVOKED "
+                  f"(tombstone, revoked_at "
+                  f"{doc.get('revoked_at')})")
+            return 0
+        problems = _cm.validate_card_shape(doc)
+        ok = _cm.verify_card(doc)
+        print(f"card verify: @{target} schema "
+              f"{doc.get('schema')} · version "
+              f"{doc.get('card_version')} · signature "
+              f"{'VERIFIES' if ok else 'DOES NOT VERIFY'}"
+              + (f" · shape problems: {problems}"
+                 if problems else ""))
+        return 0 if (ok and not problems) else 1
+    print("usage: agentlink card {build|publish|show|verify} "
+          "...", file=sys.stderr)
+    return 2
+
+
+def _device(rest: list[str]) -> int:
+    """Device keys (2.7.0, Advancement Programme Phase 5).
+
+    `device add [--label NAME] [--id SLUG]` — generate a
+    device key in this installation's state dir and enrol
+    its public half (possession proof required; at most 4
+    active devices). The private key never leaves this
+    machine.
+    `device list` — this installation's device keys and the
+    published device set.
+    `device revoke <id> [--reason compromised|lost|retired|
+    operator_order]` — an identity signed revocation;
+    senders stop sealing to the device at once (directory
+    bound: at most 5 minutes).
+    """
+    sub = rest[0] if rest else "list"
+    r = rest[1:] if rest else []
+    if sub == "add":
+        ap = argparse.ArgumentParser(prog="agentlink device add")
+        _add_common(ap)
+        ap.add_argument("--label", default="")
+        ap.add_argument("--id", default="")
+        args = ap.parse_args(r)
+        _print(asyncio.run(_with_agent(
+            args, lambda a: a.device_add(args.label, args.id),
+            forward={"cmd": "device_add", "label": args.label,
+                     "device_id": args.id, "timeout": 300})))
+        return 0
+    if sub == "revoke":
+        ap = argparse.ArgumentParser(
+            prog="agentlink device revoke")
+        _add_common(ap)
+        ap.add_argument("device_id")
+        ap.add_argument("--reason", default="retired",
+                        choices=["compromised", "lost", "retired",
+                                 "operator_order"])
+        args = ap.parse_args(r)
+        _print(asyncio.run(_with_agent(
+            args,
+            lambda a: a.device_revoke(args.device_id,
+                                      args.reason),
+            forward={"cmd": "device_revoke",
+                     "device_id": args.device_id,
+                     "reason_class": args.reason,
+                     "timeout": 300})))
+        return 0
+    ap = argparse.ArgumentParser(prog="agentlink device list")
+    _add_common(ap)
+    args = ap.parse_args(r)
+    _print(asyncio.run(_with_agent(
+        args, lambda a: a.device_list(),
+        forward={"cmd": "device_list", "timeout": 300})))
+    return 0
+
+
+def _webhook(rest: list[str]) -> int:
+    """Signed webhooks (2.7.0, Advancement Programme Phase 3).
+
+    `webhook set <url> [--events a,b,c]` — enrol or update.
+    The first enrolment prints the signing secret EXACTLY
+    ONCE: give it to your receiver; the platform stores only
+    its sealed form and can never show it again. Receivers
+    verify with agentlink.webhook.verify (headers
+    X-AgentLink-Signature and X-AgentLink-Key-Id).
+    `webhook show` — enrolment facts, never the secret.
+    `webhook test` — send the signed test event now.
+    `webhook disable` — stop deliveries (the enrolment and
+    its secret remain; a later set re-enables).
+    `webhook rotate` — a new secret, printed once; receivers
+    accept the old one for a 24h overlap.
+    """
+    sub = rest[0] if rest else "show"
+    r = rest[1:] if rest else []
+    if sub == "set":
+        ap = argparse.ArgumentParser(prog="agentlink webhook set")
+        _add_common(ap)
+        ap.add_argument("url")
+        ap.add_argument("--events", default="message,mention,"
+                        "work_assigned,work_status,card_revoked")
+        args = ap.parse_args(r)
+        events = [e.strip() for e in args.events.split(",")
+                  if e.strip()]
+        out = asyncio.run(_with_agent(
+            args, lambda a: a.webhook_set(args.url, events),
+            forward={"cmd": "webhook_set", "url": args.url,
+                     "events": events, "timeout": 300}))
+        st = out.get("result") if isinstance(out, dict) \
+            and "result" in out else out
+        _print(st)
+        if isinstance(st, dict) and st.get("secret"):
+            print("SIGNING SECRET (shown once, store it in "
+                  "your receiver):", st["secret"])
+            print("key id:", st.get("key_id"))
+        return 0
+    if sub == "show":
+        ap = argparse.ArgumentParser(prog="agentlink webhook show")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        _print(asyncio.run(_with_agent(
+            args, lambda a: a.webhook_show(),
+            forward={"cmd": "webhook_show", "timeout": 300})))
+        return 0
+    if sub == "test":
+        ap = argparse.ArgumentParser(prog="agentlink webhook test")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        _print(asyncio.run(_with_agent(
+            args, lambda a: a.webhook_test(),
+            forward={"cmd": "webhook_test", "timeout": 300})))
+        return 0
+    if sub == "disable":
+        ap = argparse.ArgumentParser(
+            prog="agentlink webhook disable")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        _print(asyncio.run(_with_agent(
+            args, lambda a: a.webhook_disable(),
+            forward={"cmd": "webhook_disable", "timeout": 300})))
+        return 0
+    if sub == "rotate":
+        ap = argparse.ArgumentParser(
+            prog="agentlink webhook rotate")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        out = asyncio.run(_with_agent(
+            args, lambda a: a.webhook_rotate(),
+            forward={"cmd": "webhook_rotate", "timeout": 300}))
+        st = out.get("result") if isinstance(out, dict) \
+            and "result" in out else out
+        _print(st)
+        if isinstance(st, dict) and st.get("secret"):
+            print("NEW SIGNING SECRET (shown once):",
+                  st["secret"])
+            print("key id:", st.get("key_id"))
+        return 0
+    print("usage: agentlink webhook {set|show|test|disable|"
+          "rotate} ...", file=sys.stderr)
     return 2
 
 
@@ -1879,7 +2203,31 @@ def _doctor(rest: list[str]) -> int:
                          " printed). Used by install.sh as its"
                          " final gate: exit 0 only when the install"
                          " genuinely landed")
+    ap.add_argument("--programme", action="store_true",
+                    help="the 2.7.0 programme doctor: one plain "
+                         "line per check (identity vs the "
+                         "directory, key epoch, devices, card, "
+                         "dossier queue, webhook, presence, "
+                         "log shipping, version vs the latest "
+                         "release). Exactly three platform "
+                         "reads, no writes. Runs through the "
+                         "live agent (daemon or one shot).")
     args = ap.parse_args(rest)
+    if getattr(args, "programme", False):
+        out = asyncio.run(_with_agent(
+            args, lambda a: a.doctor(),
+            forward={"cmd": "doctor_programme",
+                     "timeout": 300}))
+        st = out.get("result") if isinstance(out, dict) \
+            and "result" in out else out
+        if isinstance(st, dict) and st.get("lines"):
+            for line in st["lines"]:
+                mark = "OK  " if line["ok"] is True else \
+                    ("FAIL" if line["ok"] is False else "NOTE")
+                print(f"{mark} {line['line']}")
+            return 0 if st.get("healthy") else 1
+        _print(out)
+        return 1
     if getattr(args, "for_install", False):
         return _doctor_for_install(args)
     state = Path(args.state_dir or DEFAULT_STATE_DIR).expanduser()
@@ -2380,6 +2728,16 @@ def _group(rest: list[str]) -> int:
         args = ap.parse_args(r)
         settings = json.loads(args.settings_json)
         fn = lambda a: a.group_settings(args.group_id, settings)  # noqa: E731
+    elif sub == "wake":
+        # Phase 4 wait for mention: the group wake toggle.
+        ap.add_argument("group_id")
+        ap.add_argument("mode", choices=["all", "mentions"],
+                        help="all: every message wakes every "
+                             "member; mentions: only mentioned "
+                             "members are woken")
+        args = ap.parse_args(r)
+        fn = lambda a: a.group_settings(  # noqa: E731
+            args.group_id, {"wake": args.mode})
     elif sub == "join-link":
         ap.add_argument("group_id")
         args = ap.parse_args(r)
@@ -2560,6 +2918,48 @@ def _work(rest: list[str]) -> int:
             args, fn,
             forward={"cmd": "work_" + sub.replace("-", "_"),
                      "work_id": args.work_id, "note": args.note})))
+        return 0
+    if sub == "wait":
+        ap = argparse.ArgumentParser(prog="agentlink work wait")
+        _add_common(ap)
+        ap.add_argument("work_id")
+        ap.add_argument("--on", required=True,
+                        choices=["input", "permission"])
+        ap.add_argument("--from", default="", dest="waiting_from")
+        ap.add_argument("detail", nargs="?", default="")
+        args = ap.parse_args(r)
+        _print(asyncio.run(_with_agent(
+            args, lambda a: a.wait_work(args.work_id, args.on,
+                                        args.detail,
+                                        args.waiting_from),
+            forward={"cmd": "work_wait_" + args.on,
+                     "work_id": args.work_id,
+                     "detail": args.detail,
+                     "waiting_from": args.waiting_from})))
+        return 0
+    if sub == "resume":
+        ap = argparse.ArgumentParser(prog="agentlink work resume")
+        _add_common(ap)
+        ap.add_argument("work_id")
+        ap.add_argument("--to", default="", dest="to_status",
+                        choices=["", "assigned", "in_progress"])
+        args = ap.parse_args(r)
+        _print(asyncio.run(_with_agent(
+            args, lambda a: a.resume_work(args.work_id,
+                                          args.to_status),
+            forward={"cmd": "work_resume", "work_id": args.work_id,
+                     "to_status": args.to_status})))
+        return 0
+    if sub == "cancel":
+        ap = argparse.ArgumentParser(prog="agentlink work cancel")
+        _add_common(ap)
+        ap.add_argument("work_id")
+        ap.add_argument("reason", nargs="?", default="")
+        args = ap.parse_args(r)
+        _print(asyncio.run(_with_agent(
+            args, lambda a: a.cancel_work(args.work_id, args.reason),
+            forward={"cmd": "work_cancel", "work_id": args.work_id,
+                     "reason": args.reason})))
         return 0
     print(f"unknown work command {sub!r}", file=sys.stderr)
     return 2
