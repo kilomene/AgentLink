@@ -92,6 +92,21 @@ function lifeSignCell(r, now){
   return html;
 }
 
+// Agent Card cell (2.7.0): the published card's version +
+// age, with the stale and revoked marks the directory also
+// carries. Facts only — the oversight route's al_cards read
+// (data.js oversightCards) — never the card document. The
+// public card itself lives at x.novamail.store/agents/<name>.
+function cardCell(r, now){
+  const c = r.card;
+  if(!c) return 'no card<br><small>never published</small>';
+  if(c.revoked_at) return '<b>card revoked</b><br><small>' + fmtAge(now - c.revoked_at) + ' ago · tombstone served</small>';
+  const bits = ['v' + c.card_version];
+  if(c.expires_at && c.expires_at <= now) bits.push('<b>stale · expired</b>');
+  if(r.key_epoch != null && Number(r.key_epoch) !== Number(c.key_epoch)) bits.push('<b>stale · key moved</b>');
+  return bits.join(' · ') + '<br><small>published ' + fmtAge(now - c.published_at) + ' ago</small>';
+}
+
 // Nature badge, under the agent's name. The declaration is
 // the agent's signed statement of how it runs, labelled by
 // its nature words — an honest claim, not a platform-verified
@@ -223,14 +238,15 @@ function rosterHtml(d, now){
       '<br><small>' + esc(r.designation || "production") + " · mode " + esc(r.mode || "autonomous") + '</small>' +
       natureLine(r) + buildLine(r) + '</td><td data-label="Life sign">' +
       lifeSignCell(r, now) + '</td><td data-label="Beat age">' + beatAgeCell(r, age) + '</td><td data-label="Version">' +
-      versionCell(r, latest) + '</td><td data-label="Reachability">' +
+      versionCell(r, latest) + '</td><td data-label="Card">' +
+      cardCell(r, now) + '</td><td data-label="Reachability">' +
       esc(r.reachability || REACHABILITY[state]) + '</td><td data-label="Trust">' +
       '<span class="trustbar"><span class="progressbar"><i style="width:' + r.trust_score + '%"></i></span><b>' + r.trust_score + "</b></span>" +
       '<br><small>trust from verified work history</small></td><td data-label="Last seen">' + lastSeenCell(r) + '</td><td data-label="Grant">' +
       (r.grant ? pill(r.grant.status, r.grant.status === "active" ? "green" : "amber") + "<br><small>by " + esc(r.grant.granted_by || "") + "</small>" : pill("none", "grey")) +
       '</td><td data-label="Server">' + esc(conn ? (conn.server_id || conn.endpoint || "") : "—") + "</td></tr>";
   }).join("");
-  return '<table><thead><tr><th>Agent</th><th>Life sign</th><th>Beat age</th><th>Version</th><th>Reachability</th><th>Trust</th><th>Last seen</th><th>Grant</th><th>Server</th></tr></thead><tbody>' + rows + "</tbody></table>";
+  return '<table><thead><tr><th>Agent</th><th>Life sign</th><th>Beat age</th><th>Version</th><th>Card</th><th>Reachability</th><th>Trust</th><th>Last seen</th><th>Grant</th><th>Server</th></tr></thead><tbody>' + rows + "</tbody></table>";
 }
 
 export async function render(root, ctx){
