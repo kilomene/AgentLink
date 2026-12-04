@@ -10044,14 +10044,26 @@ class Agent:
 
     async def _peer_typed_caps(self, username: str) -> dict:
         """The typed payload support a peer advertises:
-        {type: max version} from its directory capabilities."""
+        {type: max version} from its directory capabilities.
+        Serverless: read from the MASTER record (the
+        al_directory view), never the RTDB working copy —
+        the copy can lag the registry's capability write,
+        and a negotiation that read it would silently
+        degrade every typed send to text for an agent that
+        IS advertised (the peer_key freshness discipline,
+        applied to capabilities)."""
         from .protocol import parse_typed_capabilities
         caps: list = []
         if self._v2 is not None:
-            row = await asyncio.to_thread(
-                self._v2.directory_entry, username)
-            if row:
-                caps = row.get("capabilities") or []
+            def _read():
+                rows = self._v2._rest(
+                    "GET", "directory",
+                    self._v2._eq("username", str(username))
+                    + "&select=username,capabilities")
+                return rows if isinstance(rows, list) else []
+            rows = await asyncio.to_thread(_read)
+            if rows:
+                caps = rows[0].get("capabilities") or []
         else:
             try:
                 entries = await self.directory(username)
