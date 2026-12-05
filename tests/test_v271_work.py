@@ -50,8 +50,14 @@ def test_new_states_present():
     assert "cancelled" in t["awaiting_approval"]
     # Work parked for an absent assignee is still open work:
     # the live battery's cancel leg hit bad_status from
-    # awaiting_agent before this transition was added.
-    assert t["awaiting_agent"] == {"assigned", "cancelled"}
+    # awaiting_agent before this transition was added, and the
+    # boot 5 wait leg hit the same wall for waiting_input.
+    # SPEC Phase 2 names assigned as a source for waiting and
+    # cancelled moves, and the fresh unaccepted state is the
+    # SPEC's assigned under its live name awaiting_agent.
+    assert t["awaiting_agent"] == {"assigned", "cancelled",
+                                   "waiting_input",
+                                   "waiting_permission"}
     assert t["cancelled"] == set()
 
 
@@ -115,6 +121,15 @@ def test_edge_acts_and_artifacts():
         assert needle in text, needle
     # The deadline extends by the waiting duration on resume.
     assert "fields.deadline" in text
+    # The wait handler's own source list must include the
+    # fresh unaccepted state: the transition table already
+    # allowed awaiting_agent to waiting_input and
+    # waiting_permission, but the handler list omitted it
+    # and the live battery's boot 5 wait leg was refused
+    # bad_status (same shape as the cancel list gap).
+    assert '"awaiting_agent"]' in text
+    assert ('"changes_requested",\n          "awaiting_agent"]'
+            in text)
 
 
 def test_relay_sweep_exempts_waiting():
