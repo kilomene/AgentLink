@@ -239,12 +239,31 @@ let prevMeterValues = {};
 let paintedOnce = false;
 
 let lastProgramme = null;
+let viewCtx = null;
+
+// "Cards live" carries ONE definition on every surface
+// (2.7.0 browser walk, 2026-12-04): the number of production
+// roster agents whose published card is live (a card fact
+// merged into the roster row, not revoked) and exactly the set
+// the Agents view's Card column renders. The providers Edge
+// figure counts every non revoked al_cards row including
+// test agents, who are segregated out of the roster by
+// design, so the two disagreed (Agents 4, Providers 6). This
+// view therefore counts from the dashboard's own loaded
+// roster; the Edge figure stands only until the roster data
+// lands in this session.
+function rosterCardsLive(){
+  const d = viewCtx && viewCtx.store && viewCtx.store.data;
+  if(!d || !Array.isArray(d.users)) return null;
+  return d.users.filter(u => u.card && !u.card.revoked_at).length;
+}
 
 function programmeCard(pg){
   if(!pg) return "";
   const line = (label, v) => '<div class="provmeter"><div class="provmeterhead"><span>' + esc(label) + '</span><b>' + esc(String(v)) + '</b></div></div>';
+  const rosterCount = rosterCardsLive();
   return '<div class="card provcard"><h3>Advancement Programme (2.7.0)</h3>'
-    + line("Cards live", pg.card_publishes_live)
+    + line("Cards live", rosterCount !== null ? rosterCount : pg.card_publishes_live)
     + line("Webhook enrolments", pg.webhook_enrolments)
     + line("Webhook deliveries this month", pg.webhook_deliveries_month)
     + line("Webhook dead this month", pg.webhook_dead_month)
@@ -281,6 +300,7 @@ function paint(root, providers, programme){
 
 export async function render(root, ctx){
   stopRefresh();
+  viewCtx = ctx;
   const gen = ++viewGen;
   // The frame paints with the click (Leg 5, 2026-12-03): the
   // header and card skeletons land immediately and the cards
@@ -308,6 +328,12 @@ export async function render(root, ctx){
   const providers = (j && j.providers) || [];
   if(!providers.length) return empty(root, "No providers reported.");
   paint(root, providers, (j && j.programme) || null);
+  // The roster may land after the providers call answered:
+  // repaint once when it does, so the Cards live line
+  // settles on the roster definition in this same paint
+  // cycle instead of waiting for the 30 second tick.
+  if(rosterCardsLive() === null && ctx && ctx.getData)
+    ctx.getData().then(() => { if(gen === viewGen) paint(root, providers, (j && j.programme) || null); }).catch(() => {});
   stopUsageRefresh = startUsageRefresh(
     (ps, pg) => { if(gen === viewGen && ps.length) paint(root, ps, pg); },
     () => {
@@ -322,6 +348,7 @@ export async function render(root, ctx){
 export function destroy(){
   viewGen++;
   stopRefresh();
+  viewCtx = null;
   prevMeterValues = {};
   paintedOnce = false;
 }
