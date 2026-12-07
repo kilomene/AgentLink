@@ -12,6 +12,8 @@ from pathlib import Path
 
 import pytest
 
+from agentlink.client import _InspectProber
+from agentlink.mailbox import Mailbox
 from agentlink.store import NON_TERMINAL_WORK_STATUSES, Store
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -55,8 +57,13 @@ def test_new_states_present():
     # SPEC Phase 2 names assigned as a source for waiting and
     # cancelled moves, and the fresh unaccepted state is the
     # SPEC's assigned under its live name awaiting_agent.
-    assert t["awaiting_agent"] == {"assigned", "cancelled",
-                                   "waiting_input",
+    # The boot 5 deliver leg hit the same wall a third time:
+    # routeDeliver's guard listed the SPEC name assigned while
+    # the live row carries awaiting_agent, so a resumed order
+    # could never deliver. assigned may deliver, so the live
+    # spelling must too.
+    assert t["awaiting_agent"] == {"assigned", "delivered",
+                                   "cancelled", "waiting_input",
                                    "waiting_permission"}
     assert t["cancelled"] == set()
 
@@ -84,6 +91,20 @@ def test_store_walks_the_new_states(tmp_path):
         store.set_work_status(wid, "assigned")
 
 
+def test_store_delivers_from_awaiting_agent(tmp_path):
+    # A fresh order (awaiting_agent) may deliver directly: the
+    # battery's boot 5 order was resumed to awaiting_agent and
+    # deliver must not refuse it. Pins the deliver fix.
+    store = Store(str(tmp_path / "w-deliver.db"))
+    w = store.create_work("ann", "bob", None, ENV, ENV, None)
+    # Live rows carry the awaiting_agent spelling; drive the
+    # order there first, then deliver from it.
+    parked = store.set_awaiting_agent(w["id"])
+    assert parked["status"] == "awaiting_agent"
+    out = store.set_work_status(w["id"], "delivered")
+    assert out["status"] == "delivered"
+
+
 def test_store_refuses_skips(tmp_path):
     from agentlink.store import InvalidTransition
     store = Store(str(tmp_path / "w2.db"))
@@ -107,7 +128,11 @@ def test_migration_v221_shape():
     assert "create table if not exists al_work_artifacts" in sql
     assert "alter table al_work_artifacts enable row level " \
            "security" in sql
-    assert "drop " not in sql.lower()
+    # No destructive drops: drop policy if exists is the
+    # standard idempotent RLS idiom (used throughout v200)
+    # and is allowed; dropping tables or columns is not.
+    assert "drop table" not in sql.lower()
+    assert "drop column" not in sql.lower()
 
 
 def test_edge_acts_and_artifacts():
@@ -172,3 +197,418 @@ def test_protocol_frame_docs():
     proto = (ROOT / "agentlink" / "protocol.py").read_text(
         encoding="utf-8")
     assert "waiting_input" in proto and "waiting_detail_enc" in proto
+
+
+def _fake_work_rest(row, arts):
+    def fake_rest(method, table, query="", body=None, prefer="",
+                  _retried=False, _decode_attempt=0):
+        if table == "work":
+            return [row]
+        if table in ("work_deliveries", "work_checkpoints"):
+            return []
+        if table == "work_artifacts":
+            return arts
+        raise AssertionError("unexpected table " + table)
+    return fake_rest
+
+
+def test_transport_work_read_attaches_artifacts():
+    # The live battery's boot 6 artifact leg read [] on every
+    # attempt: the work Edge's getWork attaches al_work_artifacts
+    # on its read path, but the serverless transport's
+    # work_inbox / get_work_row never queried the table, so a
+    # delivered file could never be seen on read. The transport
+    # must shape artifacts the same way the Edge does.
+    from agentlink.transport_v2 import ServerlessTransport
+    t = ServerlessTransport.__new__(ServerlessTransport)
+    row = {"id": "w-1", "status": "delivered",
+           "content_enc": "{}", "content_self": "{}",
+           "content_group": "null"}
+    arts = [{"id": "a-1", "name": "battery_artifact.txt",
+             "sha256": "x" * 64, "size": 39, "kind": "file",
+             "added_by": "bob", "ts": 1, "delivery_id": "d-1",
+             "blob_id": "", "work_id": "w-1"}]
+    t._rest = _fake_work_rest(row, arts)
+    out = t.get_work_row("w-1")
+    assert out["status"] == "delivered"
+    assert out["artifacts"] == arts
+
+
+def test_transport_work_read_caps_artifacts():
+    # The Edge caps the artifact list at 64 rows on the read
+    # path; the transport must cap the same way.
+    from agentlink.transport_v2 import ServerlessTransport
+    t = ServerlessTransport.__new__(ServerlessTransport)
+    row = {"id": "w-1", "status": "delivered",
+           "content_enc": "{}", "content_self": "{}",
+           "content_group": "null"}
+    arts = [{"id": "a-%d" % i, "name": "f%d.bin" % i,
+             "sha256": "x" * 64, "size": 1, "kind": "file",
+             "added_by": "bob", "ts": i, "delivery_id": "d-1",
+             "blob_id": "", "work_id": "w-1"}
+            for i in range(70)]
+    t._rest = _fake_work_rest(row, arts)
+    out = t.get_work_row("w-1")
+    assert len(out["artifacts"]) == 64
+
+
+def _card_fetch_scaffold(monkeypatch, first_body, first_status=200,
+                         first_error=None):
+    import io
+    import json as _json
+    import urllib.error
+    import urllib.request
+    from agentlink import proxycreds as pc
+    card = {"schema": "agentlink-card/1", "card_version": 4,
+            "key_epoch": 1, "username": "v270-probe2",
+            "signature": "x"}
+    tried = []
+
+    class Resp:
+        def __init__(self, status, body):
+            self.status = status
+            self._body = body
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_build_opener(*handlers):
+        proxy = None
+        for h in handlers:
+            if isinstance(h, urllib.request.ProxyHandler):
+                proxy = h.proxies.get("https")
+        tried.append(proxy)
+
+        class Opener:
+            def open(self, req, timeout=20):
+                if proxy == "http://proxy-a":
+                    if first_error is not None:
+                        raise urllib.error.HTTPError(
+                            req.full_url, first_error,
+                            "proxy error", {},
+                            io.BytesIO(first_body))
+                    return Resp(first_status, first_body)
+                return Resp(200, _json.dumps(card).encode())
+
+        return Opener()
+
+    monkeypatch.setattr(pc, "candidate_proxies",
+                        lambda: ["http://proxy-a",
+                                 "http://proxy-b"])
+    monkeypatch.setattr(urllib.request, "build_opener",
+                        fake_build_opener)
+    return card, tried
+
+
+def test_fetch_public_card_races_past_proxy_405(monkeypatch):
+    # A desynced proxy route answers the card fetch with 405
+    # and an error body; that is a transport failure of that
+    # candidate, not a card, and the fetch must race on to
+    # the next candidate instead of reporting a card with no
+    # version and a signature that does not verify.
+    import json as _json
+    from agentlink import client as client_mod
+    card, tried = _card_fetch_scaffold(
+        monkeypatch, b'{"error": "method_not_allowed"}',
+        first_error=405)
+    status, doc = client_mod._fetch_public_card("v270-probe2")
+    assert status == 200
+    assert doc == card
+    assert tried == ["http://proxy-a", "http://proxy-b"]
+
+
+def test_fetch_public_card_rejects_error_body(monkeypatch):
+    # A 200 whose body is not a card document (a proxy error
+    # page in JSON clothing) must never be accepted as the
+    # card; the fetch races on to the next candidate.
+    import json as _json
+    from agentlink import client as client_mod
+    card, tried = _card_fetch_scaffold(
+        monkeypatch, b'{"error": "method_not_allowed"}')
+    status, doc = client_mod._fetch_public_card("v270-probe2")
+    assert status == 200
+    assert doc == card
+    assert tried == ["http://proxy-a", "http://proxy-b"]
+
+
+def test_fetch_public_card_raises_when_all_candidates_fail(
+        monkeypatch):
+    import urllib.error
+    import urllib.request
+    from agentlink import client as client_mod
+    from agentlink import proxycreds as pc
+
+    def fake_build_opener(*handlers):
+        class Opener:
+            def open(self, req, timeout=20):
+                raise urllib.error.URLError("boom")
+        return Opener()
+
+    monkeypatch.setattr(pc, "candidate_proxies",
+                        lambda: ["http://proxy-a"])
+    monkeypatch.setattr(urllib.request, "build_opener",
+                        fake_build_opener)
+    with pytest.raises(urllib.error.URLError):
+        client_mod._fetch_public_card("v270-probe2")
+
+
+def test_fetch_public_card_identifies_as_the_client(monkeypatch):
+    # Cloudflare Error 1010 blocks the default urllib
+    # User-Agent on x.novamail.store: the live battery's
+    # boot 6 inspector leg read a 403 error body as a
+    # card with no version because the fetch went out
+    # as Python-urllib. The fetch must identify as the
+    # client, never as bare urllib.
+    import io
+    import json as _json
+    import urllib.request
+    from agentlink import client as client_mod
+    from agentlink import proxycreds as pc
+    card = {"schema": "agentlink-card/1", "card_version": 4,
+            "key_epoch": 1, "username": "v270-probe2",
+            "signature": "x"}
+    seen = {}
+
+    class Resp:
+        def __init__(self, status, body):
+            self.status = status
+            self._body = body
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_build_opener(*handlers):
+        class Opener:
+            def open(self, req, timeout=20):
+                seen["ua"] = req.get_header("User-agent")
+                return Resp(200, _json.dumps(card).encode())
+        return Opener()
+
+    monkeypatch.setattr(pc, "candidate_proxies",
+                        lambda: ["http://proxy-a"])
+    monkeypatch.setattr(urllib.request, "build_opener",
+                        fake_build_opener)
+    status, doc = client_mod._fetch_public_card("v270-probe2")
+    assert status == 200
+    assert doc == card
+    assert str(seen["ua"]).startswith("AgentLink/")
+    assert "Python-urllib" not in str(seen["ua"])
+
+
+def test_fetch_public_card_never_returns_a_non_card_body(
+        monkeypatch):
+    # When every candidate answers with a non-card JSON
+    # body (the live case: a Cloudflare 403 error body),
+    # the fetch must fail loudly instead of handing the
+    # inspector a document it reads as "card vNone
+    # signature DOES NOT verify". No non-card body is
+    # ever returned as the card.
+    import io
+    import json as _json
+    import urllib.error
+    import urllib.request
+    from agentlink import client as client_mod
+    from agentlink import proxycreds as pc
+    error_body = _json.dumps({
+        "type": "https://developers.cloudflare.com/"
+                "support/troubleshooting/http-status-codes/"
+                "cloudflare-1xxx-errors/error-1010/",
+        "title": "Error 1010: Access denied",
+        "status": 403}).encode()
+
+    class Resp:
+        def __init__(self, status, body):
+            self.status = status
+            self._body = body
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_build_opener(*handlers):
+        class Opener:
+            def open(self, req, timeout=20):
+                raise urllib.error.HTTPError(
+                    req.full_url, 403, "Forbidden", {},
+                    io.BytesIO(error_body))
+        return Opener()
+
+    monkeypatch.setattr(pc, "candidate_proxies",
+                        lambda: ["http://proxy-a",
+                                 "http://proxy-b"])
+    monkeypatch.setattr(urllib.request, "build_opener",
+                        fake_build_opener)
+    with pytest.raises(RuntimeError):
+        client_mod._fetch_public_card("v270-probe2")
+
+
+def test_v221_migration_grants_artifact_policies():
+    # The 2.7.0 live battery's boot 6 artifact leg read [] on
+    # the fixed client read path too: v221 created
+    # al_work_artifacts with RLS on and NO policies, so every
+    # authenticated read returned zero rows while the Edge
+    # (service role) wrote and read them fine. The migration
+    # must carry the party select, deliverer insert and
+    # operator select policies, mirroring al_work_deliveries.
+    mig = (ROOT / "supabase" / "migration-v221-work-lifecycle.sql"
+           ).read_text(encoding="utf-8")
+    assert "al_work_artifacts_select_party" in mig
+    assert "al_work_artifacts_insert_deliverer" in mig
+    assert "op_al_work_artifacts_select" in mig
+    assert "al_is_work_party(work_id)" in mig
+    assert "al_jwt_is_operator()" in mig
+
+
+def test_start_runs_dossier_maintenance_off_the_loop():
+    # The dossier duty's maintenance does synchronous
+    # network reads (liveness, card facts). Run inline on
+    # the event loop it froze the loop ahead of the
+    # connected transition whenever the route was slow:
+    # live battery boot 6 sat at "connecting" for whole
+    # attempts on 2026-12-06 while the login itself had
+    # already landed. The start path must hand the
+    # maintenance to a worker thread.
+    src = (ROOT / "agentlink" / "client.py").read_text(
+        encoding="utf-8")
+    flat = " ".join(src.split())
+    assert ("await asyncio.to_thread( "
+            "self._dossier_maintain, \"start\")") in flat
+    assert '_dm = self._dossier_maintain("start")' not in flat
+
+
+def test_start_connects_without_waiting_for_boot_tail():
+    # The whole boot tail (resume, resync, self check,
+    # history sync and replay, connector declaration,
+    # permission resend, grant refresh) is designed
+    # degradation: every step re-presents or reconciles on
+    # a later pass. But start awaited it inline ahead of
+    # the connected transition, so on a degraded route the
+    # login landed and the session still sat at
+    # "connecting" until the caller's window ran out
+    # (live battery boot 6, 2026-12-07: login at 10:31:55
+    # UTC, start still connecting 360s later with calls at
+    # 12 to 83 seconds each). The tail must run as a
+    # background task behind the transition, with the
+    # history sync inside the tail, not ahead of it.
+    src = (ROOT / "agentlink" / "client.py").read_text(
+        encoding="utf-8")
+    flat = " ".join(src.split())
+    assert ("self._boot_tail_task = asyncio.create_task( "
+            "self._boot_tail_serverless(v2))") in flat
+    tail_at = src.index("async def _boot_tail_serverless")
+    stop_at = src.index("async def _stop_v2_session")
+    tail_src = src[tail_at:stop_at]
+    assert "await self.sync_history()" in tail_src
+    assert "await self._resume_open_work()" in tail_src
+    assert 'connection_state = "connected"' not in tail_src
+    # The two best-effort sync network steps ahead of the
+    # transition (directory publish, nature declaration)
+    # run on worker threads for the same reason: inline
+    # they held "connected" hostage on a slow route.
+    assert "await asyncio.to_thread(_publish_directory)" in flat
+    assert ("await asyncio.to_thread( "
+            "v2.ensure_nature_declared, "
+            "self.state_dir)") in flat
+
+
+class _FakeProbeClient:
+    """Minimal stand in for the inspector prober's client:
+    a fixed sent id, a live read_receipts list, and an
+    optional real Mailbox."""
+
+    def __init__(self, mailbox=None, receipts=None):
+        self.mailbox = mailbox
+        self.read_receipts = list(receipts or [])
+
+    async def send_message(self, target, body):
+        return {"id": "m1"}
+
+    async def send_typed(self, target, ptype, payload, text):
+        return {"typed": True, "id": "m1"}
+
+
+def test_probe_dm_sees_live_read_receipt():
+    # Defect 11 (2026-12-06): probe_dm polled
+    # mailbox.list_items, whose rows are {"msg", "taken",
+    # "journaled_at"} wrappers, and checked in_reply_to and
+    # type on the wrapper — always None — so the probe could
+    # never pass. It also looked for the receipt in the
+    # mailbox, where one is never journaled: _dispatch
+    # appends live read_receipt frames to read_receipts
+    # only. Every live battery boot 6 attempt failed exactly
+    # this leg while the receipt sat in al_message_reads
+    # minutes after delivery. The receipt must be seen where
+    # it actually lands.
+    client = _FakeProbeClient(receipts=[{
+        "type": "read_receipt", "id": "m1",
+        "from": "v270-probe2", "reader": "v270-probe2",
+        "read_at": 1796624901}])
+    prober = _InspectProber(client, "v270-probe2", {}, window=5)
+    ok, evidence = prober.probe_dm()
+    assert ok is True
+    assert "read receipt" in evidence
+
+
+def test_probe_dm_sees_journaled_reply(tmp_path):
+    # The reply branch must read the bare msg dicts, not
+    # the list_items wrappers: a reply journaled in a real
+    # Mailbox carries in_reply_to on the msg itself.
+    mb = Mailbox(tmp_path / "mailbox.db", owner="v270-probe")
+    assert mb.put_if_absent({
+        "id": "r1", "ts": 1796625000, "kind": "text",
+        "from": "v270-probe2", "to": "v270-probe",
+        "in_reply_to": "m1", "body": "yes"})
+    client = _FakeProbeClient(mailbox=mb)
+    prober = _InspectProber(client, "v270-probe2", {}, window=5)
+    ok, evidence = prober.probe_dm()
+    assert ok is True
+    assert "answered" in evidence
+    mb.close()
+
+
+def test_probe_dm_times_out_without_receipt():
+    # The timeout path still reports honestly when no
+    # receipt and no reply ever arrive. The window is
+    # shrunk for the test; production passes 1800.
+    client = _FakeProbeClient()
+    prober = _InspectProber(client, "v270-probe2", {},
+                            window=0.01)
+    ok, evidence = prober.probe_dm()
+    assert ok is False
+    assert "no receipt" in evidence
+
+
+def test_probe_typed_sees_journaled_decision_response(tmp_path):
+    # The probe_typed twin of defect 11: its poll read
+    # the same list_items wrappers, so a journaled
+    # decision response could never match either.
+    mb = Mailbox(tmp_path / "mailbox.db", owner="v270-probe")
+    assert mb.put_if_absent({
+        "id": "r1", "ts": 1796625000, "kind": "text",
+        "from": "v270-probe2", "to": "v270-probe",
+        "in_reply_to": "m1",
+        "payload_type": "decision_response",
+        "payload": {"choice": "yes"}})
+    client = _FakeProbeClient(mailbox=mb)
+    prober = _InspectProber(client, "v270-probe2", {})
+    ok, evidence = prober.probe_typed()
+    assert ok is True
+    assert "decision round trip" in evidence
+    mb.close()
