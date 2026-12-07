@@ -3428,7 +3428,10 @@ class Store:
         # here until the assigner (or a group admin) decides.
         "awaiting_approval": {"completed", "changes_requested",
                               "cancelled"},
-        "awaiting_agent": {"assigned", "cancelled"},
+        # Deliver fix: awaiting_agent is the SPEC's assigned, and
+        # assigned may deliver, so the mirror table must allow it too.
+        "awaiting_agent": {"assigned", "delivered", "cancelled",
+                           "waiting_input", "waiting_permission"},
         "covered": set(),
         "completed": set(),
         "cancelled": set(),
