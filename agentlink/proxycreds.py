@@ -46,6 +46,7 @@ import hashlib
 import logging
 import os
 import threading
+import time
 
 log = logging.getLogger("agentlink.proxy")
 
@@ -60,6 +61,20 @@ _PROC_ROOT = "/proc"
 
 _lock = threading.Lock()
 _winner: str = ""
+# Per candidate failure memory (monotonic timestamps). The
+# serial race used to re-try every dead candidate at the
+# full caller timeout on EVERY dial: on a degraded route a
+# field of mostly dead harvested candidates cost minutes
+# per call before the working candidate was reached (live
+# battery boot 6, 2026-12-07: one login challenge dial
+# burned over four minutes without returning). A candidate
+# that just failed goes to the back of the field with a
+# short probe timeout for a cooldown window; it is never
+# dropped outright, so a revived candidate re-enters on
+# its own.
+_failed_at: dict[str, float] = {}
+_FAIL_COOLDOWN_SECONDS = 120.0
+_FAIL_PROBE_TIMEOUT_SECONDS = 8.0
 
 
 def describe(proxy_url: str) -> str:
@@ -196,14 +211,18 @@ def note_proxy_result(proxy_url: str, ok: bool) -> None:
         return
     with _lock:
         if ok:
+            _failed_at.pop(proxy_url, None)
             if _winner != proxy_url:
                 _winner = proxy_url
                 log.info("egress proxy adopted: %s",
                          describe(proxy_url))
         elif _winner == proxy_url:
+            _failed_at[proxy_url] = time.monotonic()
             _winner = ""
             log.warning("egress proxy winner failed, invalidated:"
                         " %s", describe(proxy_url))
+        else:
+            _failed_at[proxy_url] = time.monotonic()
 
 
 def open_url(req, timeout: float = 30.0):
@@ -221,13 +240,25 @@ def open_url(req, timeout: float = 30.0):
     candidates = candidate_proxies()
     if not candidates:
         return urllib.request.urlopen(req, timeout=timeout)
+    now = time.monotonic()
+    with _lock:
+        cooled = {p for p in candidates
+                  if now - _failed_at.get(p, 0.0)
+                  < _FAIL_COOLDOWN_SECONDS}
+    ordered = [p for p in candidates if p not in cooled] + \
+        [p for p in candidates if p in cooled]
     last: Exception | None = None
-    for proxy in candidates:
+    for idx, proxy in enumerate(ordered):
+        if idx == 0 or proxy not in cooled:
+            attempt_timeout = timeout
+        else:
+            attempt_timeout = min(
+                timeout, _FAIL_PROBE_TIMEOUT_SECONDS)
         opener = urllib.request.build_opener(
             urllib.request.ProxyHandler(
                 {"http": proxy, "https": proxy}))
         try:
-            resp = opener.open(req, timeout=timeout)
+            resp = opener.open(req, timeout=attempt_timeout)
         except urllib.error.HTTPError:
             note_proxy_result(proxy, True)
             raise
@@ -250,3 +281,4 @@ def reset_winner() -> None:
     global _winner
     with _lock:
         _winner = ""
+        _failed_at.clear()
