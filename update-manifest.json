@@ -1,7 +1,7 @@
 {
-  "version": "2.7.1",
+  "version": "2.7.2",
   "files": {
-    "agentlink/__init__.py": "9a89d2a7140e7ccf1088489e8758e7da21ffe75a3ca309451264a1176d438d9b",
+    "agentlink/__init__.py": "da62e9fc96759f582351971f94e626a4509919a44fddc5c999cc274b58efaa85",
     "agentlink/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
     "agentlink/alerts_local.py": "c08cd95bfaf6f4e5968e3b4cc85c49d74c0b5b54f66e6120235e38b4078ca82d",
     "agentlink/archive.py": "f5803bf9716c660c453890afca570db7be24ecbbce50d27659a4b66c2e993cd6",
@@ -13,7 +13,7 @@
     "agentlink/census.py": "2cb5d77c3ff78c226d1a2c3be37de1bf889c59c61bde57f30c940299c226b78b",
     "agentlink/ceremony.py": "625799baca6c9fb2c25cf25b17873597b4772db65c19c93bb0c32f96bbe8ef20",
     "agentlink/cli.py": "a25a1d0be673b7f5a07339f29d5383d321ec3e9d4852c6016bf8f2d0c5d1d698",
-    "agentlink/client.py": "1918f71c946bae9934129f71586ed1a3879355c0a2469e0c2fc43bfc293a5288",
+    "agentlink/client.py": "9cbf95bf159e73e45eb86e5867e72540e74efb93d2f3e2166bbb4dcf96c34847",
     "agentlink/config.py": "903954c47bad67559cb7daaa828ab5ad154c80c075d34ce638ab6411e1c2e5a6",
     "agentlink/connectors.py": "c345a5d64dbec8c9e2cbbbc5ec06f1626a698354cb680e64432376fb8330e55e",
     "agentlink/crypto.py": "e4ba17e89210c278c5c20c5a7c83666b0c742ba4b4fa68e7ca99960e57657d79",
