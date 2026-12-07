@@ -595,6 +595,102 @@ def test_probe_dm_times_out_without_receipt():
     assert "no receipt" in evidence
 
 
+class _ReconcilingProbeClient(_FakeProbeClient):
+    """Fake probe client whose receipt only lands when
+    the prober reconciles the custody queue: the frame
+    arrives on the second reconciliation pass."""
+
+    def __init__(self):
+        super().__init__()
+        self.reconciles = 0
+
+    def _reconcile_custody_once(self):
+        self.reconciles += 1
+        if self.reconciles >= 2:
+            self.read_receipts.append({
+                "type": "read_receipt", "id": "m1",
+                "from": "v270-probe2",
+                "reader": "v270-probe2",
+                "read_at": 1796647000})
+        return 1
+
+
+def test_probe_dm_reconciles_custody_while_waiting():
+    # Inspector receipt fix (2026-12-07): boot 6's
+    # inspector leg failed its probe DM again and again
+    # because the receipt rides the reconnect replay and
+    # the prober only polled read_receipts passively.
+    # While it waits, the prober must actively reconcile
+    # the custody queue on a cadence, so a receipt frame
+    # sitting unacked reaches read_receipts even when
+    # the live stream is silently stalled.
+    client = _ReconcilingProbeClient()
+    prober = _InspectProber(client, "v270-probe2", {},
+                            window=5, reconcile_s=0.05)
+    ok, evidence = prober.probe_dm()
+    assert ok is True
+    assert "read receipt" in evidence
+    assert client.reconciles >= 2
+
+
+def test_flush_reads_retries_after_failure():
+    # Inspector receipt fix (2026-12-07): a failed read
+    # flush used to park the pending reads until the
+    # next queued read or the next start, stranding a
+    # receipt for a whole reconnect cycle. The flush
+    # must retry on its cadence while reads stay pending.
+    import asyncio as _asyncio
+
+    from agentlink.client import Agent
+
+    client = Agent.__new__(Agent)
+    client._pending_reads = {"m1"}
+    client._read_flush_retry_s = 0.01
+    client._read_flush_budget_s = 5
+    calls = {"n": 0}
+
+    async def _request(req):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise ConnectionError("route clipped")
+        return {"read": ["m1"], "reads": []}
+
+    client._request = _request
+    client._persist_pending_reads = lambda: None
+    _asyncio.run(client._flush_reads_soon())
+    assert calls["n"] == 2
+    assert client._pending_reads == set()
+
+
+def test_reconcile_custody_once_delivers_frames():
+    # The custody helper feeds unacked frames through
+    # the same delivery path the degraded sync loop
+    # uses, and fails soft when the fetch itself dies.
+    from agentlink.client import Agent
+
+    client = Agent.__new__(Agent)
+    delivered = []
+
+    class _V2:
+        def fetch_unacked(self):
+            return [{"frame": {"type": "read_receipt",
+                               "id": "m1"}}]
+
+    client._v2 = _V2()
+    client._v2_deliver = delivered.append
+    assert client._reconcile_custody_once() == 1
+    assert delivered == [{"type": "read_receipt", "id": "m1"}]
+
+    class _DeadV2:
+        def fetch_unacked(self):
+            raise ConnectionError("route clipped")
+
+    client._v2 = _DeadV2()
+    assert client._reconcile_custody_once() == 0
+    client._v2 = None
+    assert client._reconcile_custody_once() == 0
+
+
 def test_probe_typed_sees_journaled_decision_response(tmp_path):
     # The probe_typed twin of defect 11: its poll read
     # the same list_items wrappers, so a journaled
