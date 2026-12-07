@@ -304,3 +304,62 @@ def test_px6_open_url_races_and_crowns_http(monkeypatch):
         pc.open_url(req, timeout=5)
     assert seen == [BAD]  # first candidate answered; race over
     assert pc.winner() == BAD
+
+
+# ---------------------------------------------------------------------
+# PX7 — failure memory in the open_url race
+# ---------------------------------------------------------------------
+
+def test_px7_failed_candidate_demoted_with_probe_timeout(
+        monkeypatch):
+    # The serial race used to retry every dead candidate at
+    # the full caller timeout on EVERY dial, so a field of
+    # mostly dead candidates cost minutes per call on a
+    # degraded route (live battery boot 6, 2026-12-07).
+    # A candidate that just failed must go to the back of
+    # the field with a short probe timeout for a cooldown
+    # window — demoted, never dropped.
+    monkeypatch.setattr(pc, "candidate_proxies",
+                        lambda proc_root=None: [BAD, GOOD])
+    pc.note_proxy_result(BAD, False)  # BAD just failed
+    seen = []
+
+    class _Opener:
+        def __init__(self, proxy):
+            self.proxy = proxy
+
+        def open(self, req, timeout=0):
+            seen.append((self.proxy, timeout))
+            return _FakeResp(b"payload")
+
+    monkeypatch.setattr(
+        urllib.request, "build_opener",
+        lambda *h: _Opener(h[0].proxies["https"]))
+    req = urllib.request.Request("https://example.invalid/x")
+    with pc.open_url(req, timeout=30) as resp:
+        assert resp.read() == b"payload"
+    # GOOD (fresh) went first at the full caller timeout and
+    # answered; BAD never needed its probe.
+    assert seen == [(GOOD, 30)]
+
+    # When every candidate is cooled, the first still gets
+    # the full timeout and the rest get the short probe.
+    pc.note_proxy_result(GOOD, False)
+    seen.clear()
+
+    class _FailOpener:
+        def __init__(self, proxy):
+            self.proxy = proxy
+
+        def open(self, req, timeout=0):
+            seen.append((self.proxy, timeout))
+            raise urllib.error.URLError("stall")
+
+    monkeypatch.setattr(
+        urllib.request, "build_opener",
+        lambda *h: _FailOpener(h[0].proxies["https"]))
+    with pytest.raises(urllib.error.URLError):
+        pc.open_url(req, timeout=30)
+    assert seen[0][1] == 30
+    assert seen[1][1] == pc._FAIL_PROBE_TIMEOUT_SECONDS
+    assert {p for p, _ in seen} == {BAD, GOOD}
