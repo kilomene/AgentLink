@@ -208,6 +208,7 @@ def tree_digest(install_dir, manifest: dict) -> str:
 
 def attested_build(state_dir, install_dir=None, *,
                    fetch: bool = True,
+                   fetch_timeout: float = 30.0,
                    base_url: str | None = None) -> dict:
     """The build statement this client can honestly sign:
     {version, digest, basis} — basis "manifest" (the tree is
@@ -248,7 +249,26 @@ def attested_build(state_dir, install_dir=None, *,
             base = (base_url
                     or os.environ.get("AGENTLINK_UPDATE_BASE")
                     or DEFAULT_UPDATE_BASE).rstrip("/")
-            fetched = _fetch(f"{base}/{MANIFEST_NAME}")
+            # TOTAL wall-clock bound, not per attempt: the
+            # fetch races several proxy candidates and each
+            # gets the timeout, so a per-attempt bound alone
+            # still lets a dead egress stall the start for
+            # timeout x candidates. Run it on a worker thread
+            # and take at most fetch_timeout seconds overall;
+            # a timeout here is the ordinary unattested
+            # fallback, never a start failure.
+            import concurrent.futures
+            _ex = concurrent.futures.ThreadPoolExecutor(
+                max_workers=1)
+            try:
+                # No timeout kwarg here: the total bound is
+                # the result() call below, and _fetch keeps
+                # its own per-attempt default.
+                _fut = _ex.submit(
+                    _fetch, f"{base}/{MANIFEST_NAME}")
+                fetched = _fut.result(timeout=fetch_timeout)
+            finally:
+                _ex.shutdown(wait=False, cancel_futures=True)
             parsed = json.loads(fetched)
             if isinstance(parsed, dict) \
                     and parsed.get("version") == running \
