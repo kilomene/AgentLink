@@ -138,11 +138,16 @@ class _InspectProber:
     probe, reported as such."""
 
     def __init__(self, client, target: str, entry: dict,
-                 window: float = 1800):
+                 window: float = 1800, reconcile_s: float = 60):
         self.client = client
         self.target = target
         self.entry = entry
         self.window = window
+        # Inspector receipt fix (2026-12-07): how often the
+        # probe_dm wait actively reconciles the custody
+        # queue while it waits, instead of passively polling
+        # read_receipts and hoping the live stream delivers.
+        self.reconcile_s = reconcile_s
 
     def _run(self, coro):
         import asyncio as _aio
@@ -183,7 +188,19 @@ class _InspectProber:
             # latency is owed product work for the next
             # release, not a reason to keep failing a live
             # proof on route weather.
+            # Inspector receipt fix (2026-12-07): the wait
+            # no longer rides the reconnect cycle passively.
+            # Every reconcile_s seconds it pulls the
+            # custody queue once through the same path the
+            # degraded sync loop uses, so a receipt frame
+            # sitting unacked in custody reaches
+            # read_receipts even when the live stream is
+            # silently stalled. The fetch runs in a thread
+            # so the receipt scan never blocks on it, and
+            # it only runs while a probe is actively
+            # waiting — no standing cadence is added.
             deadline = time.time() + self.window
+            next_reconcile = time.time() + self.reconcile_s
             while time.time() < deadline:
                 for fr in list(
                         getattr(self.client, "read_receipts",
@@ -198,6 +215,17 @@ class _InspectProber:
                     if str(it.get("in_reply_to") or "") == mid:
                         return True, "probe answered by " \
                             + self.target
+                if time.time() >= next_reconcile:
+                    next_reconcile = time.time() \
+                        + self.reconcile_s
+                    reconcile = getattr(
+                        self.client, "_reconcile_custody_once",
+                        None)
+                    if reconcile is not None:
+                        try:
+                            await asyncio.to_thread(reconcile)
+                        except Exception:
+                            pass
                 await asyncio.sleep(1)
             return False, "no receipt from " + self.target \
                 + " within 1800s"
@@ -1384,6 +1412,13 @@ class Agent:
         self.read_receipts: list[dict] = []
         self._pending_reads: set[str] = set()
         self._read_flush_task: asyncio.Task | None = None
+        # Inspector receipt fix (2026-12-07): the read
+        # flush retry cadence (seconds between retries)
+        # and its total budget. Instance attributes so
+        # tests can shrink them; production keeps 20s
+        # and 900s.
+        self._read_flush_retry_s: float = 20
+        self._read_flush_budget_s: float = 900
         # Autonomous runtime (v1.1.7): loop-safety state. The log is
         # the agent's own auditable record of what the unattended
         # loop did and — just as important — what it refused to do
@@ -4883,6 +4918,34 @@ class Agent:
             if isinstance(frame, dict):
                 self._v2_deliver(frame)
 
+    def _reconcile_custody_once(self) -> int:
+        """One custody reconciliation pass, callable from any
+        thread: fetch the unacked custody rows and deliver
+        their frames through the same path the degraded
+        sync loop uses. Returns how many frames were
+        delivered. Inspector receipt fix (2026-12-07): the
+        inspector's probe wait calls this on a cadence so a
+        read receipt sitting unacked in custody reaches
+        read_receipts even when the live stream is silently
+        stalled. Fail soft by design: a fetch failure
+        returns 0 and the wait's next cadence retries, the
+        same way the degraded loop treats a transient
+        fetch failure as a cue, not an error."""
+        v2 = self._v2
+        if v2 is None:
+            return 0
+        try:
+            rows = v2.fetch_unacked()
+        except Exception:
+            return 0
+        delivered = 0
+        for row in rows or []:
+            frame = row.get("frame") if isinstance(row, dict) else None
+            if isinstance(frame, dict):
+                self._v2_deliver(frame)
+                delivered += 1
+        return delivered
+
     async def _v2_stamp_loop(self) -> None:
         """The local heartbeat stamp, serverless edition: the
         relay path's _ping_loop writes heartbeat-<username>.txt
@@ -7919,6 +7982,15 @@ class Agent:
         the relay path's standing shape."""
         out = {"fetched": 0, "inserted": 0, "pages": 0, "rectified": 0,
                "healed": 0}
+        # Publish the report dict before the first page is
+        # fetched (2026-12-07): since the boot tail moved
+        # this sync behind start(), a reader who observes
+        # the sync's effects (a rectified row, an attach)
+        # must already find mailbox_sync in place — the
+        # counters land in this same dict as the work
+        # happens, and the caller's assignment on return
+        # stores the identical object.
+        self.mailbox_sync = out
         mb = self.mailbox
         if mb is None or (self._ws is None and self._v2 is None):
             return out
@@ -10520,8 +10592,17 @@ class Agent:
                 self._flush_reads_soon())
 
     async def _flush_reads_soon(self) -> None:
+        # Inspector receipt fix (2026-12-07): a failed flush
+        # used to park the pending reads until the next
+        # queued read or the next start (the reconnect
+        # path), so one clipped request could strand a
+        # receipt for a whole reconnect cycle. Retry on a
+        # 20s cadence for up to 15 minutes while reads stay
+        # pending and the client runs; the ids stay
+        # persisted throughout, and a stop cancels the task.
         try:
             await asyncio.sleep(0.3)
+            deadline = time.time() + self._read_flush_budget_s
             while self._pending_reads:
                 ids = sorted(self._pending_reads)
                 self._pending_reads.clear()
@@ -10530,12 +10611,14 @@ class Agent:
                     self._persist_pending_reads()
                 except Exception:
                     # Offline / relay error: keep the ids pending —
-                    # the next queued read or the next start() (the
-                    # reconnect path) retries the flush. Receipts are
-                    # never silently dropped by this client.
+                    # the next retry (or the next start) flushes
+                    # them. Receipts are never silently dropped
+                    # by this client.
                     self._pending_reads.update(ids)
                     self._persist_pending_reads()
-                    return
+                    if time.time() >= deadline:
+                        return
+                    await asyncio.sleep(self._read_flush_retry_s)
         except asyncio.CancelledError:
             raise
 
