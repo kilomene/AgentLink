@@ -8,9 +8,11 @@ import { esc, pt, table, states, fail, pill, countdown } from "../util.js";
 let unsubs = [];
 export function destroy(){ unsubs.forEach(u => u && u()); unsubs = []; }
 
-const COLS = [["assigned", "Assigned"], ["in_progress", "In progress"], ["delivered", "Delivered"], ["awaiting_approval", "Awaiting approval"], ["completed", "Completed"]];
+const COLS = [["assigned", "Assigned"], ["in_progress", "In progress"], ["waiting", "Waiting"], ["delivered", "Delivered"], ["awaiting_approval", "Awaiting approval"], ["completed", "Completed"], ["cancelled", "Cancelled"]];
 function colOf(w){
   if(w.status === "completed" || w.status === "covered") return "completed";
+  if(w.status === "cancelled") return "cancelled";
+  if(w.status === "waiting_input" || w.status === "waiting_permission") return "waiting";
   if(w.status === "awaiting_approval") return "awaiting_approval";
   if(w.status === "delivered") return "delivered";
   if(w.status === "assigned" || w.status === "awaiting_agent") return "assigned";
