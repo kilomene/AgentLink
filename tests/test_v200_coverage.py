@@ -83,7 +83,7 @@ class CoverageBackend:
     TABLES = (
         "queue", "audit_log", "directory", "users", "activeness",
         "connections", "message_reads", "work", "work_deliveries",
-        "work_checkpoints", "chains", "chain_steps", "groups",
+        "work_checkpoints", "work_artifacts", "chains", "chain_steps", "groups",
         "group_members", "group_keys", "channels",
         "channel_members", "channel_keys", "invites", "vault",
         "blobs", "upload_sessions", "library", "alerts",
@@ -454,6 +454,12 @@ def _work_shape(be, row):
     cp = be.one("work_checkpoints", work_id=row["id"])
     if cp is not None:
         out["checkpoint"] = dict(cp)
+    # Phase 2: every delivered file is also a first class
+    # artifact, exactly as the shipped Edge's shapeWork does.
+    arts = [a for a in be.rows("work_artifacts")
+            if a["work_id"] == row["id"]]
+    arts.sort(key=lambda a: a["ts"])
+    out["artifacts"] = [dict(a) for a in arts[:64]]
     return out
 
 
@@ -847,6 +853,21 @@ def _work_deliver(be, me, body):
             "to_user": work["assigner"],
             "group_id": work.get("group_id") or "",
             "chain_next": "", "ts": now})
+        updated = _get_work(be, work["id"])
+    # Phase 2: every delivered file is ALSO a first class
+    # artifact, pointing at its existing blob, exactly as the
+    # shipped Edge does after the library insert.
+    if body.get("library"):
+        for f in body.get("library") or []:
+            sha = str(f.get("sha256") or "")
+            blob = be.one("blobs", whole_sha=sha) if sha else None
+            be.insert("work_artifacts", {
+                "id": _nid("art-", 16), "work_id": work["id"],
+                "delivery_id": did, "name": f.get("name", ""),
+                "blob_id": blob["id"] if blob else "",
+                "sha256": sha, "size": int(f.get("size") or 0),
+                "kind": f.get("kind") or "file",
+                "added_by": me, "ts": now})
         updated = _get_work(be, work["id"])
     _resolve_alerts(be, "reassignment", work["id"])
     be.enqueue(work["assigner"], {"type": "work_update",
