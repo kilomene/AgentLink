@@ -78,7 +78,7 @@ class FakeBackend:
               "channel_keys", "group_members", "channel_members",
               "groups", "channels", "message_reads", "connections",
               "users", "activeness", "work", "work_deliveries",
-              "work_checkpoints")
+              "work_checkpoints", "work_artifacts")
 
     def __init__(self):
         self.tables = {name: [] for name in self.TABLES}
