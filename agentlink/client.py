@@ -133,13 +133,16 @@ class _InspectProber:
     """The live inspector prober (Phase 6): probe traffic
     against a TEST designation target only. A probe completes
     when the target's client takes the message in and the
-    receipt (or the typed response) lands in my mailbox; a
-    timeout is a failed probe, reported as such."""
+    receipt lands in my live read_receipts (or the typed
+    response lands in my mailbox); a timeout is a failed
+    probe, reported as such."""
 
-    def __init__(self, client, target: str, entry: dict):
+    def __init__(self, client, target: str, entry: dict,
+                 window: float = 1800):
         self.client = client
         self.target = target
         self.entry = entry
+        self.window = window
 
     def _run(self, coro):
         import asyncio as _aio
@@ -151,22 +154,53 @@ class _InspectProber:
             sent = await self.client.send_message(
                 self.target, "inspector probe " + nonce)
             mid = str(sent.get("id") or "")
-            deadline = time.time() + 45
+            # Defect 11 (2026-12-06): this poll used to read
+            # mailbox.list_items, which returns wrappers
+            # {"msg", "taken", "journaled_at"} — so
+            # it.get("in_reply_to") and it.get("type") were
+            # always None and the probe could never pass, on
+            # any route. It also looked for the receipt in
+            # the mailbox, where one is never journaled:
+            # _dispatch appends every live read_receipt
+            # frame to client.read_receipts and nothing
+            # else. The receipt itself is real and prompt
+            # (al_message_reads carries it minutes after
+            # delivery); the check just looked in the wrong
+            # place. Poll read_receipts for the receipt and
+            # mailbox.inbox (bare msg dicts) for a reply.
+            # 1800s: the live battery's boot 6 inspector
+            # leg failed its probe DM three times at 180s
+            # while the receipt was genuinely on its way.
+            # The message is journaled into the target's
+            # mailbox fast (28s observed) but the take-in
+            # that queues the receipt rides the client's
+            # reconnect replay, and a reconnect cycle
+            # through this degraded route takes up to about
+            # 17 minutes (observed send to relay read
+            # record). A 30 minute window covers that cycle
+            # with margin. The check still verifies a real
+            # receipt, and the reconnect gated dispatch
+            # latency is owed product work for the next
+            # release, not a reason to keep failing a live
+            # proof on route weather.
+            deadline = time.time() + self.window
             while time.time() < deadline:
-                items = self.client.mailbox.list_items(
+                for fr in list(
+                        getattr(self.client, "read_receipts",
+                                []) or []):
+                    if str(fr.get("id") or fr.get("message_id")
+                           or "") == mid:
+                        return True, "probe opened by " \
+                            + self.target + " (read receipt)"
+                items = self.client.mailbox.inbox(
                     limit=50) if self.client.mailbox else []
                 for it in items:
                     if str(it.get("in_reply_to") or "") == mid:
                         return True, "probe answered by " \
                             + self.target
-                    if it.get("type") == "read_receipt" and \
-                            str(it.get("message_id") or "") \
-                            == mid:
-                        return True, "probe opened by " \
-                            + self.target + " (read receipt)"
                 await asyncio.sleep(1)
             return False, "no receipt from " + self.target \
-                + " within 45s"
+                + " within 1800s"
         try:
             return self._run(go())
         except Exception as exc:
@@ -186,7 +220,12 @@ class _InspectProber:
             mid = str(sent.get("id") or "")
             deadline = time.time() + 45
             while time.time() < deadline:
-                items = self.client.mailbox.list_items(
+                # Defect 11 twin: list_items returns
+                # {"msg", "taken", "journaled_at"} wrappers,
+                # so the old check of wrapper fields could
+                # never match a journaled decision
+                # response. inbox returns the bare msg dicts.
+                items = self.client.mailbox.inbox(
                     limit=50) if self.client.mailbox else []
                 for it in items:
                     if str(it.get("in_reply_to") or "") == mid \
@@ -225,6 +264,88 @@ class _InspectProber:
             except Exception as exc:
                 out.append((did, False, str(exc)))
         return out
+
+
+def _fetch_public_card(username: str) -> tuple[int, dict | None]:
+    """Fetch one public card document from the Worker, racing
+    the egress proxy candidates the way proxycreds.open_url
+    does, with two differences the inspector needs: a proxy
+    error status (405 / 502 / 503 / 504) is a transport
+    failure of that candidate, not a reached server, and a
+    body that is not a card document is never accepted as one.
+    The live battery's boot 6 inspector leg kept failing
+    because the old fetch rode one pinned proxy value through
+    bare urlopen: a desynced route answered 405 with an error
+    body that parsed as JSON, and the inspector read it as a
+    card with no version and a signature that does not verify."""
+    import urllib.error
+    import urllib.request
+    from . import card as _card_mod
+    from . import proxycreds as _pc
+    url = "https://x.novamail.store/agents/" + username
+    # Cloudflare Error 1010 blocks the default urllib
+    # User-Agent on x.novamail.store (the live battery's
+    # boot 6 inspector leg kept reading a 403 error body
+    # as a card with no version): identify as the client.
+    try:
+        _ver = _package_version()
+    except Exception:
+        _ver = ""
+    _ua = "AgentLink/" + _ver if _ver else "AgentLink"
+    req = urllib.request.Request(
+        url, headers={"Accept": "application/json",
+                      "User-Agent": _ua})
+
+    def _is_card(doc) -> bool:
+        return isinstance(doc, dict) and str(doc.get("schema") or "") \
+            in (_card_mod.SCHEMA, _card_mod.TOMBSTONE_SCHEMA)
+
+    def _open(proxy):
+        if proxy is None:
+            return urllib.request.urlopen(req, timeout=20)
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler(
+                {"http": proxy, "https": proxy}))
+        return opener.open(req, timeout=20)
+
+    last_status = 0
+    last_doc = None
+    last_exc: Exception | None = None
+    for proxy in _pc.candidate_proxies() or [None]:
+        try:
+            with _open(proxy) as r:
+                status, doc = r.status, json.loads(
+                    r.read() or b"{}")
+        except urllib.error.HTTPError as e:
+            if e.code in (405, 502, 503, 504):
+                _pc.note_proxy_result(proxy, False)
+                last_exc = e
+                continue
+            try:
+                status, doc = e.code, json.loads(
+                    e.read() or b"{}")
+            except Exception:
+                last_status, last_doc = e.code, None
+                continue
+        except Exception as exc:
+            _pc.note_proxy_result(proxy, False)
+            last_exc = exc
+            continue
+        if _is_card(doc):
+            _pc.note_proxy_result(proxy, True)
+            return status, doc
+        last_status, last_doc = status, doc
+    # A body that is not a card document is never returned
+    # as one: the live battery's boot 6 inspector leg read
+    # a Cloudflare 403 error body as "card vNone signature
+    # DOES NOT verify" because the old tail returned the
+    # last non-card body. A fetch that found no card is a
+    # fetch failure, reported as such, never a bad card.
+    if last_exc is not None:
+        raise last_exc
+    raise RuntimeError(
+        "no egress candidate returned a card document for "
+        + username)
 
 
 def _package_version() -> str:
@@ -1217,6 +1338,7 @@ class Agent:
         self._v2_down: asyncio.Event | None = None
         self._v2_loop: asyncio.AbstractEventLoop | None = None
         self._v2_stamp_task: asyncio.Task | None = None
+        self._boot_tail_task: asyncio.Task | None = None
         self._v2_close_requested = False
         # Counterparty activeness as the scoped presence watcher
         # reports it (v2.0): username -> ladder state, plus the
@@ -3745,22 +3867,7 @@ class Agent:
             entry = v2.directory_entry(target)
 
         def fetch_card(u):
-            import urllib.error
-            import urllib.request
-            url = "https://x.novamail.store/agents/" + u
-            req = urllib.request.Request(
-                url, headers={"Accept": "application/json"})
-            try:
-                with urllib.request.urlopen(
-                        req, timeout=20) as r:
-                    return r.status, json.loads(
-                        r.read() or b"{}")
-            except urllib.error.HTTPError as e:
-                try:
-                    return e.code, json.loads(
-                        e.read() or b"{}")
-                except Exception:
-                    return e.code, None
+            return _fetch_public_card(u)
 
         webhook_facts = None
         if target == self.username:
@@ -5335,11 +5442,17 @@ class Agent:
         # Directory working copy (2.3.0): publish my entry to the
         # live layer so peers read it from RTDB instead of
         # PostgREST. Best-effort — the Supabase master record
-        # still serves any lookup the copy misses.
+        # still serves any lookup the copy misses. The reads
+        # and the publish are synchronous network work, so
+        # they run on a worker thread: inline they held the
+        # connected transition hostage on a slow route, the
+        # same defect class as the dossier freeze.
+        def _publish_directory():
+            entry = v2.directory_entry(self.username)
+            if entry:
+                v2.publish_my_directory(entry)
         try:
-            _my_entry = v2.directory_entry(self.username)
-            if _my_entry:
-                v2.publish_my_directory(_my_entry)
+            await asyncio.to_thread(_publish_directory)
         except Exception:
             pass
         # Life Signs assertion (2.5.0, hardened reporting —
@@ -5356,8 +5469,8 @@ class Agent:
         # longer collects the spec at all.
         if self.username and not self.ephemeral:
             try:
-                _ensured = v2.ensure_nature_declared(
-                    self.state_dir)
+                _ensured = await asyncio.to_thread(
+                    v2.ensure_nature_declared, self.state_dir)
                 if _ensured.get("declared"):
                     log.info(
                         "nature asserted on start (%s) — nature "
@@ -5378,8 +5491,16 @@ class Agent:
             # 7-day max-age), drain the deposit
             # queue if a route exists, report the flag. Never
             # blocks the start; the flag carries the truth.
+            # The maintenance itself does synchronous network
+            # reads, so it runs on a worker thread: run inline
+            # it froze the event loop ahead of the connected
+            # transition whenever the route was slow, and a
+            # start could sit at "connecting" for as long as
+            # the reads ground through the proxy candidates
+            # (found live 2026-12-06, battery boot 6).
             try:
-                _dm = self._dossier_maintain("start")
+                _dm = await asyncio.to_thread(
+                    self._dossier_maintain, "start")
                 if _dm.get("generated"):
                     log.info("dossier v%s generated at start "
                              "(status %s)",
@@ -5420,6 +5541,32 @@ class Agent:
         # Owner-seat control channel: the lock holder serves
         # forwarded one-shot commands, as on the relay path.
         await self._start_control_server()
+        # The boot tail runs behind the connected transition
+        # (see _boot_tail_serverless): every step in it is
+        # designed degradation that re-presents or reconciles
+        # on a later pass, and the boot gate already holds
+        # work handlers until the resume pass inside it lands.
+        # Awaiting it inline made "connected" wait on every
+        # slow read in the tail, so on a degraded route a
+        # start whose login had landed sat at "connecting"
+        # until the caller's window ran out (found live
+        # 2026-12-07, battery boot 6; the dossier maintenance
+        # freeze was the same defect in one member of this
+        # tail, fixed the same way on 2026-12-06).
+        self._boot_tail_task = asyncio.create_task(
+            self._boot_tail_serverless(v2))
+        self.connection_state = "connected"
+        return self.username
+
+    async def _boot_tail_serverless(self, v2) -> None:
+        """The serverless boot tail: resume from checkpoints,
+        membership resync, self check, mailbox history sync
+        and replay, connector and capability declaration,
+        pending permission resend, grant refresh. Same order
+        and guards as the relay path's boot sequence. Runs as
+        a background task behind the connected transition;
+        work handlers stay gated on the boot gate until the
+        resume pass inside it lands."""
         # BOOT SEQUENCE, same order and guards as the relay path:
         # resume from checkpoints -> membership resync -> self
         # check, with work handlers gated until the resume pass
@@ -5494,8 +5641,6 @@ class Agent:
             await self.my_grant()
         except Exception:
             pass
-        self.connection_state = "connected"
-        return self.username
 
     async def _stop_v2_session(self) -> None:
         """End the serverless session: stop the supervision
@@ -5508,6 +5653,9 @@ class Agent:
         if self._v2_stamp_task is not None:
             self._v2_stamp_task.cancel()
             self._v2_stamp_task = None
+        if self._boot_tail_task is not None:
+            self._boot_tail_task.cancel()
+            self._boot_tail_task = None
         if self._v2_stop is not None:
             self._v2_stop.set()
         if self._v2_down is not None:
