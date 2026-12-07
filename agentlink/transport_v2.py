@@ -1146,7 +1146,14 @@ class ServerlessTransport:
             return result
         try:
             from .build import attested_build
-            att = attested_build(state_dir)
+            # The manifest fetch is best-effort bootstrap:
+            # a dead egress proxy must not stall the start
+            # for the updater's whole 30s — the start path's
+            # own contract is that attestation never blocks
+            # the start, so the fetch gets 5s here and the
+            # agent simply carries unattested until the next
+            # start when it times out.
+            att = attested_build(state_dir, fetch_timeout=5.0)
         except Exception as exc:  # noqa: BLE001 - reported
             att = {"version": "", "digest": None,
                    "basis": "none"}
@@ -3810,16 +3817,24 @@ class ServerlessTransport:
     # -- work: shapes ---------------------------------------------------
     @staticmethod
     def _shape_work_row(row: dict, deliveries=None,
-                        checkpoint="absent") -> dict:
+                        checkpoint="absent", artifacts=None) -> dict:
         """One al_work row in SupabaseStore.get_work's shape:
         envelope columns JSON-decoded (content_enc / content_self
         default {}, content_group defaults None), deliveries
         expanded + decoded when given, the checkpoint attached
-        only when one exists."""
+        only when one exists, artifacts attached when given.
+        The artifact cap mirrors the work Edge's getWork: at
+        most 64 rows and 32 KB of JSON on the read path."""
         out = dict(row)
         out["content_enc"] = _loads(out.get("content_enc"), {}) or {}
         out["content_self"] = _loads(out.get("content_self"), {}) or {}
         out["content_group"] = _loads(out.get("content_group"), None)
+        if artifacts is not None:
+            lst = list(artifacts)[:64]
+            while len(lst) > 1 and \
+                    len(json.dumps(lst)) > 32 * 1024:
+                lst = lst[:-1]
+            out["artifacts"] = lst
         if deliveries is not None:
             shaped = []
             for d in deliveries:
@@ -3853,7 +3868,14 @@ class ServerlessTransport:
 
     def _work_expand(self, row: dict) -> dict:
         """get_work parity: deliveries (ts ascending) + the
-        checkpoint when one exists."""
+        checkpoint when one exists + the artifact rows (ts
+        ascending), exactly as the work Edge's getWork shapes
+        them. The artifact read was missing here: the Edge
+        attached al_work_artifacts on its getWork path while
+        this transport never queried the table, so a work row
+        read back through work_inbox / get_work_row always
+        carried an empty artifacts list and the live battery's
+        boot 6 artifact leg could never pass."""
         wid = row["id"]
         drows = self._rest(
             "GET", "work_deliveries",
@@ -3861,8 +3883,14 @@ class ServerlessTransport:
         cps = self._rest(
             "GET", "work_checkpoints",
             self._eq("work_id", wid)) or []
+        arows = self._rest(
+            "GET", "work_artifacts",
+            self._eq("work_id", wid)
+            + "&select=id,name,sha256,size,kind,added_by,ts,"
+            "delivery_id,blob_id,work_id&order=ts.asc&limit=64") \
+            or []
         return self._shape_work_row(
-            row, drows, cps[0] if cps else "absent")
+            row, drows, cps[0] if cps else "absent", arows)
 
     def get_work_row(self, work_id: str) -> dict | None:
         row = self._work_row_raw(work_id)
