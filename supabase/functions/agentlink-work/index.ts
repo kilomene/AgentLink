@@ -74,8 +74,8 @@ const WORK_TRANSITIONS: Record<string, string[]> = {
   waiting_permission: ["assigned", "in_progress", "cancelled"],
   delivered: ["completed", "changes_requested", "cancelled"],
   awaiting_approval: ["completed", "changes_requested", "cancelled"],
-  awaiting_agent: ["assigned", "cancelled", "waiting_input",
-    "waiting_permission"],
+  awaiting_agent: ["assigned", "delivered", "cancelled",
+    "waiting_input", "waiting_permission"],
   covered: [],
   completed: [],
   cancelled: [],
@@ -759,8 +759,12 @@ async function routeDeliver(
     return refuse("stale_attempt",
       `this assignment was reassigned; attempt ${attempt} is closed`);
   }
-  if (!["assigned", "in_progress", "changes_requested"]
-      .includes(String(work.status))) {
+  // SPEC Phase 2: assigned may deliver. The live status value for
+  // the SPEC's assigned is awaiting_agent, so the guard must accept
+  // both spellings, the same class of gap the cancel and wait
+  // fixes closed. Without this a resumed order can never deliver.
+  if (!["assigned", "awaiting_agent", "in_progress",
+      "changes_requested"].includes(String(work.status))) {
     return refuse("bad_status",
       `work is ${work.status}, cannot deliver`);
   }
