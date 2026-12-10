@@ -363,3 +363,71 @@ def test_px7_failed_candidate_demoted_with_probe_timeout(
     assert seen[0][1] == 30
     assert seen[1][1] == pc._FAIL_PROBE_TIMEOUT_SECONDS
     assert {p for p, _ in seen} == {BAD, GOOD}
+
+
+# ---------------------------------------------------------------------
+# PX8 — every candidate gets a fresh Request
+# ---------------------------------------------------------------------
+
+def test_px8_open_url_gives_each_candidate_a_fresh_request(
+        monkeypatch):
+    # The 2026-12-09 stranding: ProxyHandler mutates the
+    # Request it opens (set_proxy rewrites host and tunnel
+    # state to the proxy just tried). Reusing one Request
+    # across candidates poisoned every later attempt with the
+    # first, dead candidate's host, so the whole field failed
+    # with the first candidate's connection error even though
+    # a later route worked. Each attempt must receive its own
+    # pristine Request, and the caller's object must come back
+    # untouched.
+    monkeypatch.setattr(pc, "candidate_proxies",
+                        lambda proc_root=None: [BAD, GOOD])
+    seen = []
+
+    class _Opener:
+        def __init__(self, proxy):
+            self.proxy = proxy
+
+        def open(self, req, timeout=0):
+            seen.append({
+                "proxy": self.proxy,
+                "req": req,
+                "host": req.host,
+                "tunnel": req._tunnel_host,
+                "selector": req.selector,
+                "method": req.get_method(),
+                "data": req.data,
+                "xtest": req.get_header("X-test"),
+            })
+            # Exactly what ProxyHandler does to the Request
+            # before dialling its proxy.
+            req.set_proxy("proxy.invalid:3128", req.type)
+            if self.proxy == BAD:
+                raise urllib.error.URLError("connection refused")
+            return _FakeResp(b"payload")
+
+    monkeypatch.setattr(
+        urllib.request, "build_opener",
+        lambda *h: _Opener(h[0].proxies["https"]))
+    req = urllib.request.Request(
+        "https://example.invalid/x?y=1", data=b"body",
+        headers={"X-Test": "kept"}, method="POST")
+    with pc.open_url(req, timeout=5) as resp:
+        assert resp.read() == b"payload"
+    assert pc.winner() == GOOD
+    assert [s["proxy"] for s in seen] == [BAD, GOOD]
+    # The second attempt started pristine: original host, no
+    # tunnel state, path selector — not the first proxy's.
+    second = seen[1]
+    assert second["host"] == "example.invalid"
+    assert second["tunnel"] is None
+    assert second["selector"] == "/x?y=1"
+    assert second["method"] == "POST"
+    assert second["data"] == b"body"
+    assert second["xtest"] == "kept"
+    # Distinct objects, and the caller's Request unmutated.
+    assert seen[0]["req"] is not seen[1]["req"]
+    assert seen[0]["req"] is not req
+    assert seen[1]["req"] is not req
+    assert req.host == "example.invalid"
+    assert req._tunnel_host is None
