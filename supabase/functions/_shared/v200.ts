@@ -358,7 +358,17 @@ export async function stableSubForUsername(
 
 export const SUPABASE_JWT_TTL_SECONDS = 3600;
 
-/** Mint the scoped Supabase JWT (HS256, AGENTLINK_JWT_SECRET). */
+/** Mint the scoped Supabase JWT (HS256). The header carries
+ * NO kid, deliberately: PostgREST resolves a presented kid
+ * against the project signing keys and refuses an unknown
+ * kid with PGRST301 even when the signature is correct
+ * (proved live 2026 12 10: project secret signed token with
+ * kid "v1" refused, identical token with no kid accepted).
+ * AGENTLINK_JWT_SECRET is aligned to the project JWT secret
+ * so PostgREST and row level security accept minted tokens.
+ * Rotation grace lives on the verify side: tokens minted
+ * before the alignment verify against
+ * AGENTLINK_JWT_SECRET_PREVIOUS until natural expiry. */
 export async function mintSupabaseJwt(username: string): Promise<string> {
   const secret = env("AGENTLINK_JWT_SECRET");
   if (!secret) {
@@ -396,12 +406,48 @@ export interface AgentClaims {
 export async function verifyAgentJwt(
   token: string,
 ): Promise<AgentClaims | null> {
-  const secret = env("AGENTLINK_JWT_SECRET");
-  if (!secret || !token) return null;
+  if (!token) return null;
   const parts = token.split(".");
   if (parts.length !== 3) return null;
-  const expected = await hs256Sign(secret, parts[0] + "." + parts[1]);
-  if (!constantTimeEqual(expected, parts[2])) return null;
+  // Rotation grace (2.8.0, audit F8, aligned 2026 12 10):
+  // minting produces no kid header (see mintSupabaseJwt), so
+  // current tokens verify against AGENTLINK_JWT_SECRET and,
+  // when set, AGENTLINK_JWT_SECRET_PREVIOUS. Tokens minted
+  // before the alignment may still carry kid "v1" or "v2"
+  // until natural expiry: kid "v2" verifies against
+  // AGENTLINK_JWT_SECRET_CURRENT (falling back to
+  // AGENTLINK_JWT_SECRET when CURRENT is unset); kid "v1" or
+  // an unrecognised kid takes the same list as no kid.
+  let kid = "";
+  try {
+    const header = JSON.parse(new TextDecoder().decode(b64decode(
+      parts[0].replace(/-/g, "+").replace(/_/g, "/"),
+    ))) as Record<string, unknown>;
+    kid = String(header.kid ?? "");
+  } catch {
+    kid = "";
+  }
+  const candidates: string[] = [];
+  const pushSecret = (s: string) => {
+    if (s && !candidates.includes(s)) candidates.push(s);
+  };
+  if (kid === "v2") {
+    pushSecret(env("AGENTLINK_JWT_SECRET_CURRENT"));
+    pushSecret(env("AGENTLINK_JWT_SECRET"));
+  } else {
+    pushSecret(env("AGENTLINK_JWT_SECRET"));
+    pushSecret(env("AGENTLINK_JWT_SECRET_PREVIOUS"));
+  }
+  if (!candidates.length) return null;
+  let verified = false;
+  for (const secret of candidates) {
+    const expected = await hs256Sign(secret, parts[0] + "." + parts[1]);
+    if (constantTimeEqual(expected, parts[2])) {
+      verified = true;
+      break;
+    }
+  }
+  if (!verified) return null;
   let claims: AgentClaims;
   try {
     claims = JSON.parse(new TextDecoder().decode(b64decode(
