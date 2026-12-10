@@ -108,10 +108,13 @@ from .mailbox import Mailbox
 from .outbox import Outbox
 from .protocol import (
     MAX_FRAME,
+    assignment_payload,
+    envelope_sha256,
     make_file_payload,
     new_id,
     normalize_username,
     now_ts,
+    read_receipt_payload,
     verify_file,
 )
 from .vault import CredentialsVault, VaultAccess, VaultError
@@ -942,6 +945,20 @@ class TaskJournal:
         work["checkpoint"] = json.loads(row[1]) if row[1] else None
         return work
 
+    def all(self) -> list[dict]:
+        """Every journaled work dict (2.8.0: the F4 intake count
+        and the Item 11 relationship derivation read the journal
+        through here)."""
+        rows = self._db.execute(
+            "SELECT work_json FROM journal").fetchall()
+        out = []
+        for row in rows:
+            try:
+                out.append(json.loads(row[0]))
+            except Exception:
+                continue
+        return out
+
     def set_checkpoint(self, work_id: str, data: dict) -> None:
         import time as _t
         self._db.execute(
@@ -954,6 +971,139 @@ class TaskJournal:
         """Force any pending journal write to disk (every journal
         write already commits; this is the pre-update belt pin)."""
         self._db.commit()
+
+
+# -- 2.8.0 security build (audit Section F + Item 11) -------------
+#
+# F4: the per assigner intake ceiling for journaled, unstarted
+# work. Generous by design: legitimate assigners never approach
+# it; a flood hits it and overflows instead of growing the
+# journal without bound.
+WORK_INTAKE_PER_ASSIGNER_CEILING = 200
+
+# F5: the ONE open work status set. _resume_open_work has always
+# used exactly these three; the live path (_process_work) now
+# checks the same set through this shared constant, never a
+# second list.
+OPEN_WORK_STATUSES = frozenset(
+    {"assigned", "in_progress", "changes_requested"})
+
+# Item 11: the contact policies an agent's owner may set
+# (al_users.contact_policy). Default when unset: 'judgement'.
+CONTACT_POLICIES = ("judgement", "trust_threshold", "refuse_all")
+
+# Item 11: the closed system lane list. Of every frame type the
+# dispatch handles, exactly ONE is a platform revocation /
+# containment notice: 'key_rotated' (a peer's identity keys were
+# revoked and rebound; relay.py enqueues it, _dispatch drops the
+# cached key). These frames route to their existing system
+# handlers only, never to conversation handlers, and the
+# relationship gate never applies to them. The control frames
+# 'introduction' and 'admission_request' are likewise exempt
+# from the gate and route to their own handlers.
+SYSTEM_LANE_FRAME_TYPES = frozenset({"key_rotated"})
+CONTROL_FRAME_TYPES = frozenset({"introduction", "admission_request"})
+
+
+def _assignment_sig_for(work: dict, assignee: str | None) -> str:
+    """The assign_sig entry for one assignee: assign_sig is a map
+    {assignee: base64 sig} as sent by assign_work; a bare string
+    (single assignee shape from other senders) reads as the sig
+    for the work's own assignee."""
+    sig = (work or {}).get("assign_sig")
+    if isinstance(sig, dict):
+        return str(sig.get(str(assignee or "")) or "")
+    if isinstance(sig, str):
+        return sig
+    return ""
+
+
+def _work_env_sha256(work: dict) -> str:
+    """Recompute the F2 env_sha256 for a work dict in any shape
+    the client holds: a sender frame (envelopes map), a raw row
+    (content_enc / content_self pair, which is exactly the
+    envelopes[assignee] object the Edge stored), or a decrypted
+    work dict carrying the stamp _decrypt_work computed."""
+    if not isinstance(work, dict):
+        return ""
+    assignee = str(work.get("assignee") or "")
+    envelopes = work.get("envelopes")
+    if isinstance(envelopes, dict) and assignee in envelopes:
+        return envelope_sha256(envelopes[assignee])
+    if work.get("content_enc"):
+        pair = {"enc": work.get("content_enc"),
+                "self": work.get("content_self")
+                or work.get("content_enc")}
+        return envelope_sha256(pair)
+    return str(work.get("assign_env_sha256") or "")
+
+
+def verify_assignment_signature(work: dict,
+                                sign_pub_b64: str) -> bool:
+    """Pure F2 verification (tests and the inspector call this
+    directly): True only when the work carries an assign_sig for
+    its assignee and it verifies against ``sign_pub_b64`` (the
+    assigner's registered signing key) over the canonical
+    assignment payload. No signature, no key, or an unhashable
+    envelope reads False, never an exception."""
+    if not work or not sign_pub_b64:
+        return False
+    sig = _assignment_sig_for(work, work.get("assignee"))
+    if not sig:
+        return False
+    env_sha = _work_env_sha256(work)
+    if not env_sha:
+        return False
+    payload = assignment_payload(
+        work.get("assigner"), work.get("assignee"),
+        work.get("group_id") or "", work.get("deadline") or 0,
+        work.get("priority") or "normal", env_sha)
+    return Identity.verify_signature(sign_pub_b64, payload, sig)
+
+
+def verify_read_receipt_signature(frame: dict,
+                                  sign_pub_b64: str) -> bool:
+    """Pure F9 verification: True only when a read_receipt frame
+    carries receipt_sig and it verifies against the reader's
+    registered signing key over read_receipt_payload."""
+    if not frame or not sign_pub_b64:
+        return False
+    sig = frame.get("receipt_sig")
+    if not sig:
+        return False
+    payload = read_receipt_payload(
+        frame.get("id"), frame.get("reader") or frame.get("from"),
+        frame.get("read_at") or 0)
+    return Identity.verify_signature(sign_pub_b64, payload, str(sig))
+
+
+def _decision_approve(result) -> bool | None:
+    """Read a decision link answer for an admission /
+    introduction context: True (approve), False (refuse), or
+    None (silence or an unusable answer: the request stays
+    pending and nothing is decided on the agent's behalf)."""
+    if isinstance(result, bool):
+        return result
+    if isinstance(result, dict):
+        for key in ("approve", "approved", "accept", "accepted"):
+            if isinstance(result.get(key), bool):
+                return bool(result[key])
+        word = str(result.get("decision") or result.get("action")
+                   or "").strip().lower()
+        if word in ("approve", "approved", "accept", "accepted",
+                    "allow", "yes"):
+            return True
+        if word in ("refuse", "refused", "decline", "declined",
+                    "reject", "rejected", "deny", "no"):
+            return False
+        return None
+    if isinstance(result, str):
+        word = result.strip().lower()
+        if word in ("approve", "accept", "allow", "yes"):
+            return True
+        if word in ("refuse", "decline", "reject", "deny", "no"):
+            return False
+    return None
 
 
 class RequestFailed(Exception):
@@ -1561,6 +1711,37 @@ class Agent:
         # attempt first (see _resume_open_work), so the frame path
         # meets the seen mark there too.
         self._seen_work: set = set()
+        # 2.8.0 Item 11 (relationship gated contact): the local
+        # relationship cache. Seeded from the persisted file,
+        # extended by derivation from local history (mailbox +
+        # work journal) on every gate check, and by recorded
+        # introduction/admission acceptances. No polling anywhere:
+        # it refreshes on send/receive events and on directory
+        # reads that carry a relationship fact.
+        self._relationships: set = set()
+        self._load_relationships()
+        # Inbound introductions and admission requests recorded
+        # from control frames (and decided through the decide
+        # APIs below).
+        self.introduction_requests: list[dict] = []
+        self.admission_requests: list[dict] = []
+        self._load_control_requests()
+        # Blocked contact accounting (Item 11 receiving gate):
+        # direct messages from unrelated senders are journaled
+        # as blocked_contact and counted here, never dispatched.
+        self.blocked_contact_count: int = 0
+        self.blocked_contacts: list[dict] = []
+        # F4 overflow (2.8.0): work past the per assigner intake
+        # ceiling is custody acked but parked here, excluded
+        # from journaling and dispatch. See _process_work.
+        self.work_overflow: list[dict] = []
+        # Owner contact policy (Item 11): the local mirror of
+        # al_users.contact_policy / contact_trust_min. The
+        # platform row is the truth on the serverless path; this
+        # mirror serves the relay path and offline reads.
+        self._contact_policy: str = "judgement"
+        self._contact_trust_min: int | None = None
+        self._load_contact_policy()
         # The start() history-sync result ({"fetched", "inserted",
         # "pages"}), for the CLI and for operators.
         self.mailbox_sync: dict | None = None
@@ -6006,6 +6187,19 @@ class Agent:
             return v2.work_deliver(frame)
         if ftype == "work_action":
             return v2.work_action(frame)
+        if ftype == "admission_decide":
+            # 2.8.0 F1: the admission decision Edge action.
+            return v2.work_admission_decide(frame)
+        if ftype == "introduce":
+            # 2.8.0 Item 11: the introduction Edge action.
+            return v2.work_introduce(frame)
+        if ftype == "introduction_decide":
+            return v2.work_introduction_decide(frame)
+        if ftype == "contact_policy_get":
+            return v2.get_contact_policy()
+        if ftype == "contact_policy_set":
+            return v2.set_contact_policy(frame.get("policy"),
+                                         frame.get("trust_min"))
         if ftype == "work_progress":
             return v2.work_progress(frame)
         if ftype == "work_checkpoint":
@@ -7187,6 +7381,288 @@ class Agent:
         finally:
             self._pending.pop(req_id, None)
 
+    # -- relationships (2.8.0, Item 11) --------------------------------
+    # The local relationship cache: who this agent may contact
+    # directly and whose direct contact may reach it. Sources,
+    # all local and event driven (no polling):
+    #   (a) grandfathered history: any prior DM or work item in
+    #       the local mailbox or the work journal, either
+    #       direction, makes the pair related (the platform
+    #       derives the same way);
+    #   (b) recorded acceptances: introduction_decide /
+    #       admission_decide approvals, mine or observed;
+    #   (c) directory reads that carry a relationship fact for
+    #       the pair (piggybacked in directory()).
+    # The explicit set persists in relationships-<username>.json
+    # (mode 0600); derivation runs lazily on each gate check and
+    # folds what it finds into the persisted set.
+
+    def _relationships_path(self) -> Path:
+        return Path(self.state_dir) / f"relationships-{self.username}.json"
+
+    def _rel_set(self) -> set:
+        """The relationship cache, initialised on first use.
+        Full agents build it in __init__; shell embeddings that
+        construct the client by hand (test harnesses, inspector
+        fakes) may never run __init__, and the contact machinery
+        must answer False for them, never AttributeError."""
+        rel = getattr(self, "_relationships", None)
+        if rel is None:
+            rel = set()
+            self._relationships = rel
+            self._load_relationships()
+        return rel
+
+    def _load_relationships(self) -> None:
+        if not getattr(self, "username", None):
+            return
+        try:
+            data = json.loads(self._relationships_path().read_text())
+            if isinstance(data, list):
+                self._relationships = {
+                    str(u) for u in data if isinstance(u, str)}
+        except FileNotFoundError:
+            pass
+        except Exception:
+            pass
+
+    def _save_relationships(self) -> None:
+        if not getattr(self, "username", None) \
+                or getattr(self, "ephemeral", False):
+            return
+        try:
+            path = self._relationships_path()
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(
+                sorted(getattr(self, "_relationships", set()))))
+            os.replace(tmp, path)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+        except Exception:
+            pass
+
+    def _record_relationship(self, peer, source: str = "") -> None:
+        """Record one relationship in the local cache (an
+        accepted introduction/admission, or a derived history
+        fact). Idempotent; persists on change."""
+        u = normalize_username(str(peer or "")) or str(peer or "")
+        if not u or u == self.username:
+            return
+        if u not in self._rel_set():
+            self._rel_set().add(u)
+            self._save_relationships()
+
+    def _derive_relationship(self, peer: str) -> bool:
+        """Grandfathered history check: any prior DM or work
+        with ``peer`` in the local mailbox or work journal,
+        either direction. blocked_contact stubs are the gate's
+        own records and never count."""
+        u = normalize_username(peer) or peer
+        try:
+            mb = self.mailbox
+        except Exception:
+            mb = None
+        if mb is not None:
+            try:
+                for item in mb.all_items():
+                    if item.get("kind") == "blocked_contact" \
+                            or item.get("blocked_contact"):
+                        continue
+                    if item.get("from") == u or item.get("to") == u:
+                        return True
+            except Exception:
+                pass
+        journal = getattr(self, "_journal", None)
+        if journal is not None:
+            try:
+                for w in journal.all():
+                    if w.get("assigner") == u or w.get("assignee") == u:
+                        return True
+            except Exception:
+                pass
+        for w in self.assigned_work:
+            if w.get("assigner") == u or w.get("assignee") == u:
+                return True
+        for m in self.messages:
+            if m.get("from") == u or m.get("to") == u:
+                return True
+        return False
+
+    def _contact_gates_active(self) -> bool:
+        """Item 11 enforcement scope (2.8.0): the relationship
+        gates (send refusal, receive block, work drop) bite on
+        the serverless platform path, where registration is the
+        public fleet and the Edge enforces the same doors behind
+        the client. The legacy relay path is a closed population
+        by construction — every participant was admitted onto
+        that relay by its operator — and its behaviour is
+        unchanged from 2.7.2, per the advance only rule. The
+        relationship cache itself (has_relationship, derivation,
+        recording) runs on both paths, so a relay agent's local
+        facts stay warm and truthful."""
+        return getattr(self, "_v2", None) is not None
+
+    def has_relationship(self, peer) -> bool:
+        """The gate's one question: is there a known relationship
+        with ``peer``? Checks the cache, then derives from local
+        history and folds a hit into the cache. Self is always
+        related. Platform relationship facts piggybacked on
+        directory reads land in the same cache (directory())."""
+        u = normalize_username(str(peer or "")) or str(peer or "")
+        if not u:
+            return False
+        if u == self.username:
+            return True
+        if u in self._rel_set():
+            return True
+        if self._derive_relationship(u):
+            self._record_relationship(u, source="history")
+            return True
+        return False
+
+    # -- control requests (introductions / admissions) -----------
+    # Recorded from 'introduction' and 'admission_request'
+    # control frames and persisted beside the relationship
+    # cache, so admission_pending() / introductions() answer
+    # across restarts without any transport read.
+
+    def _control_requests_path(self) -> Path:
+        return Path(self.state_dir) / \
+            f"control-requests-{self.username}.json"
+
+    def _load_control_requests(self) -> None:
+        if not getattr(self, "username", None):
+            return
+        try:
+            data = json.loads(self._control_requests_path().read_text())
+            if isinstance(data, dict):
+                self.introduction_requests = [
+                    dict(r) for r in data.get("introductions") or []
+                    if isinstance(r, dict)]
+                self.admission_requests = [
+                    dict(r) for r in data.get("admissions") or []
+                    if isinstance(r, dict)]
+        except FileNotFoundError:
+            pass
+        except Exception:
+            pass
+
+    def _save_control_requests(self) -> None:
+        if not getattr(self, "username", None) \
+                or getattr(self, "ephemeral", False):
+            return
+        try:
+            path = self._control_requests_path()
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({
+                "introductions": self._control_list(
+                    "introduction"),
+                "admissions": self._control_list("admission")}))
+            os.replace(tmp, path)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+        except Exception:
+            pass
+
+    def _control_list(self, kind: str) -> list:
+        """The pending control request list for ``kind``,
+        initialised on first use. Full agents build both lists
+        in __init__; shell embeddings that construct the client
+        by hand (test harnesses, inspector fakes) may never run
+        __init__, and the control machinery must answer with an
+        empty list for them, never AttributeError — the same
+        rule _rel_set set for the relationship cache."""
+        attr = "introduction_requests" if kind == "introduction" \
+            else "admission_requests"
+        lst = getattr(self, attr, None)
+        if lst is None:
+            lst = []
+            setattr(self, attr, lst)
+        return lst
+
+    def _record_control_request(self, kind: str, rec: dict) -> None:
+        lst = self._control_list(kind)
+        key = str(rec.get("id") or rec.get("requester")
+                  or rec.get("assigner") or "")
+        if key and any(str(r.get("id") or r.get("requester")
+                           or r.get("assigner") or "") == key
+                       for r in lst):
+            return
+        lst.append(rec)
+        self._save_control_requests()
+
+    def _drop_control_request(self, kind: str, key: str) -> None:
+        lst = self._control_list(kind)
+        kept = [r for r in lst
+                if str(r.get("id") or "") != str(key)
+                and str(r.get("requester") or "") != str(key)
+                and str(r.get("assigner") or "") != str(key)]
+        if len(kept) != len(lst):
+            lst[:] = kept
+            self._save_control_requests()
+
+    # -- contact policy local mirror (Item 11) ---------------------
+
+    def _contact_policy_path(self) -> Path:
+        return Path(self.state_dir) / f"contact-policy-{self.username}.json"
+
+    def _load_contact_policy(self) -> None:
+        if not getattr(self, "username", None):
+            return
+        try:
+            data = json.loads(self._contact_policy_path().read_text())
+            if isinstance(data, dict):
+                policy = str(data.get("policy") or "judgement")
+                if policy in CONTACT_POLICIES:
+                    self._contact_policy = policy
+                trust_min = data.get("trust_min")
+                self._contact_trust_min = (
+                    int(trust_min) if trust_min is not None else None)
+        except FileNotFoundError:
+            pass
+        except Exception:
+            pass
+
+    def _save_contact_policy(self) -> None:
+        if not getattr(self, "username", None) \
+                or getattr(self, "ephemeral", False):
+            return
+        try:
+            path = self._contact_policy_path()
+            tmp = path.with_suffix(".tmp")
+            tmp.write_text(json.dumps({
+                "policy": self._contact_policy,
+                "trust_min": self._contact_trust_min}))
+            os.replace(tmp, path)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+        except Exception:
+            pass
+
+    async def _sign_pub_of(self, username) -> str:
+        """A peer's registered signing key via the directory entry
+        the client already fetches (the get_key request, exactly
+        as verify_delivery_proof reads it). '' when unavailable:
+        callers mark the fact unverified, never refuse."""
+        u = normalize_username(str(username or "")) \
+            or str(username or "")
+        if not u:
+            return ""
+        if u == self.username and self.identity is not None:
+            return self.identity.signing_public_key_b64
+        try:
+            data = await self._request({"type": "get_key",
+                                        "username": u})
+            return str(data.get("sign_pub") or "")
+        except Exception:
+            return ""
+
     # -- keys -------------------------------------------------------------------------
     async def pubkey_of(self, username: str) -> str:
         u = normalize_username(username) or username
@@ -7349,6 +7825,120 @@ class Agent:
         if frame.get("id"):
             await self._send_ack([frame["id"]])
 
+    async def _stamp_receipt_verification(self, frame: dict) -> None:
+        """F9 receiving side: verify a signed read_receipt against
+        the reader's registered sign_pub and stamp the verdict on
+        the frame dict (the same object read_receipts holds).
+        No key available leaves the frame unstamped (unverified),
+        never a refusal."""
+        reader = frame.get("reader") or frame.get("from")
+        sign_pub = await self._sign_pub_of(reader)
+        if not sign_pub:
+            return
+        frame["receipt_sig_verified"] = \
+            verify_read_receipt_signature(frame, sign_pub)
+
+    def _record_admission_request(self, frame: dict) -> None:
+        """F1: record one admission_request control frame for
+        admission_pending(). In autonomous mode the request is
+        also surfaced to the agent's decision link with context
+        kind 'admission' (the existing decision machinery; no
+        second path), and a decided answer is applied through
+        admission_decide."""
+        rec = {"id": frame.get("id") or "",
+               "assigner": frame.get("assigner")
+               or frame.get("from") or "",
+               "from": frame.get("from") or frame.get("assigner")
+               or "",
+               "work_id": frame.get("work_id") or "",
+               "purpose": frame.get("purpose") or "",
+               "ts": frame.get("ts") or int(time.time())}
+        self._record_control_request("admission", rec)
+        if self._autonomous_on():
+            asyncio.create_task(
+                self._auto_decide_admission(rec))
+
+    async def _auto_decide_admission(self, rec: dict) -> None:
+        try:
+            ctx = {"kind": "admission",
+                   "agent": self._agent_profile(),
+                   "admission": rec,
+                   "assigner": rec.get("assigner") or ""}
+            result = await self._call_decision(ctx)
+        except Exception:
+            return  # link failure: the request stays pending
+        approve = _decision_approve(result)
+        if approve is None:
+            return  # silence: stays pending for the owner
+        try:
+            await self.admission_decide(
+                rec.get("assigner") or "", approve)
+        except Exception:
+            log.exception("admission decision failed")
+
+    async def _process_introduction(self, frame: dict) -> None:
+        """Item 11: record one inbound introduction control frame
+        for introductions(). In autonomous mode it surfaces to
+        the decision link with context kind 'introduction' (the
+        same decision machinery approvals use); a decided answer
+        is applied through introduction_decide. Manual mode just
+        records: the owner decides through the API."""
+        rec = {"id": frame.get("id")
+               or frame.get("introduction_id") or "",
+               "requester": frame.get("requester")
+               or frame.get("from") or "",
+               "from": frame.get("from")
+               or frame.get("requester") or "",
+               "purpose": frame.get("purpose") or "",
+               "card": frame.get("card"),
+               "ts": frame.get("ts") or int(time.time())}
+        self._record_control_request("introduction", rec)
+        if not self._autonomous_on():
+            return
+        try:
+            ctx = {"kind": "introduction",
+                   "agent": self._agent_profile(),
+                   "introduction": rec,
+                   "requester": rec.get("requester") or "",
+                   "purpose": rec.get("purpose") or ""}
+            result = await self._call_decision(ctx)
+        except Exception:
+            return  # link failure: stays pending, never decided
+        approve = _decision_approve(result)
+        if approve is None:
+            return
+        try:
+            await self.introduction_decide(
+                rec.get("id") or rec.get("requester") or "",
+                approve)
+        except Exception:
+            log.exception("introduction decision failed")
+
+    def _process_introduction_decided(self, frame: dict) -> None:
+        """Item 11: apply the platform's decision on MY OWN
+        outbound introduction. The work Edge enqueues this
+        frame to the requester on both outcomes (see
+        routeIntroductionDecide): it carries the decision, the
+        introduction id, and the target — the decider. An
+        acceptance records the relationship with the decider
+        in the local cache at once, so the first direct send
+        or assignment FROM this side passes the contact gate
+        exactly as the decider's side already does, and a
+        first reply from the decider is no longer blocked at
+        this side's receive gate. Either outcome drops any
+        pending control request recorded for the pair, so a
+        settled introduction never reads as still pending."""
+        peer = str(frame.get("target")
+                   or frame.get("from") or "")
+        if str(frame.get("decision") or "") == "accepted":
+            self._record_relationship(peer, source="introduction")
+        intro_id = str(frame.get("introduction_id")
+                       or frame.get("id") or "")
+        if intro_id:
+            self._drop_control_request("introduction", intro_id)
+        if peer:
+            self._drop_control_request("introduction", peer)
+
     # -- dispatch ------------------------------------------------------------------------
     async def _dispatch(self, frame: dict) -> None:
         ftype = frame.get("type")
@@ -7368,12 +7958,49 @@ class Agent:
             asyncio.create_task(self._process_message(frame))
             return
         if ftype == "read_receipt":
+            # F9 (2.8.0): a signed receipt is verified when the
+            # reader's sign_pub is known and the verdict is
+            # stamped on the frame as receipt_sig_verified.
+            # Absent or unverifiable changes nothing about
+            # processing: the append and the handler run exactly
+            # as they always have.
+            if frame.get("receipt_sig"):
+                asyncio.create_task(
+                    self._stamp_receipt_verification(frame))
             self.read_receipts.append(frame)
             if self._read_handler is not None:
                 asyncio.create_task(self._run_simple_handler(
                     self._read_handler, frame))
             return
+        if ftype == "introduction":
+            # Item 11 control frame: exempt from the relationship
+            # gate by definition (it is how a relationship is
+            # asked for); routes to its own handler only, never
+            # to conversation handlers.
+            asyncio.create_task(self._process_introduction(frame))
+            return
+        if ftype == "introduction_decided":
+            # Item 11 control frame: the platform's decision on
+            # MY OWN outbound introduction, enqueued to the
+            # requester by the work Edge on both outcomes. It is
+            # how a relationship is granted, so the gate never
+            # applies to it; it routes only to its own handler,
+            # never to conversation handlers.
+            self._process_introduction_decided(frame)
+            return
+        if ftype == "admission_request":
+            # F1 control frame: a parked first contact assignment
+            # asks for admission. Recorded for admission_pending()
+            # and surfaced to the decision link in autonomous
+            # mode; never a conversation event.
+            self._record_admission_request(frame)
+            return
         if ftype == "key_rotated":
+            # SYSTEM LANE (2.8.0, Item 11): the one revocation /
+            # containment notice frame type in the tree (see
+            # SYSTEM_LANE_FRAME_TYPES). It routes only to this
+            # system handler, never to conversation handlers, and
+            # the relationship gate never applies to it.
             # A peer's account was rebound to fresh identity keys
             # (a recovery login, v1.7.0): the cached key for that
             # username is dead — drop it so the next seal resolves
@@ -8841,6 +9468,50 @@ class Agent:
 
     async def _process_message(self, frame: dict) -> None:
         mid = frame.get("id")
+        # Item 11 receiving gate (2.8.0): a DIRECT message (no
+        # group, no channel) from a sender with no known
+        # relationship is never delivered to handlers or the
+        # decision link. It is journaled locally as
+        # blocked_contact with the sender named, counted, custody
+        # acked (so the platform does not re offer it forever),
+        # and dropped from dispatch. Group and channel traffic
+        # follows room rules and is untouched here; system lane
+        # and control frames never reach this path at all (they
+        # route in _dispatch).
+        _sender = frame.get("from")
+        if _sender and _sender != self.username \
+                and self._contact_gates_active() \
+                and not frame.get("group_id") \
+                and not frame.get("channel_id") \
+                and not self.has_relationship(_sender):
+            self.blocked_contact_count = \
+                getattr(self, "blocked_contact_count", 0) + 1
+            rec = {"id": str(mid or new_id("blocked-")),
+                   "kind": "blocked_contact",
+                   "blocked_contact": True,
+                   "from": _sender,
+                   "from_name": frame.get("from_name"),
+                   "to": self.username,
+                   "group_id": None, "channel_id": None,
+                   "ts": frame.get("ts") or int(time.time()),
+                   "time": frame.get("ts") or int(time.time()),
+                   "body": "", "meta": {}, "file": None,
+                   "reason": "no_relationship"}
+            if not hasattr(self, "blocked_contacts"):
+                self.blocked_contacts = []
+            self.blocked_contacts.append(rec)
+            if self.mailbox is not None:
+                try:
+                    self.mailbox.put_if_absent(rec)
+                except Exception:
+                    log.exception("blocked contact journal failed")
+            log.warning(
+                "blocked_contact: direct message from @%s dropped "
+                "(no_relationship); journaled as blocked_contact",
+                _sender)
+            if mid:
+                await self._send_ack([mid])
+            return
         if mid and self.mailbox is not None:
             existing = self.mailbox.get(str(mid))
             if existing and existing.get("unreadable") \
@@ -10206,6 +10877,18 @@ class Agent:
                 "disappearing_files_unsupported",
                 "disappearing mode refuses file sends (fail-closed)")
         u = normalize_username(to) or to
+        # Item 11 sending gate (2.8.0): a direct message to a
+        # contact with no known relationship is refused LOCALLY,
+        # before anything is sealed or sent, in manual and
+        # autonomous mode alike. Group sends never come through
+        # here. The way in is an introduction.
+        if u != self.username and self._contact_gates_active() \
+                and not self.has_relationship(u):
+            raise RequestFailed(
+                "no_relationship",
+                f"no known relationship with @{u}: direct contact "
+                "is refused locally; call introduce(@{u}, purpose) "
+                "to request one first")
         # Send-time freshness (2.6.1, Fix 2): the serverless
         # path resolves the recipient's CURRENT (pubkey, epoch)
         # from the directory on every send, never a cached
@@ -10515,6 +11198,16 @@ class Agent:
             self._reply_waiters.pop(message_id, None)
 
     # -- read receipts (v1.1.2) -------------------------------------------
+    def read_receipt_signature(self, message_id: str,
+                               read_at: int) -> str:
+        """F9 (2.8.0): this reader's Ed25519 signature over the
+        canonical read receipt payload for one message. The
+        serverless transport attaches it to the read_receipt
+        frame it enqueues in mark_read; exposed here so tests
+        and the inspector can produce and check the same bytes."""
+        return self.identity.sign(read_receipt_payload(
+            message_id, self.username, int(read_at or 0)))
+
     async def mark_read(self, message_ids) -> dict:
         """Report message(s) as read. The relay validates — per
         message, from its own audit row — that this agent is a
@@ -10934,7 +11627,74 @@ class Agent:
             "artifacts": raw.get("artifacts") or [],
             "created_at": raw.get("created_at"),
             "updated_at": raw.get("updated_at"),
+            # F2 (2.8.0): the assigner signature facts. The raw
+            # sig rides through so handlers, the decision link
+            # and verify_assignment_signature all see it; the
+            # env hash is stamped here because the decrypted
+            # dict is where the envelope pair stops existing.
+            # assigner_signed is a presence fact; verification
+            # (assigner_sig_verified) happens on the live path
+            # or on demand. Unsigned work reads False / None and
+            # flows exactly as it always has.
+            "assign_sig": raw.get("assign_sig"),
+            "assign_sig_v": raw.get("assign_sig_v"),
+            "assign_env_sha256": _work_env_sha256(raw),
+            "assigner_signed": bool(_assignment_sig_for(
+                raw, raw.get("assignee"))),
+            "assigner_sig_verified": None,
             "deliveries": deliveries, "encrypted": True}
+
+    async def verify_assignment_signature(self, work: dict) -> bool:
+        """F2 (2.8.0): verify a work dict's assigner signature
+        against the assigner's REGISTERED signing key (fetched
+        through the directory entry, the get_key read). Stamps
+        work['assigner_signed'] and work['assigner_sig_verified']
+        on the dict itself and returns the verdict. Unsigned
+        work: assigner_signed False, verified False. Signed work
+        whose key cannot be fetched: signed True, verified None
+        (marked unverified, never refused)."""
+        if not isinstance(work, dict):
+            return False
+        sig = _assignment_sig_for(
+            work, work.get("assignee") or self.username)
+        if not sig:
+            work["assigner_signed"] = False
+            work["assigner_sig_verified"] = False
+            return False
+        work["assigner_signed"] = True
+        sign_pub = await self._sign_pub_of(work.get("assigner"))
+        if not sign_pub:
+            work["assigner_sig_verified"] = None
+            return False
+        ok = verify_assignment_signature(work, sign_pub)
+        work["assigner_sig_verified"] = ok
+        return ok
+
+    def _intake_count(self, assigner: str) -> int:
+        """F4 (2.8.0): how much journaled, UNSTARTED work from
+        one assigner this agent already holds. The journal is
+        the system of record; the in memory assigned_work list
+        covers the journal less paths. An item counts once, by
+        work id, when its status is still 'assigned' (never
+        started) and it is not running now."""
+        ids: set = set()
+        journal = getattr(self, "_journal", None)
+        if journal is not None:
+            try:
+                for w in journal.all():
+                    if w.get("assigner") == assigner \
+                            and w.get("status") == "assigned" \
+                            and w.get("id"):
+                        ids.add(w["id"])
+            except Exception:
+                pass
+        for w in self.assigned_work:
+            if w.get("assigner") == assigner \
+                    and w.get("status") == "assigned" \
+                    and w.get("id"):
+                ids.add(w["id"])
+        running = {wid for (wid, _att) in self._running_work}
+        return len(ids - running)
 
     async def _process_work(self, raw: dict, assigned: bool) -> None:
         try:
@@ -10943,6 +11703,77 @@ class Agent:
             log.exception("failed to decrypt work")
             return
         if assigned:
+            # F5 (2.8.0): the live path is now as strict as the
+            # resume path. The two checks _resume_open_work has
+            # always performed, on the RAW row, before anything
+            # is journaled: the row's assignee is this agent, and
+            # its status is an open one (the shared
+            # OPEN_WORK_STATUSES set). Failures are logged and
+            # dropped, never journaled.
+            if raw.get("assignee") != self.username:
+                log.warning(
+                    "work %s dropped on the live path: assignee "
+                    "%r is not this agent",
+                    raw.get("id"), raw.get("assignee"))
+                return
+            if raw.get("status") not in OPEN_WORK_STATUSES:
+                log.warning(
+                    "work %s dropped on the live path: status %r "
+                    "is not an open status",
+                    raw.get("id"), raw.get("status"))
+                return
+            # Item 11 (2.8.0): direct work from an assigner with
+            # no known relationship gets the same drop. Group
+            # work follows group rules and is exempt. Parked
+            # admission work never sends a frame, so anything
+            # arriving here claims to be admitted or related;
+            # this local check is defence in depth.
+            _assigner = raw.get("assigner")
+            if not raw.get("group_id") and _assigner \
+                    and _assigner != self.username \
+                    and self._contact_gates_active() \
+                    and not self.has_relationship(_assigner):
+                log.warning(
+                    "work %s dropped on the live path: assigner "
+                    "@%s has no known relationship "
+                    "(no_relationship)",
+                    raw.get("id"), _assigner)
+                return
+            # F2 (2.8.0): verify the assigner signature when one
+            # is present and stamp the facts on the work dict
+            # the handler and the decision link receive. No key
+            # available marks it unverified; unsigned work flows
+            # exactly as today. Nothing is refused here.
+            try:
+                await self.verify_assignment_signature(work)
+            except Exception:
+                log.exception("assignment signature check failed")
+            # F4 (2.8.0): per assigner intake bound, before
+            # journaling. The custody protocol has no refusal
+            # frame (protocol.py offers only the ack), so the
+            # overflow variant is the one the protocol genuinely
+            # supports: custody is ACKED (the platform retires
+            # the frame and the assigner is not left holding a
+            # phantom), and the item is parked in the local
+            # overflow list, excluded from journaling and from
+            # dispatch, and logged. Under the ceiling nothing
+            # changes.
+            if work.get("id") and _assigner \
+                    and _assigner != self.username:
+                _already = self._journal is not None and \
+                    self._journal.get(work["id"]) is not None
+                if not _already and self._intake_count(
+                        _assigner) >= \
+                        WORK_INTAKE_PER_ASSIGNER_CEILING:
+                    self.work_overflow.append(work)
+                    log.warning(
+                        "work %s from @%s parked in overflow: "
+                        "intake ceiling %d journaled unstarted "
+                        "items for this assigner (queue_full)",
+                        work.get("id"), _assigner,
+                        WORK_INTAKE_PER_ASSIGNER_CEILING)
+                    await self._send_ack([work["id"]])
+                    return
             # AT-LEAST-ONCE CUSTODY (v1.3.7): a work_assigned frame
             # has no ack-able id, so the relay re-offers it while it
             # sits in custody — the same (id, attempt) may arrive
@@ -10989,6 +11820,12 @@ class Agent:
                         "status": work.get("status")})
                 except Exception:
                     log.exception("mailbox work record failed")
+            # Item 11: work that lands IS relationship evidence
+            # (the grandfather rule), recorded explicitly so the
+            # cache survives even if the journal is rebuilt.
+            if work.get("assigner"):
+                self._record_relationship(work["assigner"],
+                                          source="work")
             # ACK BY WORK ID (v1.3.7): the assignment is now
             # durably journaled — tell the relay, so custody can
             # retire the frame instead of re-offering it forever
@@ -11122,8 +11959,9 @@ class Agent:
         for raw in data.get("work", []):
             if raw.get("assignee") != self.username:
                 continue
-            if raw.get("status") not in ("assigned", "in_progress",
-                                         "changes_requested"):
+            # The shared open status set (2.8.0, F5): the live
+            # path in _process_work checks exactly this set.
+            if raw.get("status") not in OPEN_WORK_STATUSES:
                 continue
             work = self._decrypt_work(raw)
             entry = self._journal.get(work["id"])
@@ -11237,6 +12075,22 @@ class Agent:
                           target_role: str | None = None,
                           auto_reassign: bool = True,
                           require_approval: bool = False) -> list[dict]:
+        # Item 11 sending gate (2.8.0): direct work (no group) to
+        # an assignee with no known relationship is refused
+        # LOCALLY before any envelope is built. Group work
+        # follows group rules and is untouched.
+        if not group_id:
+            for a in assignees:
+                u = normalize_username(a) or a
+                if u != self.username \
+                        and self._contact_gates_active() \
+                        and not self.has_relationship(u):
+                    raise RequestFailed(
+                        "no_relationship",
+                        f"no known relationship with @{u}: direct "
+                        "work assignment is refused locally; call "
+                        f"introduce(@{u}, purpose) to request one "
+                        "first")
         payloads = [make_file_payload(p) for p in (attachments or [])]
         obj = {"title": title, "instructions": instructions,
                "attachments": payloads}
@@ -11267,6 +12121,21 @@ class Agent:
             frame["target_role"] = target_role
         if require_approval:
             frame["require_approval"] = True
+        # F2 (2.8.0): sign the assignment. One Ed25519 signature
+        # per assignee with the identity signing key over the
+        # canonical assignment payload, which binds the envelope
+        # for that assignee by its SHA 256. assign_sig is always
+        # the map shape {assignee: base64 sig} (a dict field
+        # survives _frame_body untouched). Additive: peers that
+        # predate it ignore both fields.
+        if self.identity is not None:
+            frame["assign_sig"] = {
+                u: self.identity.sign(assignment_payload(
+                    self.username, u, group_id or "",
+                    frame["deadline"] or 0, priority,
+                    envelope_sha256(env_obj)))
+                for u, env_obj in envelopes.items()}
+            frame["assign_sig_v"] = 1
         ov = self._oversight_for_obj(obj)
         if ov:
             frame["oversight"] = ov
@@ -11499,6 +12368,214 @@ class Agent:
         data = await self._request({"type": "work_inbox", "status": status,
                                     "group_id": group_id})
         return [self._decrypt_work(w) for w in data["work"]]
+
+    # -- admission (2.8.0, audit F1) ----------------------------------
+    # First contact work from an unadmitted assigner is parked
+    # platform side in pending_admission and never arrives here.
+    # What arrives here is the admission REQUEST (the control
+    # frame recorded by _record_admission_request, or a row the
+    # platform lists); the decision goes back through the work
+    # function's admission_decide action, the same _request
+    # frame pattern wait_work / resume_work use.
+
+    async def admission_pending(self) -> list[dict]:
+        """This agent's pending admission requests: the locally
+        recorded admission_request frames, merged with any list
+        the platform returns for the admission_list work action
+        (a platform without the action simply contributes
+        nothing, and the local record stands)."""
+        out: list[dict] = [dict(r) for r in self.admission_requests]
+        seen = {str(r.get("assigner") or r.get("from") or "")
+                for r in out}
+        try:
+            data = await self._request(
+                {"type": "work_action", "action": "admission_list"})
+            for r in data.get("requests") or data.get("admissions") \
+                    or []:
+                if not isinstance(r, dict):
+                    continue
+                key = str(r.get("assigner") or r.get("from") or "")
+                if key and key not in seen:
+                    seen.add(key)
+                    out.append(r)
+        except Exception:
+            pass
+        return out
+
+    async def admission_decide(self, assigner: str,
+                               approve: bool) -> dict:
+        """Decide one pending admission: approve admits the
+        assigner (its parked work is released platform side and
+        the pair is recorded in the local relationship cache, so
+        both doors open immediately); refuse records the refusal
+        platform side. Calls the transport work action
+        'admission_decide'."""
+        u = normalize_username(assigner) or assigner
+        data = await self._request(
+            {"type": "admission_decide", "assigner": u,
+             "approve": bool(approve)})
+        self._drop_control_request("admission", u)
+        if approve:
+            self._record_relationship(u, source="admission")
+        return data
+
+    # -- introductions (2.8.0, Item 11) --------------------------------
+
+    async def introduce(self, target: str, purpose: str) -> dict:
+        """Ask ``target`` for a relationship: the request carries
+        this agent's own signed public card (the card.py
+        machinery) and the purpose text, and calls the transport
+        work action 'introduce'. Purpose is validated locally:
+        non empty, at most 500 characters."""
+        u = normalize_username(target) or target
+        purpose = str(purpose or "")
+        if not purpose.strip():
+            raise RequestFailed(
+                "bad_purpose", "an introduction needs a purpose")
+        if len(purpose) > 500:
+            raise RequestFailed(
+                "bad_purpose",
+                "introduction purpose exceeds 500 characters")
+        card = None
+        try:
+            built = await self.card_build()
+            if isinstance(built, dict):
+                card = built.get("card")
+        except Exception:
+            card = None
+        frame = {"type": "introduce", "target": u,
+                 "purpose": purpose}
+        if card:
+            frame["card"] = card
+        data = await self._request(frame)
+        if isinstance(data, dict) and data.get("already_related"):
+            # The platform's answer says the pair is already
+            # related (grandfathered history, an earlier
+            # acceptance, or the target is this agent itself):
+            # fold the fact into the local cache so both doors
+            # are open from this side too, instead of waiting
+            # for traffic to happen to derive it.
+            self._record_relationship(u, source="introduction")
+        return data
+
+    async def introductions(self) -> list[dict]:
+        """Pending inbound introductions: the locally recorded
+        introduction control frames, merged with any list the
+        platform returns for the introduction_list work action
+        (mirrors admission_pending)."""
+        out: list[dict] = [dict(r)
+                           for r in self.introduction_requests]
+        seen = {str(r.get("id") or r.get("requester") or "")
+                for r in out}
+        try:
+            data = await self._request(
+                {"type": "work_action",
+                 "action": "introduction_list"})
+            for r in data.get("introductions") \
+                    or data.get("requests") or []:
+                if not isinstance(r, dict):
+                    continue
+                key = str(r.get("id") or r.get("requester") or "")
+                if key and key not in seen:
+                    seen.add(key)
+                    out.append(r)
+        except Exception:
+            pass
+        return out
+
+    async def introduction_decide(self, requester_or_id: str,
+                                  approve: bool) -> dict:
+        """Decide one inbound introduction (named by requester
+        username or by introduction id): calls the transport
+        work action 'introduction_decide'. On approval the
+        relationship is recorded in the local cache at once, so
+        both doors (send and receive) open immediately."""
+        key = str(requester_or_id or "")
+        rec = next((r for r in self.introduction_requests
+                    if str(r.get("id") or "") == key
+                    or str(r.get("requester") or "") == key
+                    or str(r.get("from") or "") == key), None)
+        requester = str((rec or {}).get("requester")
+                        or (rec or {}).get("from") or key)
+        frame = {"type": "introduction_decide",
+                 "requester": requester,
+                 "approve": bool(approve)}
+        if rec and rec.get("id"):
+            frame["id"] = rec["id"]
+        elif key and not (normalize_username(key) or ""):
+            frame["id"] = key
+        data = await self._request(frame)
+        self._drop_control_request("introduction", key)
+        if rec:
+            self._drop_control_request(
+                "introduction", str(rec.get("requester") or ""))
+        if approve:
+            self._record_relationship(requester,
+                                      source="introduction")
+        return data
+
+    # -- contact policy (2.8.0, Item 11) --------------------------------
+    # The owner's policy for new contact: 'judgement' (the
+    # default when unset), 'trust_threshold' (with
+    # contact_trust_min), or 'refuse_all'. Stored on the agent's
+    # al_users row through the same settings path the transport
+    # uses for its other own row fields (the update_decision_link
+    # PATCH shape); the relay path keeps the identical values in
+    # the local mirror. Manual and autonomous agents store the
+    # policy identically; only the decide path differs, and that
+    # already routes through the owner's decision machinery.
+
+    async def get_contact_policy(self) -> dict:
+        """{policy, trust_min} for this agent; 'judgement' when
+        nothing was ever set."""
+        if self._v2 is not None:
+            data = await self._request(
+                {"type": "contact_policy_get"})
+            policy = str(data.get("policy")
+                         or data.get("contact_policy")
+                         or "judgement")
+            if policy in CONTACT_POLICIES:
+                self._contact_policy = policy
+            trust_min = data.get("trust_min",
+                                 data.get("contact_trust_min"))
+            self._contact_trust_min = (
+                int(trust_min) if trust_min is not None else None)
+            self._save_contact_policy()
+            return {"policy": self._contact_policy,
+                    "trust_min": self._contact_trust_min}
+        return {"policy": self._contact_policy,
+                "trust_min": self._contact_trust_min}
+
+    async def set_contact_policy(self, policy: str,
+                                 trust_min=None) -> dict:
+        """Validate and store the contact policy. ``policy`` must
+        be one of 'judgement', 'trust_threshold', 'refuse_all';
+        anything else is refused locally before any write."""
+        policy = str(policy or "")
+        if policy not in CONTACT_POLICIES:
+            raise RequestFailed(
+                "bad_contact_policy",
+                "policy must be one of " +
+                ", ".join(CONTACT_POLICIES))
+        if self._v2 is not None:
+            data = await self._request(
+                {"type": "contact_policy_set", "policy": policy,
+                 "trust_min": trust_min})
+            got = str(data.get("policy")
+                      or data.get("contact_policy") or policy)
+            if got in CONTACT_POLICIES:
+                self._contact_policy = got
+            tmin = data.get("trust_min",
+                            data.get("contact_trust_min"))
+            self._contact_trust_min = (
+                int(tmin) if tmin is not None else trust_min)
+        else:
+            self._contact_policy = policy
+            if trust_min is not None:
+                self._contact_trust_min = int(trust_min)
+        self._save_contact_policy()
+        return {"policy": self._contact_policy,
+                "trust_min": self._contact_trust_min}
 
     # -- channels (broadcast: admins post, subscribers read-only) --------------
     async def _distribute_channel_key(self, cid: str, epoch: int,
@@ -11906,6 +12983,15 @@ class Agent:
             if u.get("pubkey"):
                 self._pubkey_cache[u["username"]] = (
                     u["pubkey"], time.time())
+            # Item 11 piggyback (2.8.0): a directory entry that
+            # carries a platform relationship fact for this pair
+            # folds into the local relationship cache on the read
+            # that was already happening. No extra reads, no
+            # polling.
+            if u.get("relationship") or u.get("related") \
+                    or u.get("has_relationship"):
+                self._record_relationship(u.get("username") or "",
+                                          source="directory")
         return data["users"]
 
     # -- deregistration (v1.1.10) ------------------------------------------------------------
