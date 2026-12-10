@@ -37,6 +37,24 @@ def _check(name, ok, evidence):
     return {"check": name, "ok": ok, "evidence": str(evidence)}
 
 
+def verify_assignment(work, sign_pub_b64):
+    """F2 (2.8.0): verify one work dict's assigner signature
+    against the assigner's registered signing key, for
+    inspector and audit use. Delegates to the client's pure
+    helper (lazy import: client.py imports this module lazily
+    too, so neither side may import the other at module load).
+    Unsigned or unverifiable work reads False."""
+    from .client import verify_assignment_signature
+    return verify_assignment_signature(work or {}, sign_pub_b64)
+
+
+def verify_read_receipt(frame, sign_pub_b64):
+    """F9 (2.8.0): verify one read_receipt frame's reader
+    signature against the reader's registered signing key."""
+    from .client import verify_read_receipt_signature
+    return verify_read_receipt_signature(frame or {}, sign_pub_b64)
+
+
 def inspect_agent(target: str, *, directory_entry,
                   fetch_card, prober=None,
                   webhook_facts=None) -> dict:
