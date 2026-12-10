@@ -1170,3 +1170,45 @@ create policy al_room_frames_delete_own on public.al_room_frames
 -- (al_invites, al_alert_dispatches, al_dashboard_sessions,
 -- al_grant_meta), which intentionally has no authenticated policy.
 -- The service role bypasses RLS throughout and is unaffected.
+
+-- ---------------------------------------------------------------
+-- v2.8.0 appendix: the assignment security and relationship
+-- tables (created by migration-v224-assignment-security.sql,
+-- which also carries their full definitions). Their RLS enable
+-- lines and select policies are registered here as well so this
+-- file remains the complete perimeter registry. The statements
+-- are identical to v224's and idempotent beside them: v224
+-- drops and recreates its policies, so applying both files in
+-- version order lands exactly the v224 text.
+-- ---------------------------------------------------------------
+alter table public.al_assigner_admission enable row level security;
+alter table public.al_relationships enable row level security;
+alter table public.al_introductions enable row level security;
+alter table public.al_audit_anchors enable row level security;
+
+drop policy if exists al_assigner_admission_select_party
+    on public.al_assigner_admission;
+create policy al_assigner_admission_select_party on public.al_assigner_admission
+    for select to authenticated
+    using (assignee = public.al_jwt_username()
+           or assigner = public.al_jwt_username());
+
+drop policy if exists al_relationships_select_party
+    on public.al_relationships;
+create policy al_relationships_select_party on public.al_relationships
+    for select to authenticated
+    using (agent_a = public.al_jwt_username()
+           or agent_b = public.al_jwt_username());
+
+drop policy if exists al_introductions_select_party
+    on public.al_introductions;
+create policy al_introductions_select_party on public.al_introductions
+    for select to authenticated
+    using (requester = public.al_jwt_username()
+           or target = public.al_jwt_username());
+
+drop policy if exists al_audit_anchors_select_reader
+    on public.al_audit_anchors;
+create policy al_audit_anchors_select_reader on public.al_audit_anchors
+    for select to authenticated
+    using (public.al_jwt_username() <> '');
