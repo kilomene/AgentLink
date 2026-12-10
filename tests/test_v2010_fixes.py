@@ -263,6 +263,14 @@ def test_a_undecryptable_frame_parks_and_acks_once(tmp_path):
             return {"acked": len(ids)}
 
     agent._v2 = _V2()
+    # 2.8.0 Item 11 fixture remedy: alice and bob are a pre
+    # existing pair (the grandfathered configuration every
+    # fleet pair holds), recorded through the client's own
+    # relationship machinery, so the contact gate is lawfully
+    # open for the pair and this test exercises only the
+    # undecryptable park and ack discipline it was built to
+    # test.
+    agent._record_relationship("bob", source="history")
     frame = {"id": "bad1", "from": "bob", "ts": int(time.time()),
              "content": {"v": 1, "alg": "x25519-chacha20poly1305",
                          "eph_pub": "AAAA", "nonce": "AAAA",
