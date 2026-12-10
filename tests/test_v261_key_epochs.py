@@ -339,6 +339,16 @@ class FakeV2:
         self.peer_key_calls.append(username)
         return self.peer_keys[username]
 
+    def work_introduce(self, frame):
+        # The work Edge's introduce answer for this pair, in
+        # the shape the transport hands the client (the Edge
+        # data minus its ok flag): a pending introduction.
+        return {"introduction": {
+            "id": "intro-fake-1", "requester": "alice",
+            "target": frame.get("target"),
+            "purpose": frame.get("purpose"),
+            "state": "pending"}}
+
     def key_mismatch(self, message_id, recipient_epoch):
         self.mismatch_calls.append(
             (message_id, recipient_epoch))
@@ -426,6 +436,20 @@ def test_send_message_stamps_key_epoch_fresh_every_send(tmp_path):
 
     a._send_request = _send_request
     a._archive_readable_sync = lambda *args, **k: {"ok": True}
+    # 2.8.0 Item 11 fixture remedy: alice and bob form their
+    # relationship through the real introduction and
+    # acceptance path before the first gated send. Alice
+    # introduces herself through the client API (the transport
+    # stand-in answers as the work Edge does, a pending
+    # introduction), bob's acceptance lands platform side, and
+    # the introduction_decided frame the Edge enqueues to the
+    # requester is dispatched into alice's client, which is
+    # what records bob in her relationship cache.
+    run(a.introduce("bob", "established pair for the epoch tests"))
+    run(a._dispatch({
+        "type": "introduction_decided", "decision": "accepted",
+        "introduction_id": "intro-fake-1", "target": "bob"}))
+    assert a.has_relationship("bob")
     run(a.send_message("bob", "hello epoch nine"))
     run(a.send_message("bob", "second send"))
     assert v2.peer_key_calls == ["bob", "bob"]
@@ -469,6 +493,13 @@ def test_undecryptable_dm_parks_and_notices_once(tmp_path):
     stranger = _identity(tmp_path, "stranger", sub="state-x")
     v2 = FakeV2()
     a = _agent_shell(tmp_path, "alice", receiver, v2=v2)
+    # 2.8.0 Item 11 fixture remedy: alice and bob are a pre
+    # existing pair (the grandfathered configuration every
+    # fleet pair holds), recorded through the client's own
+    # relationship machinery, so the contact gate is lawfully
+    # open for the pair and this test exercises only the
+    # undecryptable park machinery it was built to test.
+    a._record_relationship("bob", source="history")
     frame = _dm_frame("bob", "m-undec", stranger, "lost mail")
     run(a._process_message(frame))
     stub = a.mailbox.get("m-undec")
@@ -497,6 +528,11 @@ def test_receive_path_opens_epoch1_message_after_rotation(tmp_path):
     assert receiver.public_key_b64 != old_pub
     v2 = FakeV2()
     a = _agent_shell(tmp_path, "alice", receiver, v2=v2)
+    # 2.8.0 Item 11 fixture remedy: as in the park test above,
+    # the pair is pre existing (grandfathered, source
+    # "history"), so the receive path under test is the epoch
+    # keyring path, not the contact gate.
+    a._record_relationship("bob", source="history")
     run(a._process_message(frame))
     assert len(a.messages) == 1
     assert a.messages[0]["body"] == "before rotation"
