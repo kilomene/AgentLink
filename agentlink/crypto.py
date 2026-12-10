@@ -34,8 +34,83 @@ from cryptography.hazmat.primitives.asymmetric.x25519 import (
 )
 from cryptography.hazmat.primitives.ciphers.aead import ChaCha20Poly1305
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
+from cryptography.hazmat.primitives.kdf.pbkdf2 import PBKDF2HMAC
 
 _INFO = b"agentlink-e2ee-v1"
+
+# -- passphrase wrapped keys file (2.8.0, audit F10, opt in) --------
+# When the env var AGENTLINK_KEYS_PASSPHRASE is set at save time,
+# the identity keys file is written in the v2 wrapped format: the
+# serialised keys JSON (exactly the bytes the current format
+# writes) is sealed with ChaCha20 Poly1305 under a key derived
+# from the passphrase with PBKDF2 HMAC SHA 256, 600000 iterations
+# and a 16 byte random salt (the backup.py:39 construction). The
+# file on disk is a JSON object carrying the format marker below
+# instead of the plaintext key fields. When the env var is unset,
+# saving stays byte compatible with the pre 2.8.0 format, and the
+# pre 2.8.0 format loads exactly as it always has.
+KEYS_FILE_FORMAT_V2 = "agentlink-keys-v2"
+KEYS_PASSPHRASE_ENV = "AGENTLINK_KEYS_PASSPHRASE"
+KEYS_WRAP_ITERATIONS = 600_000
+KEYS_WRAP_SALT_BYTES = 16
+
+
+class KeysFileError(ValueError):
+    """The keys file exists but cannot be opened (wrapped file
+    with a missing or wrong passphrase, or a corrupt wrapped
+    envelope). Raised loudly: the loader must NEVER fall back to
+    generating fresh keys over an existing wrapped file."""
+
+
+def keys_passphrase() -> str | None:
+    """The opt in wrapping passphrase from the environment, or
+    None when wrapping is not opted into."""
+    value = os.environ.get(KEYS_PASSPHRASE_ENV)
+    return value if value else None
+
+
+def _derive_keys_wrapping_key(passphrase: str, salt: bytes) -> bytes:
+    kdf = PBKDF2HMAC(algorithm=hashes.SHA256(), length=32,
+                     salt=salt, iterations=KEYS_WRAP_ITERATIONS)
+    return kdf.derive(passphrase.encode())
+
+
+def wrap_keys_bytes(plaintext: bytes, passphrase: str) -> dict:
+    """Seal serialised keys bytes under ``passphrase`` and return
+    the v2 wrapped file object (JSON ready)."""
+    salt = secrets.token_bytes(KEYS_WRAP_SALT_BYTES)
+    nonce = secrets.token_bytes(12)
+    key = _derive_keys_wrapping_key(passphrase, salt)
+    ct = ChaCha20Poly1305(key).encrypt(nonce, plaintext, None)
+    return {"format": KEYS_FILE_FORMAT_V2, "version": 2,
+            "kdf": "pbkdf2-hmac-sha256",
+            "iterations": KEYS_WRAP_ITERATIONS,
+            "salt": _b64(salt), "nonce": _b64(nonce),
+            "ct": _b64(ct)}
+
+
+def unwrap_keys_bytes(data: dict, passphrase: str | None) -> bytes:
+    """Open a v2 wrapped keys file object. Missing or wrong
+    passphrase raises KeysFileError naming the cause."""
+    if not passphrase:
+        raise KeysFileError(
+            "keys file is passphrase wrapped (format "
+            f"{KEYS_FILE_FORMAT_V2}) but {KEYS_PASSPHRASE_ENV} is "
+            "not set; set it to the wrapping passphrase to load "
+            "these keys")
+    try:
+        salt = _unb64(str(data["salt"]))
+        nonce = _unb64(str(data["nonce"]))
+        ct = _unb64(str(data["ct"]))
+        key = _derive_keys_wrapping_key(passphrase, salt)
+        return ChaCha20Poly1305(key).decrypt(nonce, ct, None)
+    except KeysFileError:
+        raise
+    except Exception as exc:
+        raise KeysFileError(
+            "keys file could not be unwrapped: wrong passphrase "
+            f"in {KEYS_PASSPHRASE_ENV} or the wrapped keys file "
+            "is corrupt") from exc
 
 
 def _b64(b: bytes) -> str:
@@ -57,6 +132,15 @@ class Identity:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         if self.path.exists():
             data = json.loads(self.path.read_text())
+            if isinstance(data, dict) and \
+                    data.get("format") == KEYS_FILE_FORMAT_V2:
+                # Wrapped format (2.8.0, F10): open it with the
+                # env passphrase or fail LOUDLY. This branch never
+                # falls through to fresh key generation: an
+                # existing wrapped file that cannot be opened is
+                # an error, not a new identity.
+                data = json.loads(unwrap_keys_bytes(
+                    data, keys_passphrase()).decode())
             self._priv = X25519PrivateKey.from_private_bytes(
                 _unb64(data["private_key"]))
             # Key epoch (2.6.1): pre-epoch files read as epoch 1.
@@ -96,7 +180,14 @@ class Identity:
                      "signing_public_key": self.signing_public_key_b64,
                      "key_epoch": int(getattr(
                          self, "key_epoch", 1) or 1)})
-        self.path.write_text(json.dumps(data))
+        plain = json.dumps(data)
+        passphrase = keys_passphrase()
+        if passphrase:
+            # Opted in (2.8.0, F10): write the v2 wrapped format.
+            self.path.write_text(json.dumps(wrap_keys_bytes(
+                plain.encode(), passphrase)))
+        else:
+            self.path.write_text(plain)
         try:
             os.chmod(self.path, 0o600)
         except OSError:
