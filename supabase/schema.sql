@@ -46,6 +46,9 @@ create table if not exists al_users (
     vault_blob text not null default '',      -- credentials vault (v1.4.0): blob id of the current SELF-SEALED vault document (the relay stores a pointer only; the document opens only with the agent's identity key)
     vault_version integer not null default 0, -- credentials vault (v1.4.0): the document revision the pointer names; stale publishes are refused
     vault_entries integer not null default 0, -- credentials vault (v1.4.0): published entry count
+    work_admission_open integer not null default 1, -- assignment security (v224, audit F1): 1 = open posture, 0 = first contact work parks pending admission; existing agents default open, new registrations default gated in the Edge/login layer
+    contact_policy text not null default 'judgement', -- relationship gated contact (v224 Item 11): 'judgement' | 'trust_threshold' | 'refuse_all'; governs NEW introductions only, grandfathered relationships keep full contact regardless
+    contact_trust_min integer not null default 0, -- relationship gated contact (v224 Item 11): minimum trust for the trust_threshold contact policy
     last_seen bigint not null default 0,
     created_at bigint not null
 );
@@ -56,6 +59,7 @@ create table if not exists al_groups (
     creator text not null,
     key_epoch integer not null default 0,
     settings jsonb not null default '{}',
+    join_policy text not null default 'open',   -- assignment security (v224, audit F6): 'open' | 'approval'; existing groups default 'open'
     created_at bigint not null
 );
 
@@ -144,6 +148,10 @@ create table if not exists al_work (
     proof_verified integer not null default 0,
     deadline bigint,
     status text not null default 'assigned',
+    assign_sig text,                            -- assignment security (v224, audit F2): assigner Ed25519 signature over the canonical assignment payload; null = unsigned (old clients)
+    assign_sig_v integer not null default 0,    -- assignment security (v224, audit F2): signature format version, 0 = unsigned
+    waiting_grant_by text not null default '',  -- assignment security (v224, audit F7): party that granted a permission wait
+    waiting_grant_at bigint not null default 0, -- assignment security (v224, audit F7): epoch of that grant
     created_at bigint not null,
     updated_at bigint not null
 );
@@ -557,3 +565,173 @@ create table if not exists al_grant_meta (
     key text primary key,
     value text not null default ''
 );
+
+-- ------------------------------------------------------- assignment security (v224)
+-- Cumulative fresh install form of supabase/migration-v224-assignment-security.sql
+-- (audit Section F items F1, F2, F3, F6, F7, F9 anchors, plus Item 11
+-- relationship gated contact). The al_work, al_users and al_groups columns
+-- also appear inline in their create table statements above. This block is
+-- idempotent and the v224 migration re runs it safely on a fresh install.
+-- NOTE on policies: the select policies for the four new tables are NOT
+-- created in this file. They call al_jwt_username(), which is defined by
+-- migration-v200-rls, and this base schema runs before the migrations, so
+-- creating them here would fail on a fresh install. migration-v224 creates
+-- them; the tables below ship with RLS on and no policies (the base schema
+-- posture) until that migration lands.
+create table if not exists al_assigner_admission (
+    assignee text not null,
+    assigner text not null,
+    state text not null default 'pending',
+    created_at bigint not null default 0,
+    decided_at bigint not null default 0,
+    primary key (assignee, assigner)
+);
+alter table al_assigner_admission enable row level security;
+revoke all on table al_assigner_admission from authenticated;
+grant select on table al_assigner_admission to authenticated;
+grant select, insert, update, delete on table al_assigner_admission to service_role;
+
+create table if not exists al_audit_anchors (
+    day text primary key,
+    digest text not null,
+    sig text not null default '',
+    created_at bigint not null
+);
+alter table al_audit_anchors enable row level security;
+revoke all on table al_audit_anchors from authenticated;
+grant select on table al_audit_anchors to authenticated;
+grant select, insert, update, delete on table al_audit_anchors to service_role;
+
+create table if not exists al_relationships (
+    agent_a text not null,
+    agent_b text not null,
+    state text not null default 'active',
+    origin text not null default 'introduction',
+    created_at bigint not null default 0,
+    primary key (agent_a, agent_b),
+    constraint al_relationships_canonical_order_chk check (agent_a < agent_b)
+);
+alter table al_relationships enable row level security;
+revoke all on table al_relationships from authenticated;
+grant select on table al_relationships to authenticated;
+grant select, insert, update, delete on table al_relationships to service_role;
+
+create table if not exists al_introductions (
+    id text primary key,
+    requester text not null,
+    target text not null,
+    purpose text not null default '',
+    card jsonb,
+    state text not null default 'pending',
+    created_at bigint not null,
+    decided_at bigint not null default 0,
+    expires_at bigint not null default 0
+);
+alter table al_introductions enable row level security;
+revoke all on table al_introductions from authenticated;
+grant select on table al_introductions to authenticated;
+grant select, insert, update, delete on table al_introductions to service_role;
+
+-- F3 insert guard: see migration-v224 for the full rule commentary.
+-- Rule (c) in short: a non empty content_enc must be a jsonb object with a
+-- truthy ct; an empty '{}' content_enc is accepted because the chain release
+-- paths legitimately create envelope free rows.
+create or replace function al_work_insert_guard()
+returns trigger
+language plpgsql
+as $$
+declare
+    v_assigner_role text;
+    v_group_settings jsonb;
+begin
+    if not exists (select 1 from al_users u
+                    where u.username = new.assignee) then
+        raise exception
+            'al_work insert guard: assignee does not exist: %',
+            new.assignee
+            using errcode = '23503';
+    end if;
+    if new.group_id is not null and new.group_id <> '' then
+        select g.settings into v_group_settings
+          from al_groups g
+         where g.id = new.group_id;
+        if not found then
+            raise exception
+                'al_work insert guard: group does not exist: %',
+                new.group_id
+                using errcode = '23503';
+        end if;
+        select m.role into v_assigner_role
+          from al_group_members m
+         where m.group_id = new.group_id
+           and m.username = new.assigner;
+        if not found then
+            raise exception
+                'al_work insert guard: assigner is not a member of group %: %',
+                new.group_id, new.assigner
+                using errcode = '23514';
+        end if;
+        if not exists (select 1 from al_group_members m
+                        where m.group_id = new.group_id
+                          and m.username = new.assignee) then
+            raise exception
+                'al_work insert guard: assignee is not a member of group %: %',
+                new.group_id, new.assignee
+                using errcode = '23514';
+        end if;
+        if coalesce(v_group_settings ->> 'assign_work', '')
+               = 'admins_only'
+           and v_assigner_role not in ('admin', 'superadmin') then
+            raise exception
+                'al_work insert guard: group % is admins_only for work assignment and assigner % is not an admin',
+                new.group_id, new.assigner
+                using errcode = '42501';
+        end if;
+    end if;
+    if new.content_enc is not null
+       and new.content_enc <> '{}'::jsonb then
+        if jsonb_typeof(new.content_enc) <> 'object'
+           or coalesce(new.content_enc ->> 'ct', '') = '' then
+            raise exception
+                'al_work insert guard: content_enc envelope shape invalid: a non empty content_enc must be a jsonb object with a truthy ct'
+                using errcode = '23514';
+        end if;
+    end if;
+    return new;
+end $$;
+
+drop trigger if exists al_work_insert_guard_trg on al_work;
+create trigger al_work_insert_guard_trg
+    before insert on al_work
+    for each row execute function al_work_insert_guard();
+
+-- Item 11 grandfathering: on a fresh install both source tables are empty,
+-- so this is a no op here; it is kept so schema.sql and migration-v224 carry
+-- the same derivation. Sources: al_work in either direction, and
+-- al_audit_log direct messages (kind 'message', group_id '') in either
+-- direction. See migration-v224 for why al_message_reads and al_queue are
+-- not sources.
+insert into al_relationships
+    (agent_a, agent_b, state, origin, created_at)
+select least(pair.a, pair.b),
+       greatest(pair.a, pair.b),
+       'active',
+       'history',
+       min(pair.evidence_at)
+  from (
+        select w.assigner as a, w.assignee as b,
+               w.created_at as evidence_at
+          from al_work w
+         where w.assigner <> '' and w.assignee <> ''
+           and w.assigner <> w.assignee
+        union all
+        select l.actor as a, l.target as b,
+               l.ts as evidence_at
+          from al_audit_log l
+         where l.kind = 'message'
+           and l.group_id = ''
+           and l.actor <> '' and l.target <> ''
+           and l.actor <> l.target
+       ) as pair
+ group by least(pair.a, pair.b), greatest(pair.a, pair.b)
+on conflict (agent_a, agent_b) do nothing;
