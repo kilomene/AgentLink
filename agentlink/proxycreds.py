@@ -225,6 +225,32 @@ def note_proxy_result(proxy_url: str, ok: bool) -> None:
             _failed_at[proxy_url] = time.monotonic()
 
 
+def _fresh_request(req):
+    """Return a pristine copy of a urllib Request for one
+    proxy attempt.
+
+    ProxyHandler mutates the Request it is given: set_proxy
+    rewrites its host (and, for plain HTTP, its selector) to
+    point at the proxy just tried. Reusing the caller's
+    Request for the next candidate therefore poisons every
+    later attempt with the first candidate's host, so a dead
+    first candidate makes the whole field look dead with the
+    same connection failure (the 2026-12-09 daemon stranding).
+    Each attempt gets its own Request built from the original
+    URL, body, headers and method; the caller's object is
+    never handed to an opener."""
+    import urllib.request
+    if isinstance(req, str):
+        return urllib.request.Request(req)
+    clone = urllib.request.Request(
+        req.full_url, data=req.data, method=req.get_method())
+    clone.headers = dict(req.headers)
+    clone.unredirected_hdrs = dict(req.unredirected_hdrs)
+    clone.origin_req_host = req.origin_req_host
+    clone.unverifiable = req.unverifiable
+    return clone
+
+
 def open_url(req, timeout: float = 30.0):
     """Open a urllib Request, racing the freshly resolved
     proxy candidates through explicit ProxyHandlers (urllib's
@@ -258,7 +284,8 @@ def open_url(req, timeout: float = 30.0):
             urllib.request.ProxyHandler(
                 {"http": proxy, "https": proxy}))
         try:
-            resp = opener.open(req, timeout=attempt_timeout)
+            resp = opener.open(_fresh_request(req),
+                               timeout=attempt_timeout)
         except urllib.error.HTTPError:
             note_proxy_result(proxy, True)
             raise
