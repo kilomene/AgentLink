@@ -54,6 +54,7 @@ import {
   CAP_CONTROL,
   env,
   errorResponse,
+  hmacSha256Hex,
   insertRow,
   jsonResponse,
   nowSeconds,
@@ -271,7 +272,7 @@ async function writeTombstone(
   const row = await selectOne(
     supabase, "al_cards", "card_version", { username });
   const lastVersion = Number(row?.card_version ?? 0);
-  const tombstone = {
+  const tombstone: Record<string, unknown> = {
     schema: TOMBSTONE_SCHEMA,
     username,
     revoked_at: now,
@@ -281,6 +282,25 @@ async function writeTombstone(
     // and "revoked" are platform acts.
     reason,
   };
+  // F9 (2.8.0): a platform signature over the canonical
+  // tombstone, added only when a platform signing secret is
+  // configured for this function. This function holds no
+  // platform signing material today (AGENTLINK_WEBHOOK_SECRET
+  // is an internal caller secret, not signing material, and is
+  // deliberately not reused), so until the operator sets
+  // AGENTLINK_PLATFORM_SIGNING_SECRET the tombstone stays
+  // unsigned exactly as before, and old readers ignore the new
+  // fields either way. Signing must never break the write.
+  const platformSecret = env("AGENTLINK_PLATFORM_SIGNING_SECRET");
+  if (platformSecret) {
+    try {
+      tombstone.tombstone_sig = await hmacSha256Hex(
+        platformSecret, canonicalJson(tombstone));
+      tombstone.tombstone_sig_v = 1;
+    } catch (e) {
+      console.error("tombstone signing skipped: " + String(e));
+    }
+  }
   if (row) {
     await patchRows(supabase, "al_cards", { username }, {
       revoked_at: now,
