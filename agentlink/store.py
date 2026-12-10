@@ -23,6 +23,11 @@ DEFAULT_SETTINGS = {
     "add_members": "everyone",        # everyone | admins_only
     "assign_work": "everyone",        # everyone | admins_only
     "vault_add": "everyone",          # everyone | admins_only
+    # v2.8.0 (F6): group join consent. "open" (the default, and
+    # the pre 2.8.0 behaviour for every existing group) or
+    # "approval" (adds by admins only; everyone else joins by
+    # the consent based invite link path).
+    "join_policy": "open",            # open | approval
 }
 
 MAX_GROUP_MEMBERS = 50
@@ -3203,6 +3208,9 @@ class Store:
         merged = dict(g["settings"])
         for k in DEFAULT_SETTINGS:
             if k in settings:
+                if k == "join_policy" and settings[k] not in (
+                        "open", "approval"):
+                    continue  # v2.8.0 (F6): value fence
                 merged[k] = settings[k]
         with self._lock:
             self._db.execute(
@@ -3407,6 +3415,11 @@ class Store:
 
     # -- state machine (point 32: no skipping states, fail-closed) ------------
     WORK_TRANSITIONS = {
+        # v2.8.0 (F1): admission parked work. The Edge creates
+        # the row in this status; approval moves it to assigned,
+        # refusal cancels it. No other transition is legal, and
+        # nothing transitions INTO it after creation.
+        "pending_admission": {"assigned", "cancelled"},
         "assigned": {"in_progress", "delivered", "awaiting_approval",
                      "covered", "awaiting_agent",
                      "waiting_input", "waiting_permission", "cancelled"},
