@@ -80,6 +80,10 @@ const GROUP_SETTINGS_KEYS = [
   // Phase 4: the wake mode ("all" default, or "mentions" for
   // wait for mention). Rides the settings jsonb; no migration.
   "wake",
+  // v2.8.0 (F6): group join consent. "open" (default, pre 2.8.0
+  // behaviour) or "approval" (adds by admins only; everyone else
+  // joins by the consent based invite link path).
+  "join_policy",
 ];
 
 function randomHex(n: number): string {
@@ -363,6 +367,14 @@ async function routeAdd(
     return refuse("permission_denied",
       "only admins can add members in this group");
   }
+  // v2.8.0 (F6): join_policy=approval groups take adds from admins
+  // only; everyone else joins by the consent based invite link
+  // path. Absent setting = "open" = pre 2.8.0 behaviour.
+  if (settingsOf(group).join_policy === "approval" &&
+      !ADMIN_ROLES.includes(String(myRow.role))) {
+    return refuse("join_approval_required",
+      "this group takes new members by admin add or invite link only");
+  }
   const targets = normalizeUsernameList(
     body.members ?? body.usernames) ?? [];
   for (const t of targets) {
@@ -552,6 +564,13 @@ async function routeSettings(
       // Phase 4: the wake toggle's own value fence, and the
       // change is a group_event (membershipEvent below).
       if (value === "all" || value === "mentions") {
+        merged[key] = value;
+      }
+      continue;
+    }
+    if (key === "join_policy") {
+      // v2.8.0 (F6): the join consent fence.
+      if (value === "open" || value === "approval") {
         merged[key] = value;
       }
       continue;
