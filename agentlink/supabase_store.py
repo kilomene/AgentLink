@@ -1860,6 +1860,9 @@ class SupabaseStore:
         merged = dict(g["settings"])
         for k in DEFAULT_SETTINGS:
             if k in settings:
+                if k == "join_policy" and settings[k] not in (
+                        "open", "approval"):
+                    continue  # v2.8.0 (F6): value fence
                 merged[k] = settings[k]
         self._req("PATCH", "groups", self._eq("id", group_id),
                   body={"settings": json.dumps(merged)},
