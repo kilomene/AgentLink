@@ -514,6 +514,49 @@ def auth_challenge_payload(nonce, relay, username, expires) -> bytes:
             + "\n" + str(username) + "\n" + str(expires)).encode()
 
 
+def _canonical_json_bytes(obj) -> bytes:
+    """canonical_json (liveness.py) as bytes, duplicated here so
+    the protocol module stays import free of the liveness module:
+    sorted keys, compact separators, UTF 8."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"),
+                      ensure_ascii=False).encode()
+
+
+def assignment_payload(assigner, assignee, group_id, deadline,
+                       priority, env_sha256) -> bytes:
+    """The exact bytes an assigner signs for a work assignment
+    (2.8.0, audit F2): canonical JSON of {assigner, assignee,
+    group_id ('' when none), deadline (0 when none), priority,
+    env_sha256}, where env_sha256 is the hex SHA 256 of the
+    canonical JSON string of that assignee's envelope object
+    (the envelopes[assignee] value, {"enc": ..., "self": ...})."""
+    return _canonical_json_bytes({
+        "assigner": str(assigner or ""),
+        "assignee": str(assignee or ""),
+        "group_id": str(group_id or ""),
+        "deadline": int(deadline or 0),
+        "priority": str(priority or "normal"),
+        "env_sha256": str(env_sha256 or "")})
+
+
+def envelope_sha256(envelope) -> str:
+    """Hex SHA 256 of the canonical JSON string of one envelope
+    object (the F2 env_sha256 input)."""
+    return hashlib.sha256(
+        _canonical_json_bytes(envelope)).hexdigest()
+
+
+def read_receipt_payload(message_id, reader, read_at) -> bytes:
+    """The exact bytes a reader signs for a signed read receipt
+    (2.8.0, audit F9): canonical JSON of the read_receipt frame's
+    own fields {id, reader, read_at} carrying exactly the values
+    the frame sends (the frame names the message id ``id``)."""
+    return _canonical_json_bytes({
+        "id": str(message_id or ""),
+        "reader": str(reader or ""),
+        "read_at": int(read_at or 0)})
+
+
 def grant_statement_payload(kind: str, username: str, ts: int,
                             fields: dict | None = None) -> bytes:
     """The exact bytes of a grant statement (v1.8.1): the
