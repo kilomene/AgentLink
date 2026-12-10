@@ -42,8 +42,8 @@ def _flat(p):
 
 def test_version_262_and_orders_stay_260():
     import agentlink
-    assert agentlink.__version__ == "2.7.2"
-    assert 'version = "2.7.2"' in (ROOT / "pyproject.toml").read_text()
+    assert agentlink.__version__ == "2.8.0"
+    assert 'version = "2.8.0"' in (ROOT / "pyproject.toml").read_text()
     orders = (ROOT / "agentlink" / "STANDING-ORDERS.md").read_text()
     assert "Orders version: 2.6.0" in orders
 
