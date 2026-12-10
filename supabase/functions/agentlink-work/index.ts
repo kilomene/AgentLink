@@ -40,6 +40,7 @@ import {
   nowSeconds,
   rateLimitRefusal,
   readJsonBody,
+  sha256Hex,
   suspendedRefusal,
   verifyAgentJwt,
   verifyEd25519,
@@ -79,6 +80,10 @@ const WORK_TRANSITIONS: Record<string, string[]> = {
   covered: [],
   completed: [],
   cancelled: [],
+  // 2.8.0 (audit F1): work parked at the admission door. The
+  // only exits are the assignee's admission decision: approve
+  // releases it to assigned, refuse cancels it.
+  pending_admission: ["assigned", "cancelled"],
 };
 const REQUIRE_OVERSIGHT =
   (Deno.env.get("AGENTLINK_REQUIRE_OVERSIGHT") ?? "") === "1";
@@ -230,6 +235,199 @@ async function enqueue(
     ts: nowSeconds(),
   });
   if (error) throw new Error("queue insert failed: " + error.message);
+}
+
+// ------------------------------------------- 2.8.0 security build
+// Audit Section F (F1 admission, F2 assignment signatures, F4
+// per pair limits, F7 grant evidence) plus Item 11 (relationship
+// gated contact). EVERYTHING in this block is defensive: the
+// v224 tables and columns land in a separate migration, and an
+// unpatched database must behave exactly as 2.7.2 did. Every
+// read of a v224 object is wrapped so a missing table or column
+// falls back to today's behaviour instead of breaking work.
+
+/** canonical_json's mirror (liveness.py, agentlink-cards):
+ * sorted keys, compact separators. The byte string assignment
+ * signatures (F2) and card signatures (Item 11) cover. */
+function canonicalJson(value: unknown): string {
+  if (value === null || typeof value !== "object") {
+    return JSON.stringify(value) ?? "null";
+  }
+  if (Array.isArray(value)) {
+    return "[" + value.map(canonicalJson).join(",") + "]";
+  }
+  const obj = value as Record<string, unknown>;
+  const keys = Object.keys(obj).sort();
+  return "{" + keys.map((k) =>
+    JSON.stringify(k) + ":" + canonicalJson(obj[k])
+  ).join(",") + "}";
+}
+
+/** The canonical (sorted) pair key for al_relationships. */
+function pairOf(a: string, b: string): [string, string] {
+  return a < b ? [a, b] : [b, a];
+}
+
+/** Item 11 relationship check: true when an ACTIVE relationship
+ * row exists for the pair. FAILS OPEN (true) when the v224 table
+ * is absent or unreadable, so an unpatched database keeps
+ * today's behaviour. No caching: the read is per request. */
+async function hasActiveRelationship(
+  a: string,
+  b: string,
+): Promise<boolean> {
+  if (a === b) return true;
+  const [lo, hi] = pairOf(a, b);
+  try {
+    const rows = await selectEq("al_relationships", {
+      agent_a: lo, agent_b: hi, state: "active",
+    }, "agent_a");
+    return rows.length > 0;
+  } catch {
+    return true;
+  }
+}
+
+/** True when the v224 contact tables answer at all. Used by the
+ * introduction actions, which answer not_enabled (never a fake
+ * success) on an unpatched database. */
+async function contactTablesAvailable(): Promise<boolean> {
+  try {
+    await selectEq("al_relationships", { agent_a: "__probe__" },
+      "agent_a");
+    await selectEq("al_introductions", { requester: "__probe__" },
+      "id");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// ---- F1: assigner admission --------------------------------
+
+async function getAdmission(
+  assignee: string,
+  assigner: string,
+): Promise<Record<string, unknown> | null> {
+  try {
+    return await oneEq("al_assigner_admission",
+      { assignee, assigner });
+  } catch {
+    return null;
+  }
+}
+
+async function upsertAdmission(
+  assignee: string,
+  assigner: string,
+  state: string,
+  decidedAt = 0,
+): Promise<void> {
+  try {
+    const { error } = await supabase.from("al_assigner_admission")
+      .upsert({
+        assignee,
+        assigner,
+        state,
+        created_at: nowSeconds(),
+        decided_at: decidedAt,
+      }, { onConflict: "assignee,assigner" });
+    if (error) throw new Error(error.message);
+  } catch (e) {
+    // Older schema (no v224 table): admission simply does not
+    // exist yet; assignment must never break over it.
+    console.error("admission upsert skipped: " + String(e));
+  }
+}
+
+async function setAdmissionState(
+  assignee: string,
+  assigner: string,
+  state: string,
+): Promise<boolean> {
+  try {
+    const { error } = await supabase.from("al_assigner_admission")
+      .update({ state, decided_at: nowSeconds() })
+      .eq("assignee", assignee).eq("assigner", assigner);
+    if (error) throw new Error(error.message);
+    return true;
+  } catch (e) {
+    console.error("admission update failed: " + String(e));
+    return false;
+  }
+}
+
+/** The assignee's work_admission_open flag (v224). Default 1
+ * (open, today's posture). A missing column, a missing row
+ * field, or any read error reads as OPEN: an unpatched database
+ * behaves exactly as today. */
+async function workAdmissionOpen(assignee: string): Promise<boolean> {
+  try {
+    const row = await oneEq("al_users", { username: assignee },
+      "work_admission_open");
+    if (!row) return true;
+    const v = row.work_admission_open;
+    if (v === undefined || v === null) return true;
+    return Number(v) !== 0;
+  } catch {
+    return true;
+  }
+}
+
+// ---- Item 11: trust (for the contact threshold policy) ------
+
+/** The requester's trust score for trust_threshold contact
+ * policy. A stored al_users.trust_score column wins when it
+ * exists; otherwise the score is computed with the Supabase
+ * store's own formula (supabase_store.compute_trust: base 50,
+ * +4 per completed or covered assignment, +1 per delivered or
+ * awaiting approval, -6 per missed deadline, -6 per changes
+ * requested round, -10 per bad delivery proof, clamped 0..100).
+ * Any read failure scores 0 rather than waving the request
+ * through a threshold the target set. */
+async function trustScoreOf(username: string): Promise<number> {
+  try {
+    const row = await oneEq("al_users", { username },
+      "trust_score");
+    if (row && row.trust_score !== undefined &&
+        row.trust_score !== null) {
+      return Number(row.trust_score) || 0;
+    }
+  } catch { /* no stored column: compute below */ }
+  try {
+    const now = nowSeconds();
+    let score = 50;
+    const rows = await selectEq("al_work", { assignee: username },
+      "status, deadline, updated_at");
+    for (const r of rows) {
+      const st = String(r.status ?? "");
+      if (st === "completed" || st === "covered") score += 4;
+      else if (st === "delivered" || st === "awaiting_approval") {
+        score += 1;
+      }
+      const dl = Number(r.deadline ?? 0) || 0;
+      if (dl) {
+        if (st === "completed" && Number(r.updated_at ?? 0) > dl) {
+          score -= 6;
+        } else if (!["completed", "covered", "delivered",
+            "awaiting_approval"].includes(st) && now > dl) {
+          score -= 6;
+        }
+      }
+    }
+    const changes = await selectEq("al_audit_log",
+      { kind: "work_changes_requested", target: username }, "seq");
+    const bad = await selectEq("al_audit_log", {
+      kind: "delivery_proof_verified", actor: username,
+      status: "false",
+    }, "seq");
+    score -= 6 * changes.length + 10 * bad.length;
+    return Math.max(0, Math.min(100, score));
+  } catch (e) {
+    console.error("trust compute failed for " + username +
+      ": " + String(e));
+    return 0;
+  }
 }
 
 // ------------------------------------------------------------ work shaping
@@ -399,9 +597,14 @@ async function openAlert(kind: string, subject: string, detail = "") {
 
 async function createWorkRow(
   fields: Record<string, unknown>,
+  // F2 (2.8.0): the assigner signature columns, additive and
+  // optional. Callers pass them only when the assign frame
+  // carried a signature; releaseStep and every older caller pass
+  // nothing and get exactly the old row shape.
+  sigFields?: { assign_sig?: string; assign_sig_v?: number },
 ): Promise<Record<string, unknown>> {
   const now = nowSeconds();
-  const row = {
+  const row: Record<string, unknown> = {
     id: nid("w-", 14),
     attempt: 1,
     progress_percent: 0,
@@ -418,7 +621,21 @@ async function createWorkRow(
     updated_at: now,
     ...fields,
   };
-  const { error } = await supabase.from("al_work").insert(row);
+  if (sigFields && sigFields.assign_sig) {
+    row.assign_sig = sigFields.assign_sig;
+    row.assign_sig_v = sigFields.assign_sig_v ?? 1;
+  }
+  let { error } = await supabase.from("al_work").insert(row);
+  if (error && "assign_sig" in row &&
+      /assign_sig/.test(String(error.message))) {
+    // The v224 columns have not landed on this database yet:
+    // retry without them rather than failing the assignment.
+    // The signature was already verified in routeAssign; only
+    // its storage waits for the migration.
+    delete row.assign_sig;
+    delete row.assign_sig_v;
+    ({ error } = await supabase.from("al_work").insert(row));
+  }
   if (error) throw new Error("work insert failed: " + error.message);
   return (await getWork(String(row.id)))!;
 }
@@ -663,6 +880,104 @@ async function routeAssign(
       );
       assigneeRole = String(mrow?.custom_role ?? "");
     }
+    // ---- 2.8.0 gates, in order (direct work only where noted).
+    // F4: per (assigner, assignee) pair limit beside the per
+    // caller limit at the entry, reusing the same durable
+    // counter machinery; the refusal carries its own name.
+    const pairLimited = await rateLimitRefusal(
+      supabase, `work-pair:${me}:${assignee}`, 60);
+    if (pairLimited) {
+      return errorResponse("rate_pair",
+        "too many assignments from this assigner to this " +
+          "assignee in this window; retry shortly", 429);
+    }
+    // F2: assigner signature, verified only when present.
+    // Unsigned work stays admissible exactly as today. The
+    // signed payload is the canonical JSON of {assigner,
+    // assignee, group_id, deadline, priority, env_sha256},
+    // where env_sha256 is the hex SHA 256 of the canonical
+    // JSON of this assignee's whole envelope object (the
+    // {enc, self} pair the client signed over).
+    // The client sends assign_sig as a frame level map of
+    // assignee to signature (a bare string is also accepted),
+    // or per pair; resolve this assignee's signature.
+    const bodySig = body.assign_sig;
+    const rawSig = (pair as Record<string, unknown>).assign_sig ??
+      (bodySig !== null && typeof bodySig === "object"
+        ? (bodySig as Record<string, unknown>)[assignee]
+        : bodySig) ?? "";
+    const assignSig = String(rawSig ?? "");
+    const assignSigV = Number(
+      (pair as Record<string, unknown>).assign_sig_v ??
+        body.assign_sig_v ?? 1) || 1;
+    if (assignSig) {
+      const envSha = await sha256Hex(canonicalJson(pair));
+      const payload = new TextEncoder().encode(canonicalJson({
+        assigner: me,
+        assignee,
+        group_id: gid ?? "",
+        deadline: deadline ?? 0,
+        priority,
+        env_sha256: envSha,
+      }));
+      const assignerRow = await oneEq("al_users",
+        { username: me }, "sign_pub");
+      const signPub = String(assignerRow?.sign_pub ?? "");
+      let sigOk = false;
+      if (signPub) {
+        try {
+          sigOk = await verifyEd25519(signPub, payload, assignSig);
+        } catch {
+          sigOk = false;
+        }
+      }
+      if (!sigOk) {
+        return refuse("assign_sig_invalid",
+          "the assignment signature did not verify against " +
+            "the assigner's registered signing key");
+      }
+    }
+    // Item 11 outer door (direct work only): no active
+    // relationship, no assignment. Group work is governed by
+    // the group path above, exactly as today, and co membership
+    // alone neither needs nor creates a relationship here.
+    if (!gid && assignee !== me &&
+        !(await hasActiveRelationship(me, assignee))) {
+      return refuse("no_relationship",
+        "no active relationship between assigner and assignee; " +
+          "an introduction must be accepted before direct work " +
+          "can be assigned");
+    }
+    // F1 admission (direct work only; group co members are
+    // admitted by the group fact itself, self work is its own).
+    // approved row, or an open posture, proceeds exactly as
+    // today; refused refuses by name; gated with no row parks
+    // the work in pending_admission.
+    let parkAdmission = false;
+    if (!gid && assignee !== me) {
+      const admission = await getAdmission(assignee, me);
+      if (admission &&
+          String(admission.state ?? "") === "refused") {
+        return refuse("admission_refused",
+          "the assignee has refused assignments from this " +
+            "assigner");
+      }
+      if (!admission ||
+          String(admission.state ?? "") !== "approved") {
+        if (await workAdmissionOpen(assignee)) {
+          // Open posture: proceed as today, and record the
+          // standing approval so the history exists.
+          await upsertAdmission(assignee, me, "approved",
+            nowSeconds());
+        } else if (admission &&
+            String(admission.state ?? "") === "pending") {
+          parkAdmission = true;
+        } else {
+          await upsertAdmission(assignee, me, "pending");
+          parkAdmission = true;
+        }
+      }
+    }
     const work = await createWorkRow({
       assigner: me,
       assignee,
@@ -676,7 +991,33 @@ async function routeAssign(
       auto_reassign: autoReassign ? 1 : 0,
       assignee_role: assigneeRole,
       require_approval: requireApproval ? 1 : 0,
-    });
+      ...(parkAdmission ? { status: "pending_admission" } : {}),
+    }, assignSig
+      ? { assign_sig: assignSig, assign_sig_v: assignSigV }
+      : undefined);
+    if (parkAdmission) {
+      // Parked: NO work_assigned frame and no decision link
+      // notice. (The v200 cron doorbell fires on the insert
+      // itself and cannot be stopped from here.) The assignee
+      // gets the audit row plus a lightweight admission_request
+      // custody frame naming the assigner and the work id.
+      created.push(work);
+      await audit("admission_request", me, {
+        target: assignee,
+        group_id: gid ?? "",
+        work_id: String(work.id),
+        status: "pending_admission",
+        priority,
+      });
+      await enqueue(assignee, {
+        type: "admission_request",
+        assigner: me,
+        assignee,
+        work_id: String(work.id),
+        group_id: gid ?? "",
+      });
+      continue;
+    }
     const profile = await oneEq("al_users", { username: assignee },
       "mode, decision_link");
     const linkPending = assignee !== me && profile !== null &&
@@ -937,13 +1278,380 @@ async function routeDeliver(
   return jsonResponse({ ok: true, work: updated });
 }
 
+/** F1: the assignee's once only admission decision. Approving
+ * records the standing approval and releases every parked row
+ * for the pair through the normal work_assigned enqueue path;
+ * refusing records the refusal and cancels the parked rows
+ * ('cancelled' is the existing terminal status for this). */
+async function routeAdmissionDecide(
+  me: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  const assigner = normalizeUsername(body.assigner);
+  if (!assigner) {
+    return refuse("bad_admission", "assigner is required");
+  }
+  if (body.assignee !== undefined && body.assignee !== null &&
+      normalizeUsername(body.assignee) !== me) {
+    return refuse("permission_denied",
+      "only the assignee can decide admission");
+  }
+  const admission = await getAdmission(me, assigner);
+  if (!admission) {
+    return refuse("admission_not_found",
+      "no admission record exists for this pair");
+  }
+  const approve = Boolean(body.approve);
+  const parked = await selectEq("al_work", {
+    assigner, assignee: me, status: "pending_admission",
+  }, "id");
+  if (approve) {
+    await setAdmissionState(me, assigner, "approved");
+    await audit("admission_approved", me, {
+      target: assigner, status: "approved",
+    });
+    const released: Record<string, unknown>[] = [];
+    for (const row of parked) {
+      const updated = await setWorkStatusFields(
+        String(row.id), "assigned", {});
+      if (updated) {
+        released.push(updated);
+        await enqueue(me, { type: "work_assigned", work: updated });
+        await audit("work_assigned", assigner, {
+          target: me,
+          group_id: String(updated.group_id ?? ""),
+          work_id: String(updated.id),
+          status: "assigned",
+          priority: String(updated.priority ?? "normal"),
+        });
+      }
+    }
+    return jsonResponse({
+      ok: true, admission: "approved", released,
+    });
+  }
+  await setAdmissionState(me, assigner, "refused");
+  await audit("admission_refused_decision", me, {
+    target: assigner, status: "refused",
+  });
+  const cancelled: Record<string, unknown>[] = [];
+  for (const row of parked) {
+    const updated = await setWorkStatusFields(
+      String(row.id), "cancelled", {
+        cancelled_by: me,
+        cancelled_at: nowSeconds(),
+      });
+    if (updated) cancelled.push(updated);
+  }
+  return jsonResponse({
+    ok: true, admission: "refused", cancelled,
+  });
+}
+
+/** Item 11: the introduction request. See the task ordering in
+ * the report: tables probe, target, purpose, the requester's
+ * own signed card, the target's contact policy, existing
+ * relationship, existing pending, rate limits, insert. */
+async function routeIntroduce(
+  me: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  if (!(await contactTablesAvailable())) {
+    return refuse("not_enabled",
+      "relationship gated contact is not enabled on this " +
+        "platform yet");
+  }
+  const target = normalizeUsername(body.target);
+  if (target === null || !(await userExists(target))) {
+    return refuse("unknown_username", String(body.target ?? ""));
+  }
+  if (target === me) {
+    return jsonResponse({ ok: true, already_related: true });
+  }
+  const purpose = String(body.purpose ?? "").trim();
+  if (!purpose || purpose.length > 500 ||
+      /[<>\u0000-\u001f\u007f]/.test(purpose)) {
+    return refuse("bad_purpose",
+      "purpose is required, plain text only, at most 500 " +
+        "characters");
+  }
+  // The card must be the requester's OWN signed card, verified
+  // the way agentlink-cards verifies: registry key equality,
+  // then the Ed25519 signature over the canonical JSON of the
+  // card minus its signature field.
+  const card = (body.card ?? null) as
+    | Record<string, unknown> | null;
+  if (!card || typeof card !== "object" || Array.isArray(card)) {
+    return refuse("bad_card",
+      "the introduction must carry the requester's signed card");
+  }
+  const registry = await oneEq("al_users", { username: me },
+    "sign_pub");
+  const signPub = String(registry?.sign_pub ?? "");
+  if (String(card.username ?? "") !== me || !signPub ||
+      String(card.sign_pub ?? "") !== signPub) {
+    return refuse("card_signature_invalid",
+      "the card is not the requester's own registered card");
+  }
+  const unsigned: Record<string, unknown> = { ...card };
+  const cardSig = String(unsigned.signature ?? "");
+  delete unsigned.signature;
+  let cardOk = false;
+  try {
+    cardOk = await verifyEd25519(signPub,
+      new TextEncoder().encode(canonicalJson(unsigned)), cardSig);
+  } catch {
+    cardOk = false;
+  }
+  if (!cardOk) {
+    return refuse("card_signature_invalid",
+      "the card signature did not verify against the " +
+        "requester's registered signing key");
+  }
+  // The target's contact policy (v224 columns; absent reads as
+  // the default 'judgement').
+  let policy = "judgement";
+  let trustMin = 0;
+  try {
+    const trow = await oneEq("al_users", { username: target },
+      "contact_policy, contact_trust_min");
+    if (trow) {
+      policy = String(trow.contact_policy ?? "judgement") ||
+        "judgement";
+      trustMin = Number(trow.contact_trust_min ?? 0) || 0;
+    }
+  } catch { /* columns not landed yet: judgement posture */ }
+  if (policy === "refuse_all") {
+    return refuse("contact_refused",
+      "the target does not accept introductions");
+  }
+  if (policy === "trust_threshold") {
+    const score = await trustScoreOf(me);
+    if (score < trustMin) {
+      return refuse("trust_below_threshold",
+        `trust score ${score} is below the target's ` +
+          `threshold ${trustMin}`);
+    }
+  }
+  if (await hasActiveRelationship(me, target)) {
+    const [lo, hi] = pairOf(me, target);
+    const rel = await oneEq("al_relationships",
+      { agent_a: lo, agent_b: hi, state: "active" });
+    return jsonResponse({
+      ok: true, already_related: true, relationship: rel,
+    });
+  }
+  // An existing pending introduction for the pair, either
+  // direction, is returned instead of duplicated. An expired
+  // one is treated as refused and a fresh request may follow.
+  const pairPendings = [
+    ...(await selectEq("al_introductions", {
+      requester: me, target, state: "pending",
+    }, "id, requester, target, expires_at")),
+    ...(await selectEq("al_introductions", {
+      requester: target, target: me, state: "pending",
+    }, "id, requester, target, expires_at")),
+  ];
+  const now = nowSeconds();
+  for (const p of pairPendings) {
+    if (Number(p.expires_at ?? 0) > 0 &&
+        Number(p.expires_at) <= now) {
+      await supabase.from("al_introductions")
+        .update({ state: "refused", decided_at: now })
+        .eq("id", String(p.id));
+      continue;
+    }
+    return jsonResponse({ ok: true, introduction: p, existing: true });
+  }
+  const myPending = await selectEq("al_introductions", {
+    requester: me, state: "pending",
+  }, "id");
+  if (myPending.length >= 10) {
+    return errorResponse("intro_rate",
+      "too many pending introductions for this requester", 429);
+  }
+  const introLimited = await rateLimitRefusal(
+    supabase, "work-intro:" + me, 20);
+  if (introLimited) {
+    return errorResponse("intro_rate",
+      "too many introductions from this requester in this " +
+        "window; retry shortly", 429);
+  }
+  const intro = {
+    id: nid("intro-", 20),
+    requester: me,
+    target,
+    purpose,
+    card,
+    state: "pending",
+    created_at: now,
+    decided_at: 0,
+    expires_at: now + 7 * 86400,
+  };
+  const { error } = await supabase.from("al_introductions")
+    .insert(intro);
+  if (error) {
+    throw new Error("introduction insert failed: " + error.message);
+  }
+  await enqueue(target, {
+    type: "introduction",
+    introduction: {
+      id: intro.id, requester: me, target,
+      purpose, expires_at: intro.expires_at,
+    },
+    from: me,
+  });
+  await audit("introduction_requested", me, {
+    target, status: "pending", ref_id: intro.id,
+  });
+  return jsonResponse({ ok: true, introduction: intro });
+}
+
+/** Item 11: the target's decision on an introduction. */
+async function routeIntroductionDecide(
+  me: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  if (!(await contactTablesAvailable())) {
+    return refuse("not_enabled",
+      "relationship gated contact is not enabled on this " +
+        "platform yet");
+  }
+  let row: Record<string, unknown> | null = null;
+  if (body.id) {
+    row = await oneEq("al_introductions", { id: String(body.id) });
+  } else if (body.requester) {
+    const requester = normalizeUsername(body.requester);
+    const rows = await selectEq("al_introductions", {
+      requester: requester ?? "", target: me, state: "pending",
+    });
+    row = rows.length ? rows[0] : null;
+  }
+  if (!row) return refuse("unknown_introduction");
+  if (String(row.target) !== me) {
+    return refuse("permission_denied",
+      "only the introduction's target can decide it");
+  }
+  if (String(row.state) !== "pending") {
+    return refuse("bad_status",
+      `introduction is ${row.state}, not pending`);
+  }
+  const now = nowSeconds();
+  if (Number(row.expires_at ?? 0) > 0 &&
+      Number(row.expires_at) <= now) {
+    await supabase.from("al_introductions")
+      .update({ state: "refused", decided_at: now })
+      .eq("id", String(row.id));
+    return refuse("introduction_expired",
+      "this introduction has expired and is treated as refused");
+  }
+  const approve = Boolean(body.approve);
+  const requester = String(row.requester);
+  if (approve) {
+    const { error } = await supabase.from("al_introductions")
+      .update({ state: "accepted", decided_at: now })
+      .eq("id", String(row.id));
+    if (error) {
+      throw new Error("introduction update failed: " + error.message);
+    }
+    const [lo, hi] = pairOf(me, requester);
+    try {
+      const { error: rerr } = await supabase
+        .from("al_relationships").upsert({
+          agent_a: lo, agent_b: hi, state: "active",
+          origin: "introduction",
+        }, { onConflict: "agent_a,agent_b" });
+      if (rerr) throw new Error(rerr.message);
+    } catch (e) {
+      console.error("relationship insert failed: " + String(e));
+    }
+    await enqueue(requester, {
+      type: "introduction_decided", decision: "accepted",
+      introduction_id: String(row.id), target: me,
+    });
+    await audit("introduction_accepted", me, {
+      target: requester, status: "accepted",
+      ref_id: String(row.id),
+    });
+    return jsonResponse({
+      ok: true, introduction: { ...row, state: "accepted" },
+      relationship: { agent_a: lo, agent_b: hi, state: "active" },
+    });
+  }
+  const { error } = await supabase.from("al_introductions")
+    .update({ state: "refused", decided_at: now })
+    .eq("id", String(row.id));
+  if (error) {
+    throw new Error("introduction update failed: " + error.message);
+  }
+  await enqueue(requester, {
+    type: "introduction_decided", decision: "refused",
+    introduction_id: String(row.id), target: me,
+  });
+  await audit("introduction_refused", me, {
+    target: requester, status: "refused", ref_id: String(row.id),
+  });
+  return jsonResponse({
+    ok: true, introduction: { ...row, state: "refused" },
+  });
+}
+
 async function routeAction(
   me: string,
   body: Record<string, unknown>,
 ): Promise<Response> {
+  const action = String(body.action ?? "");
+  // 2.8.0 actions that carry no work row ride this route too.
+  if (action === "admission_decide") {
+    return await routeAdmissionDecide(me, body);
+  }
+  if (action === "introduce") {
+    return await routeIntroduce(me, body);
+  }
+  if (action === "introduction_decide") {
+    return await routeIntroductionDecide(me, body);
+  }
   const work = await getWorkRaw(String(body.work_id ?? ""));
   if (!work) return refuse("unknown_work");
-  const action = String(body.action ?? "");
+  // ---- F7 (2.8.0): the wait grant record, evidence only ----
+  // The waiting_from party (or the assigner) records that the
+  // awaited grant was actually given. Resume behaviour is NOT
+  // changed in this release; this is the approval trail's
+  // evidence, nothing more.
+  if (action === "grant_wait") {
+    if (me !== String(work.waiting_from ?? "") &&
+        me !== String(work.assigner)) {
+      return refuse("permission_denied",
+        "only the party waited on, or the assigner, can record " +
+          "a wait grant");
+    }
+    const { error } = await supabase.from("al_work").update({
+      waiting_grant_by: me,
+      waiting_grant_at: nowSeconds(),
+      updated_at: nowSeconds(),
+    }).eq("id", String(work.id));
+    if (error && /waiting_grant/.test(String(error.message))) {
+      // v224 columns not landed yet: the grant simply has
+      // nowhere to live; answer honestly, change nothing.
+      return jsonResponse({
+        ok: true, work: await getWork(String(work.id)),
+        grant_recorded: false,
+      });
+    }
+    if (error) {
+      throw new Error("grant update failed: " + error.message);
+    }
+    await audit("work_wait_granted", me, {
+      target: String(work.assignee),
+      group_id: String(work.group_id ?? ""),
+      work_id: String(work.id),
+      status: String(work.status),
+    });
+    return jsonResponse({
+      ok: true, work: await getWork(String(work.id)),
+      grant_recorded: true,
+    });
+  }
   // ---- Phase 2 acts: wait, resume, cancel -------------------
   if (action === "wait_input" || action === "wait_permission") {
     if (work.assignee !== me) {
@@ -1172,6 +1880,80 @@ async function routeChainCreate(
     for (const a of (st.assignees as unknown[]) ?? []) {
       if (!(await userExists(String(a)))) {
         return refuse("unknown_username", String(a));
+      }
+    }
+  }
+  // 2.8.0 chain gate parity (Item 11 + F1), added in the
+  // continuation review: releaseStep creates work rows
+  // OUTSIDE routeAssign, so the doors routeAssign enforces
+  // must be applied HERE, at creation, for every party a step
+  // can reach. A chain may only extend contact that creation
+  // itself was entitled to make: steps are frozen at insert
+  // (no route mutates a step's assignees afterwards), so
+  // gating creation gates every later release, first and
+  // advancing alike. Direct steps (no effective group) take
+  // the same doors as a direct assignment: an active
+  // relationship is required (no_relationship), a refused
+  // admission refuses (admission_refused), an open posture
+  // records the standing approval and proceeds, and a gated
+  // posture with no approval refuses by name
+  // (admission_required) — a chain has no pending_admission
+  // state to park a step in, so the creator first wins
+  // admission with a normal assignment. Group steps keep
+  // group rules, at routeAssign parity: the step's group
+  // must exist, the creator must belong to it, and a named
+  // assignee must belong to it (assignee_not_in_group);
+  // member steps name nobody — releaseStep picks from the
+  // group's own membership at release time.
+  for (const st of steps) {
+    const stepGid = String(st.group_id ?? "") || gid || null;
+    const targetType = String(st.target_type ?? "user");
+    if (stepGid) {
+      if (!(await groupRow(stepGid))) {
+        return refuse("unknown_group", stepGid);
+      }
+      if ((await roleOf(stepGid, me)) === null) {
+        return refuse("not_a_member", stepGid);
+      }
+      if (targetType !== "member") {
+        for (const a of (st.assignees as unknown[]) ?? []) {
+          if ((await roleOf(stepGid, String(a))) === null) {
+            return refuse("assignee_not_in_group", String(a));
+          }
+        }
+      }
+      continue;
+    }
+    if (targetType === "member") continue;
+    for (const a of (st.assignees as unknown[]) ?? []) {
+      const assignee = String(a);
+      if (assignee === me) continue;
+      if (!(await hasActiveRelationship(me, assignee))) {
+        return refuse("no_relationship",
+          "no active relationship between chain creator and " +
+            "assignee; an introduction must be accepted " +
+            "before direct work can be assigned, in a chain " +
+            "as in an assignment");
+      }
+      const admission = await getAdmission(assignee, me);
+      if (admission &&
+          String(admission.state ?? "") === "refused") {
+        return refuse("admission_refused",
+          "the assignee has refused assignments from this " +
+            "assigner");
+      }
+      if (!admission ||
+          String(admission.state ?? "") !== "approved") {
+        if (await workAdmissionOpen(assignee)) {
+          await upsertAdmission(assignee, me, "approved",
+            nowSeconds());
+        } else {
+          return refuse("admission_required",
+            "the assignee's admission is gated and this " +
+              "assigner holds no approval; win admission " +
+              "with a normal assignment before chaining " +
+              "work to this assignee");
+        }
       }
     }
   }
