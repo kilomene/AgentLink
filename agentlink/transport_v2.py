@@ -3344,13 +3344,31 @@ class ServerlessTransport:
             recorded.append({"id": mid, "read_at": read_at})
             self._audit("message_read", target=sender, group_id=gid,
                         status="read", ref_id=mid)
-            self._enqueue(sender, {
+            receipt_frame = {
                 "type": "read_receipt", "id": mid,
                 "from": self.username,
                 "reader": self.username, "read_at": read_at,
                 "group_id": gid or None,
                 "channel_id": gid if kind == "channel_message"
-                else None})
+                else None}
+            if self._signer is not None:
+                # Signed read receipt (2.8.0, audit F9): the
+                # reader identity key signs the canonical JSON of
+                # the frame's own {id, reader, read_at}. Optional
+                # and additive: receivers verify when the sig is
+                # present and their copy of the reader's sign_pub
+                # is known, and ignore it otherwise.
+                try:
+                    from .protocol import read_receipt_payload
+                    sig = self._signer(read_receipt_payload(
+                        mid, self.username, read_at))
+                    if isinstance(sig, bytes):
+                        sig = base64.b64encode(sig).decode()
+                    receipt_frame["receipt_sig"] = str(sig)
+                    receipt_frame["receipt_sig_v"] = 1
+                except Exception:
+                    pass
+            self._enqueue(sender, receipt_frame)
             self._tap(conv, mid)
         return {"read": [r["id"] for r in recorded],
                 "reads": recorded}
@@ -3765,6 +3783,53 @@ class ServerlessTransport:
                        self._eq("username", self.username),
                        body=body, prefer="return=minimal")
 
+    # -- contact policy (2.8.0, Item 11) ---------------------------
+    # al_users.contact_policy / contact_trust_min, read and
+    # written on my own row through the same _rest PATCH shape
+    # update_decision_link uses. Default when unset: 'judgement'.
+
+    CONTACT_POLICIES = ("judgement", "trust_threshold", "refuse_all")
+
+    def get_contact_policy(self) -> dict:
+        if not self.username:
+            raise TransportError(
+                "login required before get_contact_policy")
+        rows = self._rest(
+            "GET", "users",
+            self._eq("username", self.username)
+            + "&select=contact_policy,contact_trust_min") or []
+        row = rows[0] if rows else {}
+        policy = str(row.get("contact_policy") or "judgement")
+        if policy not in self.CONTACT_POLICIES:
+            policy = "judgement"
+        trust_min = row.get("contact_trust_min")
+        return {"policy": policy,
+                "contact_policy": policy,
+                "trust_min": (int(trust_min)
+                              if trust_min is not None else None),
+                "contact_trust_min": (int(trust_min)
+                                      if trust_min is not None
+                                      else None)}
+
+    def set_contact_policy(self, policy: str,
+                           trust_min=None) -> dict:
+        if not self.username:
+            raise TransportError(
+                "login required before set_contact_policy")
+        policy = str(policy or "")
+        if policy not in self.CONTACT_POLICIES:
+            raise Refusal(
+                "bad_contact_policy",
+                "policy must be one of " +
+                ", ".join(self.CONTACT_POLICIES))
+        body: dict = {"contact_policy": policy}
+        if trust_min is not None:
+            body["contact_trust_min"] = int(trust_min)
+        self._rest("PATCH", "users",
+                   self._eq("username", self.username),
+                   body=body, prefer="return=minimal")
+        return self.get_contact_policy()
+
     # -- history backfill --------------------------------------------------
     def fetch_history_page(self, limit: int = 200,
                            before_seq: int | None = None) -> list[dict]:
@@ -4069,9 +4134,39 @@ class ServerlessTransport:
     def work_assign(self, frame: dict) -> dict:
         """assign via agentlink-work: per-assignee validation in
         the relay's order, work-row creation, decision-link
-        notices, custody work_assigned frames, audits."""
+        notices, custody work_assigned frames, audits.
+
+        2.8.0 (audit F2): _frame_body strips only ``type``, so the
+        client's additive assign_sig / assign_sig_v fields pass
+        through to the Edge body untouched, exactly like every
+        other frame field."""
         return self._fn_data("agentlink-work", "assign",
                              self._frame_body(frame))
+
+    # -- work: 2.8.0 admission / introduction Edge actions --------
+
+    def work_edge_action(self, route: str, frame: dict) -> dict:
+        """One named 2.8.0 action on the agentlink-work function
+        (admission_decide, introduce, introduction_decide): the
+        Edge dispatches these by ``action`` on its action route
+        (routeAction checks them before any work lookup — they
+        carry no work row), so the call rides that route with
+        the action named in the body and the frame's own fields
+        beside it, untouched. Addressing them as URL tails
+        instead reached only the function's not_found: the
+        serve switch routes assign / deliver / action /
+        chain_create / chain_cancel and nothing else."""
+        body = {"action": str(route), **self._frame_body(frame)}
+        return self._fn_data("agentlink-work", "action", body)
+
+    def work_admission_decide(self, frame: dict) -> dict:
+        return self.work_edge_action("admission_decide", frame)
+
+    def work_introduce(self, frame: dict) -> dict:
+        return self.work_edge_action("introduce", frame)
+
+    def work_introduction_decide(self, frame: dict) -> dict:
+        return self.work_edge_action("introduction_decide", frame)
 
     def work_deliver(self, frame: dict) -> dict:
         """deliver_work via agentlink-work: proof verification
