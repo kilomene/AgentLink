@@ -5650,6 +5650,16 @@ class Relay:
             await self._error(ws, "permission_denied", req_id,
                               "only admins can add members in this group")
             return
+        # v2.8.0 (F6): join_policy=approval groups take adds from
+        # admins only; everyone else joins by the consent based
+        # invite link path. Absent setting = "open" = pre 2.8.0
+        # behaviour, so existing groups are untouched.
+        if group["settings"].get("join_policy") == "approval" \
+                and role not in ADMIN_ROLES:
+            await self._error(ws, "join_approval_required", req_id,
+                              "this group takes new members by admin "
+                              "add or invite link only")
+            return
         added = []
         for raw in frame.get("members") or []:
             u = normalize_username(raw)
