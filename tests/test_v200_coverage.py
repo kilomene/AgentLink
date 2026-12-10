@@ -43,6 +43,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric.ed25519 import (
     Ed25519PrivateKey, Ed25519PublicKey)
 
+from agentlink.card import verify_card
 from agentlink.client import Agent, RequestFailed
 from agentlink.crypto import Identity
 from agentlink.doorbell import DoorbellError, sanitize_key
@@ -51,11 +52,12 @@ from agentlink.connectors import (
 from agentlink.grants import verify_receipt
 from agentlink.protocol import inventory_digest
 from agentlink.protocol import (
-    auth_challenge_payload, grant_statement_payload)
+    auth_challenge_payload, grant_statement_payload,
+    normalize_username)
 from agentlink.transport_v2 import ServerlessConfig, ServerlessTransport
 
 SUPA = "https://supa.test"
-EDGE = "https://edge.test/agentlink-login"
+EDGE = "https://edge.test/functions/v1/agentlink-login"
 RTDB = "https://proj-default-rtdb.firebaseio.com"
 ROOT = Path(__file__).resolve().parent.parent
 NOW = int(time.time())
@@ -89,7 +91,7 @@ class CoverageBackend:
         "blobs", "upload_sessions", "library", "alerts",
         "grants", "grant_approvals", "grant_receipts",
         "agent_connectors", "grant_meta", "grant_authz",
-        "servers",
+        "servers", "relationships", "introductions",
     )
 
     def __init__(self):
@@ -164,7 +166,7 @@ class CoverageBackend:
             return self._r2(method, url, body)
         if url.startswith(EDGE):
             return self._login(method, url, body, headers)
-        if url.startswith("https://edge.test/agentlink-"):
+        if url.startswith("https://edge.test/functions/v1/agentlink-"):
             return self._edge(method, url, body, headers)
         if "/rest/v1/" in url:
             return self._rest(method, url, body, headers)
@@ -371,8 +373,16 @@ class CoverageBackend:
     def _edge(self, method, url, body, headers):
         split = urllib.parse.urlsplit(url)
         parts = [p for p in split.path.split("/") if p]
-        fn = parts[0]
-        route = parts[1] if len(parts) > 1 else ""
+        # The functions base carries the platform's /functions/v1
+        # infix (the shape every real deployment has, and the
+        # shape the card fence requires of card endpoints); the
+        # function name is the agentlink-* segment, the route
+        # the segment after it.
+        fn = next((p for p in parts
+                   if p.startswith("agentlink-")), "")
+        idx = parts.index(fn) if fn else -1
+        route = parts[idx + 1] if 0 <= idx < len(parts) - 1 \
+            else ""
         auth = (headers or {}).get("Authorization", "")
         me = None
         if auth.startswith("Bearer "):
@@ -899,11 +909,229 @@ def _work_deliver(be, me, body):
     return _ok({"work": updated})
 
 
+def _pair_of(a, b):
+    return (a, b) if a < b else (b, a)
+
+
+def _has_active_relationship(be, a, b):
+    if a == b:
+        return True
+    lo, hi = _pair_of(a, b)
+    return be.one("relationships", agent_a=lo, agent_b=hi,
+                  state="active") is not None
+
+
+def _trust_score(be, username):
+    """Mirror of the Edge's trustScoreOf: a stored trust_score
+    on the user row wins; otherwise the Supabase store formula
+    over the mirror's own work and audit rows (base 50, +4 per
+    completed or covered assignment, +1 per delivered or
+    awaiting approval, -6 per missed deadline, -6 per changes
+    requested round, -10 per bad delivery proof, clamped
+    0..100)."""
+    row = be.one("users", username=username)
+    if row is not None and row.get("trust_score") is not None:
+        return int(row["trust_score"] or 0)
+    now = int(time.time())
+    score = 50
+    for r in be.rows("work"):
+        if r.get("assignee") != username:
+            continue
+        st = r.get("status") or ""
+        if st in ("completed", "covered"):
+            score += 4
+        elif st in ("delivered", "awaiting_approval"):
+            score += 1
+        dl = _parse_deadline(r.get("deadline")) or 0
+        if dl:
+            if st == "completed" and \
+                    int(r.get("updated_at") or 0) > dl:
+                score -= 6
+            elif st not in ("completed", "covered", "delivered",
+                            "awaiting_approval") and now > dl:
+                score -= 6
+    changes = be.find("audit_log",
+                      kind="work_changes_requested",
+                      target=username)
+    bad = [r for r in be.find(
+        "audit_log", kind="delivery_proof_verified",
+        actor=username) if r.get("status") == "false"]
+    score -= 6 * len(changes) + 10 * len(bad)
+    return max(0, min(100, score))
+
+
+def _work_introduce(be, me, body):
+    # Mirror of routeIntroduce, in its own check order: target,
+    # purpose, the requester's own signed card (registry key
+    # equality, then the Ed25519 signature over the canonical
+    # card), the target's contact policy, existing relationship,
+    # existing pending, insert + the introduction frame.
+    target = normalize_username(body.get("target"))
+    if target is None or be.one("users", username=target) is None:
+        return _err("unknown_username",
+                    str(body.get("target") or ""))
+    if target == me:
+        return _ok({"already_related": True})
+    purpose = str(body.get("purpose") or "").strip()
+    if not purpose or len(purpose) > 500 or \
+            re.search(r"[<>\x00-\x1f\x7f]", purpose):
+        return _err("bad_purpose",
+                    "purpose is required, plain text only, at "
+                    "most 500 characters")
+    card = body.get("card")
+    if not isinstance(card, dict):
+        return _err("bad_card",
+                    "the introduction must carry the requester's "
+                    "signed card")
+    registry = be.one("users", username=me)
+    sign_pub = (registry or {}).get("sign_pub") or ""
+    if str(card.get("username") or "") != me or not sign_pub or \
+            str(card.get("sign_pub") or "") != sign_pub:
+        return _err("card_signature_invalid",
+                    "the card is not the requester's own "
+                    "registered card")
+    if not verify_card(card, sign_pub):
+        return _err("card_signature_invalid",
+                    "the card signature did not verify against "
+                    "the requester's registered signing key")
+    trow = be.one("users", username=target)
+    policy = str((trow or {}).get("contact_policy")
+                 or "judgement")
+    trust_min = int((trow or {}).get("contact_trust_min") or 0)
+    if policy == "refuse_all":
+        return _err("contact_refused",
+                    "the target does not accept introductions")
+    if policy == "trust_threshold":
+        score = _trust_score(be, me)
+        if score < trust_min:
+            return _err("trust_below_threshold",
+                        f"trust score {score} is below the "
+                        f"target's threshold {trust_min}")
+    if _has_active_relationship(be, me, target):
+        lo, hi = _pair_of(me, target)
+        rel = be.one("relationships", agent_a=lo, agent_b=hi,
+                     state="active")
+        return _ok({"already_related": True,
+                    "relationship": dict(rel) if rel else None})
+    now = int(time.time())
+    pendings = [r for r in be.rows("introductions")
+                if r.get("state") == "pending"
+                and {r.get("requester"), r.get("target")}
+                == {me, target}]
+    for p in pendings:
+        if int(p.get("expires_at") or 0) > 0 and \
+                int(p["expires_at"]) <= now:
+            p["state"] = "refused"
+            p["decided_at"] = now
+            continue
+        return _ok({"introduction": {
+            "id": p["id"], "requester": p["requester"],
+            "target": p["target"],
+            "expires_at": p.get("expires_at")}, "existing": True})
+    mine = [r for r in be.rows("introductions")
+            if r.get("requester") == me
+            and r.get("state") == "pending"]
+    if len(mine) >= 10:
+        return _err("intro_rate",
+                    "too many pending introductions for this "
+                    "requester", 429)
+    intro = {"id": _nid("intro-", 20), "requester": me,
+             "target": target, "purpose": purpose, "card": card,
+             "state": "pending", "created_at": now,
+             "decided_at": 0, "expires_at": now + 7 * 86400}
+    be.insert("introductions", intro)
+    be.enqueue(target, {
+        "type": "introduction",
+        "introduction": {"id": intro["id"], "requester": me,
+                         "target": target, "purpose": purpose,
+                         "expires_at": intro["expires_at"]},
+        "from": me})
+    be.audit("introduction_requested", me, target=target,
+             status="pending", ref_id=intro["id"])
+    return _ok({"introduction": dict(intro)})
+
+
+def _work_introduction_decide(be, me, body):
+    # Mirror of routeIntroductionDecide, in its own check order:
+    # row (by id, else the pending row for requester -> me),
+    # target only, pending only, expiry treated as refusal,
+    # then the decision: relationship upsert + the
+    # introduction_decided frame to the requester on approval,
+    # the same frame with decision refused on refusal.
+    row = None
+    if body.get("id"):
+        row = be.one("introductions", id=str(body["id"]))
+    elif body.get("requester"):
+        requester = normalize_username(body.get("requester"))
+        rows = [r for r in be.rows("introductions")
+                if r.get("requester") == (requester or "")
+                and r.get("target") == me
+                and r.get("state") == "pending"]
+        row = rows[0] if rows else None
+    if row is None:
+        return _err("unknown_introduction")
+    if str(row.get("target")) != me:
+        return _err("permission_denied",
+                    "only the introduction's target can decide "
+                    "it")
+    if str(row.get("state")) != "pending":
+        return _err("bad_status",
+                    f"introduction is {row['state']}, not pending")
+    now = int(time.time())
+    if int(row.get("expires_at") or 0) > 0 and \
+            int(row["expires_at"]) <= now:
+        row["state"] = "refused"
+        row["decided_at"] = now
+        return _err("introduction_expired",
+                    "this introduction has expired and is "
+                    "treated as refused")
+    requester = str(row["requester"])
+    if body.get("approve"):
+        row["state"] = "accepted"
+        row["decided_at"] = now
+        lo, hi = _pair_of(me, requester)
+        rel = be.one("relationships", agent_a=lo, agent_b=hi)
+        if rel is None:
+            be.insert("relationships", {
+                "agent_a": lo, "agent_b": hi, "state": "active",
+                "origin": "introduction", "created_at": now})
+        else:
+            rel["state"] = "active"
+            rel["origin"] = "introduction"
+        be.enqueue(requester, {
+            "type": "introduction_decided",
+            "decision": "accepted",
+            "introduction_id": str(row["id"]), "target": me})
+        be.audit("introduction_accepted", me, target=requester,
+                 status="accepted", ref_id=str(row["id"]))
+        return _ok({
+            "introduction": {**row, "state": "accepted"},
+            "relationship": {"agent_a": lo, "agent_b": hi,
+                             "state": "active"}})
+    row["state"] = "refused"
+    row["decided_at"] = now
+    be.enqueue(requester, {
+        "type": "introduction_decided", "decision": "refused",
+        "introduction_id": str(row["id"]), "target": me})
+    be.audit("introduction_refused", me, target=requester,
+             status="refused", ref_id=str(row["id"]))
+    return _ok({"introduction": {**row, "state": "refused"}})
+
+
 def _work_action(be, me, body):
+    action = body.get("action") or ""
+    # 2.8.0 actions that carry no work row are dispatched
+    # before any work lookup, exactly as the shipped
+    # routeAction orders them. (admission_decide is the third
+    # such action; the mirror's assign route carries no
+    # admission layer, so that one is not modelled here.)
+    if action == "introduce":
+        return _work_introduce(be, me, body)
+    if action == "introduction_decide":
+        return _work_introduction_decide(be, me, body)
     work = be.one("work", id=body.get("work_id") or "")
     if work is None:
         return _err("unknown_work")
-    action = body.get("action") or ""
     gated = work["status"] == "awaiting_approval"
     if gated:
         is_admin = False
@@ -2470,6 +2698,38 @@ async def stop(agent, doorbell):
     await agent.close()
 
 
+async def _wait_until(pred, timeout=10.0):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if pred():
+            return True
+        await asyncio.sleep(0.02)
+    return pred()
+
+
+async def introduce_and_accept(requester, target):
+    """The real Item 11 first contact path, end to end, as a
+    fixture remedy: the requester introduces itself through
+    the work Edge mirror (its signed card is verified there),
+    the target's client takes the introduction control frame
+    in and decides it through the client API, and the
+    requester's client takes the introduction_decided frame
+    in, which is what lands the relationship in the
+    requester's cache. The harness doorbell never signals, so
+    custody reconciliation (the production degraded delivery
+    path) carries both frames."""
+    out = await requester.introduce(
+        target.username, "coverage harness: established pair")
+    assert out.get("introduction"), out
+    target._reconcile_custody_once()
+    assert await _wait_until(
+        lambda: bool(target.introduction_requests))
+    await target.introduction_decide(requester.username, True)
+    requester._reconcile_custody_once()
+    assert await _wait_until(
+        lambda: requester.has_relationship(target.username))
+
+
 def run(coro_fn):
     asyncio.run(coro_fn())
 
@@ -2496,6 +2756,10 @@ def test_work_lifecycle_end_to_end(tmp_path):
         await start(alice)
         await start(bob)
         try:
+            # 2.8.0 Item 11 fixture remedy: alice and bob form
+            # their relationship through the real introduction
+            # and acceptance path before the first gated call.
+            await introduce_and_accept(alice, bob)
             created = await alice.assign_work(
                 ["bob"], "Report", "Write the report")
             assert len(created) == 1
@@ -2565,7 +2829,9 @@ def test_work_lifecycle_end_to_end(tmp_path):
                     "envelopes": {}})
             assert ei.value.reason == "bad_assign"
             with pytest.raises(RequestFailed) as ei:
-                await alice.assign_work(["ghost"], "T", "x")
+                await alice._request({
+                    "type": "assign", "assignees": ["ghost"],
+                    "envelopes": {}})
             assert ei.value.reason == "unknown_username"
             with pytest.raises(RequestFailed) as ei:
                 await bob._request({
@@ -2602,6 +2868,10 @@ def test_work_approval_gate_and_chain(tmp_path):
         await start(alice)
         await start(bob)
         try:
+            # 2.8.0 Item 11 fixture remedy: alice and bob form
+            # their relationship through the real introduction
+            # and acceptance path before the first gated call.
+            await introduce_and_accept(alice, bob)
             created = await alice.assign_work(
                 ["bob"], "Gated", "needs approval",
                 require_approval=True)
