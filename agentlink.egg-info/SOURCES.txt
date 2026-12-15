@@ -135,4 +135,5 @@ tests/test_v273_typed.py
 tests/test_v274_devices.py
 tests/test_v275_inspector.py
 tests/test_v280_security.py
+tests/test_v282_introduce_cli.py
 tests/test_workforce.py
