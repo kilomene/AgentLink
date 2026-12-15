@@ -414,14 +414,13 @@ async def run_setup(username: str, state_dir: str | None = None,
                     provisioning_grant: str | None = None) -> dict:
     """Run the full setup and return the plain report dict.
 
-    ``provisioning_grant`` (2.6.0, SPEC Part 2): the one-time
-    operator-issued token for a BRAND-NEW username, threaded to
-    the registration request only. Resolution mirrors the
-    rectification code: this argument, else the
-    AGENTLINK_PROVISIONING_GRANT env var, else the workspace
-    drop-in file (both resolved inside Agent). Existing accounts
-    and reclaims never present it. The report records only
-    presented/not-presented — never the token itself."""
+    ``provisioning_grant`` is optional legacy compatibility
+    only. First registration is automatic and needs no grant
+    or operator approval. When an older caller supplies one, it
+    is threaded to the registration request and a valid grant
+    may be consumed; an invalid one is ignored by the server.
+    The report records only whether a legacy value was
+    presented, never the token itself."""
     from .client import Agent
     uname = normalize_username(username)
     if uname is None:
@@ -489,6 +488,14 @@ async def run_setup(username: str, state_dir: str | None = None,
     from .client import InstanceCollision, RegistrationFailed
     agent = Agent(uname, state_dir=str(sd), designation=designation,
                   mode="manual", provisioning_grant=provisioning_grant)
+    report["registration"] = {
+        "automatic": True,
+        "provisioning_grant_required": False,
+        "legacy_grant": (
+            "presented" if provisioning_grant else
+            "resolved_at_registration"),
+    }
+    # Compatibility for report readers from the gated era.
     report["provisioning_grant"] = (
         "presented" if provisioning_grant else
         "resolved_at_registration")
