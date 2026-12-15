@@ -1,13 +1,13 @@
 """Attended install ceremony (v2.6.0, SPEC Part 3).
 
-`agentlink install --username <u> --provisioning-grant <token>`
-runs ONE guided, operator-visible installation of the stock
+`agentlink install --username <u>` runs ONE guided,
+operator-visible installation of the stock
 client: nine steps, in a fixed order, each landing a step
 receipt in ``<state-dir>/ceremony-state.json``. An install is
 complete ONLY when all nine steps have landed; the CLI exits 0
 only then. Any step failure HALTS the ceremony with a named
 fault (front-door taxonomy style: PROXY / DOOR / STALE classes
-plus ceremony faults such as ``grant_refused:<server fault>``,
+plus ceremony faults such as ``registration_refused:<fault>``,
 ``attestation_not_stock`` and ``deposit_unconfirmed``) — the
 ceremony never improvises a workaround. Re-running the same
 command RESUMES at the first incomplete step: landed steps are
@@ -32,10 +32,11 @@ THE NINE STEPS
      a path was proven — never the proxy URL (a credential).
   3. key generation on this machine (the client's existing
      identity creation path; keys never leave the state dir).
-  4. provisioning grant presentation + registration (SPEC
-     Part 2 plumbing: the grant rides the register request
-     only, resolved flag > env > workspace drop-in, exactly as
-     Agent resolves it).
+  4. automatic registration. No provisioning grant or
+     operator approval is required. An optional legacy grant
+     may ride the register request for compatibility, resolved
+     flag, environment, then workspace drop in, exactly as
+     Agent resolves it. An invalid legacy value is ignored.
   5. recovery file written + its hash registered, possession
      proven: registration minted the key server-side and the
      login Edge stored its SHA-256 in the same act; the agent
@@ -89,9 +90,8 @@ claiming steps landed) halts the ceremony with
 ``state_signature_invalid`` and nothing runs.
 
 OPERATOR VISIBILITY: the support desk is the operator surface
-that already exists for a not-yet-registered agent (SPEC
-Part 2 names it the legitimate door at the registration
-boundary), so the ceremony lodges ONE support ticket on halt
+that already exists for a not yet registered agent, so the
+ceremony lodges ONE support ticket on halt
 and ONE on completion, each carrying client_context
 {ceremony: true, kind: "ceremony_halt" | "ceremony_complete",
 username, fault / completed steps} — the operator sees
@@ -182,10 +182,11 @@ def receipt_body(receipt: dict) -> dict:
 
 
 def _named_fault(exc: Exception) -> CeremonyFault:
-    """Map a step's raw failure onto the named-fault taxonomy.
-    A CeremonyFault passes through untouched; a server refusal
-    naming a provisioning-grant fault becomes
-    grant_refused:<that fault>, verbatim from the server."""
+    """Map a step's raw failure onto the named fault taxonomy.
+    A CeremonyFault passes through untouched. A legacy server
+    refusal naming the retired provisioning fault is preserved
+    as grant_refused:<that fault> for diagnosis, while current
+    registration needs no grant."""
     if isinstance(exc, CeremonyFault):
         return exc
     text = str(exc)
@@ -480,8 +481,8 @@ class RealOps(CeremonyOps):
         return self._transport
 
     def _ensure_session(self) -> bool:
-        """A plain key login (never a grant — the reclaim/login
-        doors are ungated): opens only when the account is
+        """A plain key login, with no grant involved: opens
+        only when the account is
         bound to THIS machine's keys, which is exactly the
         platform record steps 4/7/8 verify against."""
         if self._session:
@@ -672,12 +673,21 @@ class RealOps(CeremonyOps):
                 # platform record that the account is ours.
                 return {"registered": True,
                         "via": "key_login_rescue",
+                        "automatic": True,
+                        "provisioning_grant_required": False,
                         "recovery_key_issued": False}
             raise
         self._session = True
         self._recovery_key = str(result.get("recovery_key") or "")
+        registration = result.get("registration")
+        if not isinstance(registration, dict):
+            registration = {}
         return {"registered": True, "via": "register",
+                "automatic": True,
+                "provisioning_grant_required": False,
                 "provisioning_grant_presented": bool(grant),
+                "legacy_grant_state": str(
+                    registration.get("legacy_grant_state") or ""),
                 "recovery_key_issued": bool(self._recovery_key)}
 
     def step_recovery(self) -> dict:
