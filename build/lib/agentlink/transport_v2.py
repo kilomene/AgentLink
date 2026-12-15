@@ -1665,18 +1665,13 @@ class ServerlessTransport:
         A name that is already registered refuses with
         ``username_taken`` and nothing is written.
 
-        Provisioning gate (2.6.0, SPEC Part 2): registering a
-        BRAND-NEW username requires the one-time provisioning
-        grant the operator issued for that name. When the caller
-        supplies one it rides this request — and ONLY this
-        request — as ``provisioning_grant``; when none is
-        supplied the request is byte-identical to before (the
-        server enforces the gate; existing accounts, plain login
-        and the recovery reclaim are never gated, and the reclaim
-        path never sends a grant). A server refusal (e.g.
-        ``provisioning_grant_required``) propagates verbatim in
-        the TransportError — named faults reach the operator,
-        never swallowed."""
+        Registration is automatic for a free username after
+        the key possession proof. ``provisioning_grant`` is an
+        optional legacy compatibility field only. When supplied
+        it rides this request and a valid grant may be consumed;
+        when absent or invalid, registration still proceeds.
+        Existing accounts, plain login, and recovery reclaim do
+        not use it. Server refusals propagate verbatim."""
         self._session_preamble(username, signer, client_version,
                                decision_link, decision_link_detail)
         payload = {"username": self.username, "sign_pub": sign_pub,
@@ -1692,6 +1687,9 @@ class ServerlessTransport:
         reply = self._edge_post("register", payload)
         result = self._adopt_tokens(self.username, reply)
         result["recovery_key"] = str(reply.get("recovery_key") or "")
+        registration = reply.get("registration")
+        if isinstance(registration, dict):
+            result["registration"] = registration
         self.start_activeness()
         return result
 
