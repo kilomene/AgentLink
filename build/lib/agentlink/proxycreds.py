@@ -262,7 +262,20 @@ def open_url(req, timeout: float = 30.0):
     transport failures move the race to the next candidate.
     With no proxy in play this is exactly urlopen."""
     import urllib.error
+    import urllib.parse
     import urllib.request
+    # Loopback never rides the egress proxy (2.8.2): a local
+    # endpoint (sandbox stack, self hosted mirror, on host tool)
+    # is unreachable through an egress proxy by construction, and
+    # racing candidates at it only burns the caller's timeout
+    # before failing. Direct, with the environment proxy
+    # explicitly off so a pinned process proxy cannot sneak in.
+    url = req if isinstance(req, str) else req.full_url
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    if host in ("127.0.0.1", "localhost", "::1"):
+        opener = urllib.request.build_opener(
+            urllib.request.ProxyHandler({}))
+        return opener.open(_fresh_request(req), timeout=timeout)
     candidates = candidate_proxies()
     if not candidates:
         return urllib.request.urlopen(req, timeout=timeout)
