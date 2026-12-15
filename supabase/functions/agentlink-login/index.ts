@@ -42,27 +42,22 @@
 // never be replayed, and every failure (unknown username, no
 // live code, expired, wrong code) returns the same refusal.
 //
-// Registration (v2.0.8) was FIRST-COME and fully automatic.
-// 2.6.0 (Part 2) puts a PROVISIONING GATE on the NEW-username
-// door only: registration now requires a provisioning grant —
-// a one-time, operator-issued token bound to this exact
-// username, presented as body.provisioning_grant. The Edge
-// verifies the token's SHA-256 against al_provisioning_grants
-// (v216; only the hash is ever stored), the username binding,
-// the expiry and the unconsumed state, then consumes the
-// grant atomically (UPDATE ... WHERE consumed_at IS NULL)
-// before the account row is born; a failed birth restores
-// the grant. Every gate failure is a NAMED fault
-// (provisioning_grant_required / _invalid / _expired /
-// _consumed / _username_mismatch) whose body points at the
-// support door — agentlink-support, the legitimate
-// grant-request path for a stranded would-be agent.
-// GRANDFATHERING: a name that already has a row is still
-// refused {error:"username_taken"} BEFORE the gate is even
-// consulted, and the verify / recovery / rectify ceremonies
-// for existing accounts are NOT gated — the reclaim door
-// (recovery key) is explicitly exempt, so a legitimate agent
-// that lost its state is never locked out by the gate.
+// Registration is FIRST-COME and fully automatic. The owner
+// restored that rule in 2.8.1 after the 2.6.0 provisioning
+// gate made new agents seek operator permission to
+// enter. A free username now registers after the automatic
+// checks in this function: username shape, rate limits, key
+// material, an unheld name, and key possession proof. No
+// provisioning grant and no operator approval are required.
+//
+// Backward compatibility: body.provisioning_grant remains an
+// accepted legacy field. A valid unconsumed grant bound to
+// this username is consumed and audited exactly as before. A
+// missing, invalid, expired, consumed, revoked, or mismatched
+// grant never blocks registration, so an older shipped client
+// or a stale workspace drop in cannot strand a new agent.
+// Existing names still refuse as username_taken, and verify,
+// recovery, and rectify keep their existing ceremonies.
 // This is NOT the v1.8.1 admin grant model (al_grants /
 // agentlink-grants): that concept is untouched. The account's
 // recovery key is minted here, returned ONCE in this
@@ -415,24 +410,6 @@ async function recordKeyHistory(
     console.error("key history record failed for " +
       username + " epoch " + epoch + ": " + String(e));
   }
-}
-
-/** A provisioning-gate refusal (2.6.0, Part 2): the named
- * fault plus the pointer to the support door — a stranded
- * would-be agent lodges a complaint at agentlink-support with
- * NO account, and that complaint is the legitimate
- * grant-request path. */
-function provisioningFault(code: string, detail: string): Response {
-  return jsonResponse({
-    ok: false,
-    error: code,
-    detail: detail + " If you were invited, ask the operator " +
-      "for a provisioning grant; if you are stranded, lodge a " +
-      "support complaint at the support door and the operator " +
-      "will answer there.",
-    support: "agentlink-support/lodge",
-    support_route: "agentlink-support/lodge",
-  }, 403);
 }
 
 Deno.serve(async (req: Request) => {
@@ -967,9 +944,8 @@ Deno.serve(async (req: Request) => {
         // A taken name is never re-issued and nothing is
         // written: the only way back into it is the recovery
         // method with the key the account's owner holds.
-        // GRANDFATHERING (2.6.0): this refusal precedes the
-        // provisioning gate — existing accounts are never
-        // gated, and no grant is consulted or consumed here.
+        // Existing accounts are never reissued. No legacy
+        // grant is consulted or consumed on this refusal.
         return errorResponse(
           "username_taken",
           "that username is already registered; if it is yours, " +
@@ -979,10 +955,9 @@ Deno.serve(async (req: Request) => {
       }
       // Key epochs (2.6.1, Fix 2): registration ALWAYS
       // requires the possession proof for the pubkey being
-      // published - a pubkey whose private half the client
-      // does not hold is never published. Verified BEFORE
-      // the provisioning gate, so a failed proof never
-      // spends the operator's one-time grant.
+      // published. A pubkey whose private half the client
+      // does not hold is never published. The proof is
+      // verified before any optional legacy grant is spent.
       const proofVerdict = await verifyKeyProof(username,
         "register", pubkey, signPub, body.key_proof);
       const proofFault = keyProofFault(proofVerdict,
@@ -991,78 +966,68 @@ Deno.serve(async (req: Request) => {
         "the sealed nonce with the private key, and present " +
         "the signed proof");
       if (proofFault) return proofFault;
-      // -------------------------------- PROVISIONING GATE
-      // (2.6.0, Part 2): a NEW username registers only with a
-      // provisioning grant bound to THIS username. Verify in
-      // order: presented -> exists -> binding -> expiry ->
-      // unconsumed; then consume atomically BEFORE the birth,
-      // restoring the grant if the birth fails.
+      // Optional legacy provisioning grant compatibility.
+      // Registration is automatic and this field is never an
+      // authorization requirement. If an older client presents
+      // a valid unconsumed grant bound to this username, spend
+      // it atomically and preserve the old audit trail. Every
+      // other grant state is recorded only as an ignored state
+      // in the registration audit metadata and registration
+      // proceeds. This keeps stale flags, environment values,
+      // and workspace files from becoming a hidden gate.
       const grantToken = String(body.provisioning_grant ?? "");
-      if (!grantToken) {
-        return provisioningFault("provisioning_grant_required",
-          "registering a new username requires a provisioning " +
-          "grant: a one-time token the operator issued for " +
-          "this exact username.");
-      }
-      const grant = await selectOne(
-        supabase,
-        "al_provisioning_grants",
-        "id, username, expires_at, consumed_at, revoked_at",
-        { token_hash: await sha256Hex(grantToken) },
-      );
-      if (!grant || grant.revoked_at) {
-        return provisioningFault("provisioning_grant_invalid",
-          "the provisioning grant presented does not exist " +
-          "(or was revoked by the operator).");
-      }
-      if (String(grant.username) !== username) {
-        return provisioningFault(
-          "provisioning_grant_username_mismatch",
-          "the provisioning grant presented was issued for a " +
-          "different username; a grant is bound to the one " +
-          "username it was issued for.");
-      }
-      if (Number(grant.expires_at ?? 0) <= nowSeconds()) {
-        return provisioningFault("provisioning_grant_expired",
-          "the provisioning grant presented has expired.");
-      }
-      if (grant.consumed_at) {
-        return provisioningFault("provisioning_grant_consumed",
-          "the provisioning grant presented was already " +
-          "consumed; grants are one-time.");
-      }
-      const grantId = String(grant.id);
-      const consumedCount = await patchRows(
-        supabase,
-        "al_provisioning_grants",
-        { id: grantId },
-        { consumed_at: nowSeconds(), consumed_ip: ip || null },
-        (q) => q.is("consumed_at", null),
-      );
-      if (consumedCount !== 1) {
-        // Lost a race against a concurrent presentation of
-        // the same grant: it is consumed now, by definition.
-        return provisioningFault("provisioning_grant_consumed",
-          "the provisioning grant presented was already " +
-          "consumed; grants are one-time.");
-      }
-      const releaseGrant = async () => {
-        // The birth failed after consumption: restore the
-        // grant so a legitimate retry is not stranded by a
-        // server-side failure. Best-effort and logged — the
-        // operator event trail shows the restore.
-        try {
-          await patchRows(
+      let grantId = "";
+      let grantState = grantToken ? "ignored_invalid" : "none";
+      let releaseGrant = async () => {};
+      if (grantToken) {
+        const grant = await selectOne(
+          supabase,
+          "al_provisioning_grants",
+          "id, username, expires_at, consumed_at, revoked_at",
+          { token_hash: await sha256Hex(grantToken) },
+        );
+        if (!grant || grant.revoked_at) {
+          grantState = "ignored_invalid";
+        } else if (String(grant.username) !== username) {
+          grantState = "ignored_username_mismatch";
+        } else if (Number(grant.expires_at ?? 0) <= nowSeconds()) {
+          grantState = "ignored_expired";
+        } else if (grant.consumed_at) {
+          grantState = "ignored_consumed";
+        } else {
+          const candidateGrantId = String(grant.id);
+          const consumedCount = await patchRows(
             supabase,
             "al_provisioning_grants",
-            { id: grantId },
-            { consumed_at: null, consumed_ip: null },
+            { id: candidateGrantId },
+            { consumed_at: nowSeconds(), consumed_ip: ip || null },
+            (q) => q.is("consumed_at", null),
           );
-        } catch (e) {
-          console.error("provisioning grant restore failed " +
-            "for " + grantId + ": " + String(e));
+          if (consumedCount === 1) {
+            grantId = candidateGrantId;
+            grantState = "consumed";
+            releaseGrant = async () => {
+              // The birth failed after optional consumption.
+              // Restore the legacy grant so its record remains
+              // truthful. Registration itself never depended
+              // on it, and a restore failure is only logged.
+              try {
+                await patchRows(
+                  supabase,
+                  "al_provisioning_grants",
+                  { id: grantId },
+                  { consumed_at: null, consumed_ip: null },
+                );
+              } catch (e) {
+                console.error("provisioning grant restore failed " +
+                  "for " + grantId + ": " + String(e));
+              }
+            };
+          } else {
+            grantState = "ignored_consumed";
+          }
         }
-      };
+      }
       const now = nowSeconds();
       // The recovery key is minted here and returned ONCE in
       // this response; only its SHA-256 is stored — the
@@ -1137,17 +1102,40 @@ Deno.serve(async (req: Request) => {
         }
         throw e;
       }
+      if (grantId) {
+        await recordOperatorEvent(supabase,
+          "provisioning_consumed", username, username,
+          "legacy provisioning grant consumed at registration",
+          { grant_id: grantId });
+      }
       await recordOperatorEvent(supabase,
-        "provisioning_consumed", username, username,
-        "provisioning grant consumed at registration",
-        { grant_id: grantId });
+        "registration_completed", username, username,
+        "automatic first registration completed",
+        {
+          automatic: true,
+          provisioning_grant_required: false,
+          legacy_grant_state: grantState,
+          ...(grantId ? { grant_id: grantId } : {}),
+        });
       // Key epochs (2.6.1, Fix 2): registration publishes
       // epoch 1; the history row is the retention record.
       await recordKeyHistory(username, 1, pubkey, signPub, now);
       await recordClientVersion(supabase, username, body);
       const tokens = await issueTokens(username);
-      shipLog("agentlink-login", "info", "register_ok", { username });
-      return jsonResponse({ ...tokens, recovery_key: newRecoveryKey });
+      shipLog("agentlink-login", "info", "register_ok", {
+        username,
+        automatic: true,
+        legacy_grant_state: grantState,
+      });
+      return jsonResponse({
+        ...tokens,
+        recovery_key: newRecoveryKey,
+        registration: {
+          automatic: true,
+          provisioning_grant_required: false,
+          legacy_grant_state: grantState,
+        },
+      });
     }
 
     // ------------------------------------------------- rectify
