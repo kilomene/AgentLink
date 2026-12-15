@@ -1,5 +1,6 @@
-"""Operator provisioning grants (v2.6.0, SPEC Part 2) — the
-operator CLI's client half.
+"""Legacy operator provisioning grants, retained for
+compatibility. First registration is automatic since 2.8.1;
+these records are not required and are not part of onboarding.
 
 `agentlink operator provisioning issue --username <u>
 [--ttl-hours N]` and `... revoke --username <u>` call the
@@ -111,10 +112,10 @@ def oversight_call(action: str, payload: dict | None = None,
 
 def provisioning_issue(username: str,
                        ttl_hours: int | None = None) -> dict:
-    """Issue a one-time provisioning grant for a NEW username.
-    The reply carries the raw token ONCE (``provisioning_grant``
-    in the returned dict) — the caller prints it once and keeps
-    no copy."""
+    """Issue a legacy provisioning grant record for a free
+    username. Registration does not need it. The reply carries
+    the raw token ONCE in ``provisioning_grant`` and the caller
+    keeps no copy."""
     uname = normalize_username(username)
     if uname is None:
         raise OperatorError("invalid_username",
@@ -127,8 +128,8 @@ def provisioning_issue(username: str,
 
 def provisioning_revoke(username: str | None = None,
                         grant_id: str | None = None) -> dict:
-    """Revoke unconsumed provisioning grants — by username
-    (every open grant for the name) or by grant id."""
+    """Revoke unconsumed legacy provisioning grants by username
+    or by grant id. Revocation never blocks registration."""
     payload: dict = {}
     if grant_id:
         payload["grant_id"] = str(grant_id)
