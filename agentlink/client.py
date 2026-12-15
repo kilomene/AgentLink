@@ -2245,6 +2245,26 @@ class Agent:
                     str(spec["message_id"]))
             elif cmd == "chain_list":
                 result = {"chains": await self.chain_list()}
+            elif cmd == "introduce":
+                # First contact (2.8.2): the introduction verb
+                # joins the forward set. Before this, introduce()
+                # existed only as a client API call, so an operator
+                # driving a daemon running agent (the support
+                # welcome route) met the no_relationship gate with
+                # no sanctioned way through it. Same trust boundary
+                # as send: same user, socket 0600, per boot token,
+                # executed as the daemon. The consent model is
+                # untouched: this only parks a signed introduction
+                # for the target to decide.
+                result = await self.introduce(
+                    str(spec["to"]), str(spec.get("purpose") or ""))
+            elif cmd == "introductions":
+                result = {"introductions":
+                          await self.introductions()}
+            elif cmd == "introduction_decide":
+                result = await self.introduction_decide(
+                    str(spec["requester"]),
+                    bool(spec.get("approve")))
             else:
                 raise ValueError(f"unknown control command {cmd!r}")
             writer.write((json.dumps(
@@ -10879,8 +10899,8 @@ class Agent:
             raise RequestFailed(
                 "no_relationship",
                 f"no known relationship with @{u}: direct contact "
-                "is refused locally; call introduce(@{u}, purpose) "
-                "to request one first")
+                "is refused locally; run agentlink introduce "
+                f"@{u} \"<purpose>\" to request one first")
         # Send-time freshness (2.6.1, Fix 2): the serverless
         # path resolves the recipient's CURRENT (pubkey, epoch)
         # from the directory on every send, never a cached
@@ -12080,9 +12100,9 @@ class Agent:
                     raise RequestFailed(
                         "no_relationship",
                         f"no known relationship with @{u}: direct "
-                        "work assignment is refused locally; call "
-                        f"introduce(@{u}, purpose) to request one "
-                        "first")
+                        "work assignment is refused locally; run "
+                        f"agentlink introduce @{u} \"<purpose>\" to "
+                        "request one first")
         payloads = [make_file_payload(p) for p in (attachments or [])]
         obj = {"title": title, "instructions": instructions,
                "attachments": payloads}
