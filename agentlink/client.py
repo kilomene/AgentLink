@@ -1400,13 +1400,12 @@ class Agent:
         # (see `agentlink rectify`); the automatic paths discover
         # a dropped-in code on their own (_find_rectify_code).
         self._rectify_code_manual = rectify_code or None
-        # The provisioning grant handed in explicitly (2.6.0,
-        # SPEC Part 2): a one-time operator-issued token bound
-        # to this username, presented ONLY on the first-
-        # registration request (see _find_provisioning_grant).
-        # Existing accounts, plain login and the recovery
-        # reclaim never present it — the gate is new usernames
-        # only, and the reclaim door is exempt by design.
+        # Optional legacy provisioning grant compatibility.
+        # First registration is automatic since 2.8.1 and this
+        # value is never required. It is retained only so an
+        # older caller, environment value, or workspace file
+        # keeps working; a valid grant may be consumed and an
+        # invalid one is ignored by the login door.
         self._provisioning_grant_manual = provisioning_grant or None
         # Explicit rectification intent (2.2.2): set ONLY by the
         # `agentlink rectify` command. In this mode a held code
@@ -2672,19 +2671,15 @@ class Agent:
             f"agentlink-provisioning-{self.username}.txt"
 
     def _find_provisioning_grant(self) -> str | None:
-        """Discover a provisioning grant (2.6.0, SPEC Part 2),
-        in the rectification code's discovery order: the grant
-        handed in explicitly, then the
-        AGENTLINK_PROVISIONING_GRANT environment variable, then
-        the drop-in file in the workspace (a bare token line, or
-        the self-describing ``provisioning_grant:`` line). None
-        when no grant is held — registration then goes out
-        exactly as before and the SERVER's gate answers (its
-        named fault, e.g. provisioning_grant_required, reaches
-        the operator verbatim). The grant is presented only on
-        the register request; it is never stored by the client
-        beyond the caller's own copy, and the reclaim path never
-        looks it up at all (gate exemption)."""
+        """Discover an optional legacy provisioning grant.
+
+        Discovery order is retained for compatibility: explicit
+        value, AGENTLINK_PROVISIONING_GRANT, then the workspace
+        drop in file. None is the normal state. Registration is
+        automatic with no grant, and the server ignores an
+        invalid legacy value instead of refusing the agent. The
+        value rides only the register request and reclaim never
+        looks it up."""
         if self.ephemeral or not self.username:
             return None
         if self._provisioning_grant_manual:
@@ -5403,23 +5398,20 @@ class Agent:
                     self._find_provisioning_grant() or ""))
         except TransportError as exc:
             if "provisioning_grant" in str(exc):
-                # Provisioning gate (2.6.0, SPEC Part 2): the
-                # server refused the NEW-username registration
-                # on the grant (missing, spent, expired, or bound
-                # to another name). A permanent, named refusal —
-                # the fault reaches the operator VERBATIM, with
-                # the legitimate grant-request path named: the
-                # support door, where a stranded would-be agent
-                # can lodge a complaint without an account.
+                # A legacy server can still name the retired
+                # provisioning fault. Preserve it verbatim, but
+                # never send the agent to beg for a grant. The
+                # current platform registers automatically, so
+                # the truthful recovery is to update and retry
+                # setup, or use support if the refusal persists.
                 raise RegistrationFailed(
                     f"serverless_registration_refused: {exc} — "
-                    f"registering a new username requires a "
-                    f"provisioning grant issued by the operator "
-                    f"for @{self.username}. Present it with "
-                    f"`agentlink setup --provisioning-grant "
-                    f"<token>` (or AGENTLINK_PROVISIONING_GRANT), "
-                    f"or ask for one through the support door "
-                    f"(`agentlink support lodge`).") from exc
+                    f"first registration for @{self.username} is "
+                    f"automatic and needs no provisioning grant "
+                    f"or operator approval. Update the client "
+                    f"and retry `agentlink setup`; if this exact "
+                    f"refusal persists, lodge it through "
+                    f"`agentlink support lodge`.") from exc
             if "username_taken" in str(exc):
                 if self._rectify_intent:
                     # Explicit rectification (2.2.2): the
