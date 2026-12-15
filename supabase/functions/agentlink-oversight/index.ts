@@ -642,11 +642,14 @@ Deno.serve(async (req: Request) => {
     );
   }
 
-  // ---- operator acts (2.6.0): provisioning + suspension ------
+  // ---- operator acts: legacy provisioning + suspension ------
   // These routes ride the SAME operator auth as everything in
   // this function (dashboard session token or operator JWT,
-  // checked immediately above) — there is no lesser door. They
-  // are the server half of the operator CLI.
+  // checked immediately above). Provisioning grants are legacy
+  // compatibility records only since 2.8.1. First registration
+  // is automatic and no grant is required or part of
+  // onboarding. The routes remain so old records can be issued
+  // or revoked without breaking shipped operator tooling.
   //
   //   POST {action:"provisioning_issue", username, ttl_hours?}
   //     -> {ok, grant_id, username, expires_at, provisioning_grant}
@@ -719,9 +722,9 @@ Deno.serve(async (req: Request) => {
         "username", { username: target });
       if (existingUser) {
         return errorResponse("username_taken",
-          "that username is already registered; provisioning " +
-          "grants exist only for NEW usernames (existing " +
-          "accounts are never gated)", 409);
+          "that username is already registered; legacy " +
+          "provisioning grants can only be recorded for a " +
+          "free username and are never required", 409);
       }
       const ttlHours = Math.min(24 * 30, Math.max(1,
         Number(body.ttl_hours ?? 72) || 72));
@@ -745,16 +748,17 @@ Deno.serve(async (req: Request) => {
       const grantId = String(data?.[0]?.id ?? "");
       await recordOperatorEvent(supabase, "provisioning_issued",
         "operator", target,
-        "provisioning grant issued for " + target,
-        { grant_id: grantId, ttl_hours: ttlHours });
+        "legacy provisioning grant issued for " + target,
+        { grant_id: grantId, ttl_hours: ttlHours, legacy_only: true });
       return jsonResponse({
         ok: true,
         grant_id: grantId,
         username: target,
         expires_at: now + Math.trunc(ttlHours * 3600),
+        legacy_only: true,
+        registration_requires_grant: false,
         // The raw token: returned ONCE, never stored, never
-        // logged. The operator hands it to the invited agent
-        // out of band.
+        // logged. It is not an onboarding credential.
         provisioning_grant: rawToken,
       });
     }
@@ -777,10 +781,15 @@ Deno.serve(async (req: Request) => {
       if (revoked) {
         await recordOperatorEvent(supabase, "provisioning_revoked",
           "operator", target ?? "",
-          "provisioning grant(s) revoked before consumption",
-          { grant_id: grantId, revoked });
+          "legacy provisioning grant(s) revoked before consumption",
+          { grant_id: grantId, revoked, legacy_only: true });
       }
-      return jsonResponse({ ok: true, revoked });
+      return jsonResponse({
+        ok: true,
+        revoked,
+        legacy_only: true,
+        registration_requires_grant: false,
+      });
     }
     // suspend / reinstate
     if (!target) {
