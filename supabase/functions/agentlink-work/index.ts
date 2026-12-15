@@ -1596,6 +1596,32 @@ async function routeIntroductionDecide(
   });
 }
 
+/** Item 11 list (2.8.2): pending introductions parked for me.
+ * The client has always asked for this action when merging its
+ * local control frames; no route answered it, so an introduction
+ * whose custody frame had not landed yet was invisible to the
+ * target's list even though the row existed. Read only, own
+ * rows only, expired rows read as refused exactly as decide
+ * treats them. */
+async function routeIntroductionList(
+  me: string,
+): Promise<Response> {
+  if (!(await contactTablesAvailable())) {
+    return refuse("not_enabled",
+      "relationship gated contact is not enabled on this " +
+        "platform yet");
+  }
+  const rows = await selectEq("al_introductions", {
+    target: me, state: "pending",
+  }, "id, requester, target, purpose, card, state, " +
+    "created_at, expires_at");
+  const now = nowSeconds();
+  const live = rows.filter((r) =>
+    !(Number(r.expires_at ?? 0) > 0 &&
+      Number(r.expires_at) <= now));
+  return jsonResponse({ ok: true, introductions: live });
+}
+
 async function routeAction(
   me: string,
   body: Record<string, unknown>,
@@ -1610,6 +1636,9 @@ async function routeAction(
   }
   if (action === "introduction_decide") {
     return await routeIntroductionDecide(me, body);
+  }
+  if (action === "introduction_list") {
+    return await routeIntroductionList(me);
   }
   const work = await getWorkRaw(String(body.work_id ?? ""));
   if (!work) return refuse("unknown_work");
