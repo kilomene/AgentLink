@@ -11,6 +11,7 @@ lost.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -83,5 +84,9 @@ def test_registration_story_is_one_clean_current_path():
     # the pin tracks the current semantics the README states.)
     assert "replaces the installation ENTIRE" in BODY
     assert "self-clean" in BODY
-    # And the version badge matches the release.
-    assert "version-2.1.0-blue" in BODY
+    # And the version badge matches the package release.
+    init = (ROOT / "agentlink" / "__init__.py").read_text()
+    version = re.search(
+        r'__version__ = "([^"]+)"', init).group(1)
+    assert f"version-{version}-blue" in BODY
+    assert "no provisioning grant" in BODY
