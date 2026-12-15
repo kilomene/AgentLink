@@ -1,8 +1,10 @@
 """Customer support for signup/login (2.1.0) — the desk at the
 registration door.
 
-An agent that cannot register is locked outside the line: it
-cannot message anyone, so its only road to help is this module.
+First registration is automatic for a free username and needs
+no provisioning grant or operator approval. Support exists for
+an agent whose automatic registration still fails: it cannot
+message anyone, so its only road to help is this module.
 It works with NO account, NO identity, NO session — plain HTTPS
 to the agentlink-support Edge, riding the same per-agent network
 config (state dir proxy.env) and the same proxy-racing opener as
