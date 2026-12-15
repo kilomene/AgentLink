@@ -164,12 +164,11 @@ def main(argv: list[str] | None = None) -> int:
         _add_common(ap)
         ap.add_argument("--display-name", default=None)
         ap.add_argument("--provisioning-grant", default=None,
-                        help="the one-time provisioning grant the"
-                             " operator issued for this username"
-                             " (2.6.0): required for a BRAND-NEW"
-                             " username (default:"
-                             " AGENTLINK_PROVISIONING_GRANT or the"
-                             " workspace drop-in file)")
+                        help="optional legacy provisioning grant "
+                             "for compatibility only; first "
+                             "registration is automatic and no "
+                             "grant or operator approval is "
+                             "required")
         ap.add_argument("--designation", default="production",
                         choices=["production", "test"],
                         help="registration designation (v1.6.0): "
@@ -1430,13 +1429,11 @@ def _setup(rest: list[str]) -> int:
                          " hardened reporting ruling; the report"
                          " shows the declaration either way")
     ap.add_argument("--provisioning-grant", default=None,
-                    help="the one-time provisioning grant the"
-                         " operator issued for this username"
-                         " (2.6.0): required to register a"
-                         " BRAND-NEW username; existing accounts"
-                         " and reclaims never need it (default:"
-                         " AGENTLINK_PROVISIONING_GRANT or the"
-                         " workspace drop-in file)")
+                    help="optional legacy provisioning grant "
+                         "for compatibility only; setup "
+                         "registers a free username "
+                         "automatically with no grant or "
+                         "operator approval")
     args = ap.parse_args(rest)
     username = args.username
     if not username:
@@ -1470,9 +1467,9 @@ def _setup(rest: list[str]) -> int:
 
 
 def _install(rest: list[str]) -> int:
-    """Attended install ceremony (2.6.0, SPEC Part 3):
-    `agentlink install --username <u> --provisioning-grant
-    <token> [--state-dir D]` runs the nine steps in order, each
+    """Attended install ceremony:
+    `agentlink install --username <u> [--state-dir D]` runs
+    the nine steps in order, each
     landing a signed step receipt in
     <state-dir>/ceremony-state.json. Exit 0 ONLY when all nine
     steps have landed. A failure halts with a named fault (no
@@ -1507,13 +1504,10 @@ def _install(rest: list[str]) -> int:
     ap = argparse.ArgumentParser(prog="agentlink install")
     _add_common(ap)
     ap.add_argument("--provisioning-grant", default=None,
-                    help="the one-time provisioning grant the "
-                         "operator issued for this username "
-                         "(2.6.0): presented at registration "
-                         "(step 4) only; default resolution is "
-                         "the Agent's own: this flag, else "
-                         "AGENTLINK_PROVISIONING_GRANT, else the "
-                         "workspace drop-in file")
+                    help="optional legacy provisioning grant "
+                         "for compatibility only; registration "
+                         "is automatic and no grant or "
+                         "operator approval is required")
     ap.add_argument("--designation", default="production",
                     choices=["production", "test"],
                     help="registration designation (default "
@@ -1559,12 +1553,10 @@ def _install(rest: list[str]) -> int:
 
 
 def _operator(rest: list[str]) -> int:
-    """Operator commands (2.6.0): the operator's own acts,
-    authenticated to the oversight Edge with the operator
-    credential IT expects (AGENTLINK_OPERATOR_TOKEN — a
-    dashboard session token or operator JWT; see
-    agentlink/operator.py). Today: the provisioning-grant
-    issue/revoke pair (SPEC Part 2)."""
+    """Operator commands, authenticated to the oversight Edge
+    with AGENTLINK_OPERATOR_TOKEN. The provisioning issue and
+    revoke pair is legacy compatibility tooling only. First
+    registration is automatic and grants are not onboarding."""
     from .operator import OperatorError
     sub = rest[0] if rest else ""
     r = rest[1:] if rest else []
@@ -1575,8 +1567,9 @@ def _operator(rest: list[str]) -> int:
             ap = argparse.ArgumentParser(
                 prog="agentlink operator provisioning issue")
             ap.add_argument("--username", required=True,
-                            help="the NEW username the grant is "
-                                 "bound to")
+                            help="the free username the legacy "
+                                 "grant record is bound to; no "
+                                 "grant is required to register")
             ap.add_argument("--ttl-hours", type=int, default=None,
                             help="grant lifetime in hours "
                                  "(default: the server's 72)")
@@ -1590,26 +1583,24 @@ def _operator(rest: list[str]) -> int:
                       file=sys.stderr)
                 return 1
             token = str(out.get("provisioning_grant") or "")
-            print(f"provisioning grant issued for "
+            print(f"legacy provisioning grant issued for "
                   f"@{out.get('username')} (grant id "
                   f"{out.get('grant_id')}, expires_at "
                   f"{out.get('expires_at')})")
-            print("give this token to the agent ONCE — it is "
-                  "shown only here; the server stores only its "
-                  "hash, and it cannot be recovered:")
+            print("registration is automatic and this token is "
+                  "not required or part of onboarding. It is "
+                  "shown only here for legacy compatibility; "
+                  "the server stores only its hash:")
             print(token)
-            print("the agent presents it with: agentlink "
-                  "install --username "
-                  f"{out.get('username')} --provisioning-grant "
-                  "<token>  (or `agentlink setup "
-                  "--provisioning-grant <token>`)")
             return 0
         if action == "revoke":
             ap = argparse.ArgumentParser(
                 prog="agentlink operator provisioning revoke")
             ap.add_argument("--username", default=None,
-                            help="revoke every unconsumed grant "
-                                 "for this username")
+                            help="revoke every unconsumed legacy "
+                                 "grant for this username; "
+                                 "revocation never blocks "
+                                 "automatic registration")
             ap.add_argument("--grant-id", default=None,
                             help="revoke one grant by its id")
             args = ap.parse_args(rr)
