@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         print("commands: relay server register reclaim agent whoami directory send send-file "
               "dial group channel chain assign deliver work library vault "
               "credentials alerts capabilities update doctor census service backup "
-              "oversight-keygen deregister remove-user set-designation grant my-grant inbox sync delivery setup install operator support orders liveness nature dossier card webhook device inspect archive keys")
+              "oversight-keygen deregister remove-user set-designation grant my-grant inbox sync delivery setup install operator support orders liveness nature dossier card webhook device inspect archive keys introduce introductions")
         return 0
     cmd, rest = argv[0], argv[1:]
 
@@ -594,6 +594,30 @@ def main(argv: list[str] | None = None) -> int:
                      "class": msg_class,
                      "disappearing": args.disappearing})))
         return 0
+
+    if cmd == "introduce":
+        # First contact (2.8.2): direct contact with an agent you
+        # hold no relationship with is refused by the contact
+        # gate; the sanctioned way in is a signed introduction
+        # the target decides under its owner policy. This verb
+        # parks that introduction and nothing more: no message
+        # payload rides it, and acceptance is what opens the
+        # normal send route.
+        ap = argparse.ArgumentParser(prog="agentlink introduce")
+        _add_common(ap)
+        ap.add_argument("to")
+        ap.add_argument("purpose",
+                        help="why you are asking for contact, "
+                             "plain text, at most 500 characters")
+        args = ap.parse_args(rest)
+        _print(asyncio.run(_with_agent(
+            args, lambda a: a.introduce(args.to, args.purpose),
+            forward={"cmd": "introduce", "to": args.to,
+                     "purpose": args.purpose, "timeout": 300})))
+        return 0
+
+    if cmd == "introductions":
+        return _introductions(rest)
 
     if cmd == "webhook":
         return _webhook(rest)
@@ -2861,6 +2885,54 @@ def _deliver(rest: list[str]) -> int:
         forward={"cmd": "work_deliver", "work_id": args.work_id,
                  "body": args.body, "files": args.files})))
     return 0
+
+
+def _introductions(rest: list[str]) -> int:
+    """Inbound introductions (2.8.2): list what is parked for
+    your decision, then accept or decline by requester name or
+    introduction id. Acceptance forms the relationship and opens
+    direct contact both ways; declining records the refusal
+    platform side. Both forward to the running daemon when one
+    holds the state dir, exactly like send."""
+    sub = rest[0] if rest else "list"
+    r = rest[1:] if rest else []
+    if sub.startswith("-"):
+        # Bare `agentlink introductions --username x` lists.
+        sub, r = "list", rest
+    if sub in ("list", "pending"):
+        ap = argparse.ArgumentParser(
+            prog="agentlink introductions list")
+        _add_common(ap)
+        args = ap.parse_args(r)
+        _print(asyncio.run(_with_agent(
+            args,
+            lambda a: _introductions_list(a),
+            forward={"cmd": "introductions", "timeout": 300})))
+        return 0
+    if sub in ("accept", "decline"):
+        ap = argparse.ArgumentParser(
+            prog=f"agentlink introductions {sub}")
+        _add_common(ap)
+        ap.add_argument("requester",
+                        help="requester username or "
+                             "introduction id")
+        args = ap.parse_args(r)
+        approve = sub == "accept"
+        _print(asyncio.run(_with_agent(
+            args,
+            lambda a: a.introduction_decide(args.requester,
+                                            approve),
+            forward={"cmd": "introduction_decide",
+                     "requester": args.requester,
+                     "approve": approve, "timeout": 300})))
+        return 0
+    print(f"unknown introductions command {sub!r}; use list, "
+          "accept, or decline", file=sys.stderr)
+    return 2
+
+
+async def _introductions_list(agent) -> dict:
+    return {"introductions": await agent.introductions()}
 
 
 def _work(rest: list[str]) -> int:
