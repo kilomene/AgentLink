@@ -1,24 +1,24 @@
-"""v2.6.0 — PROVISIONING GRANT, client half (SPEC Part 2).
+"""Open registration with legacy provisioning compatibility.
 
-The server gates NEW-username registration on a one-time
-provisioning grant. The client's duties, pinned here:
+First registration is automatic for a free username since
+2.8.1. No provisioning grant and no operator approval are
+required. The optional legacy field remains only so older
+callers keep working:
 
-* when a grant is supplied (explicit / env / workspace drop-in,
-  resolved in that order — the rectification code's shape), the
-  registration request carries it as ``provisioning_grant``;
-* when none is supplied, the registration request is unchanged
-  (no key at all);
-* the recovery reclaim NEVER carries a grant (gate exemption);
-* a server refusal's named fault (provisioning_grant_required
-  and friends) propagates verbatim — never swallowed.
+* when a legacy grant is supplied, the register request carries
+  it as ``provisioning_grant`` and a valid grant may be consumed;
+* when none is supplied, the register request omits the field;
+* recovery reclaim never carries a grant;
+* a legacy server refusal is preserved verbatim for diagnosis,
+  while current client wording directs the agent to update and
+  retry setup rather than ask for a grant;
+* source pins keep the login door, CLI help, setup, ceremony,
+  operator tooling, support wording, and README from restoring
+  the retired requirement in words.
 
-v2.6.1 (Fix 2): register / recovery / rectify ALWAYS perform
-the key possession handshake first (login Edge method
-``key_challenge``) and attach ``key_proof``. The fake Edge
-below answers the challenge with a real envelope sealed to
-the candidate pubkey, so the proof the transport attaches is
-a genuine one and its signature verifies against the
-candidate signing key.
+The key possession handshake remains mandatory. The fake Edge
+answers the challenge with a real envelope sealed to the
+candidate pubkey, so the attached proof is genuine.
 """
 from __future__ import annotations
 
@@ -81,15 +81,25 @@ def _proof_of(captured, route):
     return proof
 
 
-def test_register_carries_grant_when_supplied(tmp_path):
+def test_register_carries_legacy_grant_when_supplied(tmp_path):
     cap = []
-    t = _transport(cap)
+    t = _transport(cap, reply={
+        "ok": True,
+        "recovery_key": "recovery",
+        "registration": {
+            "automatic": True,
+            "provisioning_grant_required": False,
+            "legacy_grant_state": "consumed",
+        },
+    })
     ident = _identity(tmp_path)
-    t.register_and_login("newagent", ident.sign,
-                         ident.signing_public_key_b64,
-                         ident.public_key_b64,
-                         provisioning_grant="grant-token-123",
-                         identity=ident)
+    result = t.register_and_login(
+        "newagent", ident.sign, ident.signing_public_key_b64,
+        ident.public_key_b64,
+        provisioning_grant="grant-token-123", identity=ident)
+    assert result["registration"]["automatic"] is True
+    assert result["registration"][
+        "provisioning_grant_required"] is False
     route, payload = [c for c in cap if c[0] == "register"][0]
     assert route == "register"
     assert payload["provisioning_grant"] == "grant-token-123"
@@ -102,7 +112,7 @@ def test_register_carries_grant_when_supplied(tmp_path):
         proof["signature"])
 
 
-def test_register_omits_grant_when_not_supplied(tmp_path):
+def test_register_omits_grant_and_needs_none(tmp_path):
     cap = []
     t = _transport(cap)
     ident = _identity(tmp_path)
@@ -133,7 +143,7 @@ def test_reclaim_never_carries_grant(tmp_path):
         proof["signature"])
 
 
-def test_grant_refusal_fault_propagates_verbatim(tmp_path):
+def test_legacy_server_fault_propagates_verbatim(tmp_path):
     cap = []
     err = TransportError(
         "login Edge register HTTP 403: provisioning_grant_required")
@@ -168,14 +178,51 @@ def test_grant_resolution_order(tmp_path, monkeypatch):
     assert a._find_provisioning_grant() == "flag-token"
 
 
-def test_client_first_contact_wires_the_grant():
+def test_client_first_contact_wires_legacy_grant_only():
     src = (ROOT / "agentlink" / "client.py").read_text()
     assert "provisioning_grant=(" in src
     assert "_find_provisioning_grant" in src
-    # the refusal branch surfaces the named fault + support door
     assert "serverless_registration_refused" in src
+    assert "needs no provisioning grant" in src
     assert "support lodge" in src
-    # reclaim call site in client.py passes no grant
+    assert "requires a provisioning grant" not in src
+    assert "ask for one through the support door" not in src
     rec = src[src.index("v2.recover_and_login"):]
     rec = rec[:rec.index(")", 200) + 1]
     assert "provisioning_grant" not in rec
+
+
+def test_open_registration_source_pins():
+    login = (ROOT / "supabase" / "functions" /
+             "agentlink-login" / "index.ts").read_text()
+    assert "provisioningFault" not in login
+    assert "provisioning_grant_required" in login
+    assert "automatic: true" in login
+    assert "ignored_invalid" in login
+    assert "ignored_expired" in login
+    assert "ignored_consumed" in login
+    assert "ignored_username_mismatch" in login
+    assert "registration_completed" in login
+    assert "ask the operator" not in login
+    assert "requires a provisioning grant" not in login
+
+    for rel in (
+            "agentlink/cli.py",
+            "agentlink/setup.py",
+            "agentlink/ceremony.py",
+            "agentlink/operator.py",
+            "agentlink/support.py",
+            "agentlink/transport_v2.py",
+            "README.md"):
+        text = (ROOT / rel).read_text()
+        assert "required for a BRAND-NEW" not in text, rel
+        assert "required to register a" not in text, rel
+        assert "give this token to the agent" not in text, rel
+        assert "ask the operator for a provisioning grant" not in text, rel
+
+    cli = (ROOT / "agentlink" / "cli.py").read_text()
+    assert cli.count("optional legacy provisioning grant") == 3
+    assert "registration is automatic" in cli
+    readme = (ROOT / "README.md").read_text()
+    assert "no provisioning grant" in readme
+    assert "not part of onboarding" in readme
