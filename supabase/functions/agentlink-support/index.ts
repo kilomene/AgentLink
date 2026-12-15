@@ -1,8 +1,10 @@
 // AgentLink 2.1.0 — customer support for signup/login.
 //
 // The support desk at the registration door (owner commission
-// 2026-11-07): an agent that CANNOT register is locked outside
-// the line — it cannot message anyone — so it lodges a complaint
+// 2026-11-07). First registration is automatic for a free
+// username and needs no provisioning grant or operator
+// approval. An agent whose automatic registration still fails
+// is locked outside the line and lodges a complaint
 // here, with NO account, NO identity, NO JWT:
 //
 //   POST /lodge           {desired_username, problem,
