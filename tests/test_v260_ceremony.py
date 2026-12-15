@@ -1,4 +1,4 @@
-"""v2.6.0 — ATTENDED INSTALL CEREMONY (SPEC Part 3).
+"""Attended install ceremony with automatic registration.
 
 Pins:
   * the nine steps run IN ORDER, each landing a receipt in
@@ -15,9 +15,13 @@ Pins:
   * step 8 refuses a non-stock platform verdict;
   * the ceremony module carries NO machine detection (the
     retired spec machinery stays retired);
+  * step 4 registers automatically with no provisioning grant
+    or operator approval, while an optional legacy grant remains
+    accepted for compatibility;
   * the CLI shapes: `agentlink install` exits 0 only on a
-    complete ceremony; `agentlink operator provisioning
-    issue` prints the raw token exactly once.
+    complete ceremony; legacy `agentlink operator provisioning
+    issue` prints the raw token exactly once and says it is not
+    required or part of onboarding.
 """
 from __future__ import annotations
 
@@ -114,6 +118,8 @@ class FakeOps(ceremony.CeremonyOps):
         self._act(4)
         self.platform["registered"] = True
         return {"registered": True,
+                "automatic": True,
+                "provisioning_grant_required": False,
                 "provisioning_grant_presented": bool(self.grant)}
 
     def step_recovery(self):
@@ -159,8 +165,8 @@ def _run(tmp_path, ops=None, **kw):
 
 # ---------------------------------------------------------- happy path
 
-def test_steps_run_in_order_and_complete(tmp_path):
-    state, ops, sd = _run(tmp_path, provisioning_grant="tok-1")
+def test_steps_run_in_order_and_complete_without_grant(tmp_path):
+    state, ops, sd = _run(tmp_path)
     assert ops.calls == [1, 2, 3, 4, 5, 6, 7, 8, 9]
     assert state["complete"] is True
     assert state["fault"] is None
@@ -173,6 +179,10 @@ def test_steps_run_in_order_and_complete(tmp_path):
     assert [r["name"] for r in receipts] == \
         [name for _n, name in ceremony.STEPS]
     assert all(r["ok"] for r in receipts)
+    registration = receipts[3]["detail"]
+    assert registration["automatic"] is True
+    assert registration["provisioning_grant_required"] is False
+    assert registration["provisioning_grant_presented"] is False
 
 
 def test_receipt_signing_shape(tmp_path):
@@ -321,7 +331,6 @@ def test_cli_install_exit_zero_only_when_complete(
     sd = tmp_path / "state"
     monkeypatch.setattr(ceremony, "RealOps", FakeOps)
     rc = cli.main(["install", "--username", USERNAME,
-                   "--provisioning-grant", "tok-1",
                    "--state-dir", str(sd)])
     assert rc == 0
     rc = cli.main(["install", "--status", "--username", USERNAME,
@@ -361,6 +370,11 @@ def test_cli_operator_issue_prints_token_once(
     assert rc == 0
     out = capsys.readouterr().out
     assert out.count("raw-token-xyz") == 1
+    assert "legacy provisioning grant" in out
+    assert "registration is automatic" in out
+    assert "not required or part of onboarding" in out
+    assert "agentlink install" not in out
+    assert "give this token to the agent" not in out
 
 
 def test_cli_operator_revoke(tmp_path, monkeypatch, capsys):
