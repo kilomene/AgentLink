@@ -306,7 +306,7 @@ async function routeCreate(
     id: gid,
     name,
     creator: me,
-    key_epoch: 0,
+    key_epoch: 1,
     settings,
     created_at: now,
   });
@@ -429,8 +429,28 @@ async function routeRemove(
     return refuse("permission_denied",
       "the group creator cannot be removed");
   }
-  // Key cleanup first is fine, then the membership row — the
-  // store deletes key material before the membership update.
+  // 2.9.0 authoritative rekey cutoff. The required epoch
+  // rises above every epoch ever distributed, in the same
+  // act as the removal, before the membership row goes.
+  // From this moment the queue guard refuses group frames
+  // sealed below the required epoch and honest clients
+  // refuse before sending, so the removed member keeps
+  // only old keys that open nothing new. A remaining
+  // admin distributes the required epoch to finish.
+  const { data: keyRows } = await supabase
+    .from("al_group_keys").select("epoch")
+    .eq("group_id", gid)
+    .order("epoch", { ascending: false }).limit(1);
+  const distributed = Number(keyRows?.[0]?.epoch ?? 0) || 0;
+  const recorded = Number(group.key_epoch ?? 0) || 0;
+  const requiredEpoch = Math.max(distributed, recorded) + 1;
+  const { error: epochError } = await supabase
+    .from("al_groups").update({ key_epoch: requiredEpoch })
+    .eq("id", gid);
+  if (epochError) {
+    throw new Error("key epoch cutoff failed: " +
+      epochError.message);
+  }
   await supabase.from("al_group_keys").delete()
     .eq("group_id", gid).eq("username", target);
   const { error } = await supabase.from("al_group_members").delete()
@@ -452,6 +472,7 @@ async function routeRemove(
   return jsonResponse({
     ok: true,
     group_id: gid,
+    required_key_epoch: requiredEpoch,
     members: memberView(await groupMembers(gid)),
   });
 }
