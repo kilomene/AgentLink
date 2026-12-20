@@ -528,6 +528,22 @@ def self_clean_install(install_dir, state_dir, version, *,
         except Exception:
             return {"cleaned": False, "version": version,
                     "reason": "no manifest available"}
+    # 2.9.0: self clean deletes files, so it obeys the same
+    # signature law as an update. An unsigned manifest,
+    # local or fetched, cleans nothing.
+    from .security import verify_manifest_signature
+    _pin = None
+    try:
+        _pin = str(json.loads((state_dir / "security.json")
+                              .read_text())
+                   .get("release_pubkey") or "") or None
+    except Exception:
+        _pin = None
+    if isinstance(manifest, dict) and not \
+            verify_manifest_signature(manifest, _pin):
+        return {"cleaned": False, "version": version,
+                "reason": "manifest signature missing or "
+                          "invalid; nothing cleaned"}
     if not isinstance(manifest, dict) \
             or manifest.get("version") != version \
             or not isinstance(manifest.get("files"), dict):
@@ -574,7 +590,8 @@ class Updater:
                  install_dir: str | Path | None = None,
                  state_dir: str | Path = "~/.agentlink",
                  current_version: str = __version__,
-                 census_guard=None):
+                 census_guard=None,
+                 trusted_pubkey: str | None = None):
         self.base = (base_url or os.environ.get("AGENTLINK_UPDATE_BASE")
                      or DEFAULT_UPDATE_BASE).rstrip("/")
         # install_dir = the directory that CONTAINS the agentlink package
@@ -592,6 +609,46 @@ class Updater:
         #: Raw bytes of the last manifest this instance fetched
         #: (v2.5.2 build attestation — see fetch_manifest).
         self._manifest_raw: bytes | None = None
+        # 2.9.0 signed releases: the trusted release public
+        # key is baked into the client (security.py). An
+        # owner who self hosts may pin a different key in
+        # the state directory security file under
+        # release_pubkey; that file is owner written local
+        # state, never feed data. Explicit constructor
+        # value wins for tooling and tests.
+        self.trusted_pubkey = trusted_pubkey
+        if not self.trusted_pubkey and (
+                self.base.startswith("file://")
+                or "://127.0.0.1" in self.base
+                or "://localhost" in self.base):
+            # Local development and test feeds may pin their
+            # own signing key by environment. A remote feed
+            # never can. The production feed trusts only
+            # the baked key or the owner security file pin.
+            pin = os.environ.get(
+                "AGENTLINK_RELEASE_PUBKEY", "").strip()
+            if pin:
+                self.trusted_pubkey = pin
+        if not self.trusted_pubkey:
+            try:
+                import json as _json
+                raw = _json.loads(
+                    (self.state_dir / "security.json")
+                    .read_text())
+                pin = str(raw.get("release_pubkey") or "")
+                if pin:
+                    self.trusted_pubkey = pin
+            except Exception:
+                pass
+
+    def _require_signed(self, manifest: dict) -> dict:
+        from .security import verify_manifest_signature
+        if not verify_manifest_signature(
+                manifest, self.trusted_pubkey):
+            raise UpdateError(
+                "update manifest signature missing or invalid; "
+                "refusing unsigned release feed")
+        return manifest
 
     def _record_installed_build(self, version: str,
                                   manifest_raw: bytes | None) -> None:
@@ -664,6 +721,9 @@ class Updater:
         manifest = json.loads(raw)
         if "version" not in manifest or "files" not in manifest:
             raise UpdateError("manifest missing version/files")
+        # Signature first, hashes second: no hash in an
+        # unsigned or badly signed manifest is ever trusted.
+        self._require_signed(manifest)
         # Build Integrity Attestation (v2.5.2): the EXACT bytes
         # are the build's definition — retain them so a landed
         # install can record the manifest it installed from
@@ -681,7 +741,8 @@ class Updater:
                 "files": len(manifest["files"])}
 
     def apply(self, manifest: dict | None = None, force: bool = False) -> dict:
-        manifest = manifest or self.fetch_manifest()
+        manifest = self._require_signed(
+            manifest or self.fetch_manifest())
         new_version = manifest["version"]
         if not force and _vtuple(new_version) <= _vtuple(self.current_version):
             return {"updated": False, "reason": "already up to date",
@@ -950,7 +1011,8 @@ class Updater:
         with ``prepared: True`` for finish_staged()/discard_staged(),
         or a no-op result (``prepared: False``, ``updated: False``).
         """
-        manifest = manifest or self.fetch_manifest()
+        manifest = self._require_signed(
+            manifest or self.fetch_manifest())
         new_version = manifest["version"]
         if not force and _vtuple(new_version) <= _vtuple(self.current_version):
             return {"prepared": False, "updated": False,
