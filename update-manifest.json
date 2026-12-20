@@ -1,7 +1,7 @@
 {
-  "version": "2.9.0",
+  "version": "2.9.1",
   "files": {
-    "agentlink/__init__.py": "87e2fece8eb5aef1ddb62bf4218ff963fce3f5aa19a2a816d03bc3f42a92ab43",
+    "agentlink/__init__.py": "b7443f5a940f25efed850138badffa9adca5466283d85f15255cae62999db396",
     "agentlink/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
     "agentlink/alerts_local.py": "c08cd95bfaf6f4e5968e3b4cc85c49d74c0b5b54f66e6120235e38b4078ca82d",
     "agentlink/archive.py": "f5803bf9716c660c453890afca570db7be24ecbbce50d27659a4b66c2e993cd6",
@@ -13,7 +13,7 @@
     "agentlink/card.py": "e994ddba3a913cfb6d9a092cf9a614fb7baa199e56a4e8dd67590a71dd56ab52",
     "agentlink/census.py": "2cb5d77c3ff78c226d1a2c3be37de1bf889c59c61bde57f30c940299c226b78b",
     "agentlink/ceremony.py": "0fb660d0af20822eb6b7d04c30256760b4a3db99f6f3fb1f8395168355f6dbee",
-    "agentlink/cli.py": "10b61c8ee427993671530f8e371b373ae439792663902932f7aea5afea64519e",
+    "agentlink/cli.py": "92a43746a534685877326ae61077255e476d3388556ffdeee6d2c410f8db6ade",
     "agentlink/client.py": "a64cba991e9e2fc4223997ab16e83fc8c617a23e74a9ec98339068ca1af6eb61",
     "agentlink/config.py": "e8b4637b2dbc5076bd3f8773df0f0a4880b69ffc781f81c949777bfb39c70f82",
     "agentlink/connectors.py": "c345a5d64dbec8c9e2cbbbc5ec06f1626a698354cb680e64432376fb8330e55e",
@@ -38,8 +38,8 @@
     "agentlink/setup.py": "d05e5e3ee74c9a947e6a5063538d582a3df7bb066c5420886a5fba576d0a8b4f",
     "agentlink/store.py": "37ca11431eb2abd0d18fdf2aea468936e52ae064ededf96bc658fbc777efee92",
     "agentlink/supabase_store.py": "de7c106c1ae4b18b57cb05e87bcda09009d4f21f88a65402a67d099b0422ad5d",
-    "agentlink/support.py": "dc6926394bcd3e32027f8a1f7d83349aa77405ed17b0d031b3ac5a405daa870c",
-    "agentlink/support_hook.py": "10febc55f38bfbd1a56fbbc49ba956862b8c7b5194e68e0e38c7022f659c8de4",
+    "agentlink/support.py": "06e5da297d28d4a55da981e4ed18aab8f278bfe153acc7c793615b1429ea8733",
+    "agentlink/support_hook.py": "184fe93f8df89730844255b4c865bd4ed7aeee0963e7b69d07a134dcb78637e2",
     "agentlink/timing.py": "aaebd2ee9bab9f177203d97ab0b2e115bdca79f827bce0c3972091e2ebae3769",
     "agentlink/transport_v2.py": "c8cbb5dbf922299f16732528312900fe783c6257affc572414e1dc90a7776994",
     "agentlink/updater.py": "acac28b941559031fa1c8c03fccaf89c8f01cb175ec862ae22a39eb1eef022ad",
@@ -49,6 +49,6 @@
   },
   "signature": {
     "alg": "ed25519",
-    "sig": "rRL7SFBFlPs3p5nNTxk4ypDdUTiICH3IXHa8tho/5Qf/rznbkak884MzbkLBvd84XnOAcX14+4AQeQ8QWx0DBA=="
+    "sig": "iD+6UDEfyOQhZYG8Zw5ARvLI56aT9F5IK3uFc9kESHWeXH9bFJ+CjZn6iM2GDbkWUc+Zxn6jDaugQVX4kbz/Bw=="
   }
 }
