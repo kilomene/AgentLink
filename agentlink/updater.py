@@ -32,6 +32,15 @@ timestamped rollback backup, identity/config/state never touched):
   daemon drives this from its own serve loop (see
   ``Agent._update_check_loop``) — no host cron is involved anywhere.
 
+Fleet reach (2.9.2): the daemon checker arms for every
+connected agent and the cadence helpers in this module spread
+checks across the fleet. The first check lands 15 to 315
+seconds after arming and later checks run every 15 to 20
+minutes, with the phase derived deterministically from the
+agent identity. The owner off switch is read again at every
+check through :meth:`Updater.prepare_auto_update`, before any
+fetch, so a running agent honors it without a restart.
+
 Mirror-purge (v2.0.11, owner's update-semantics ruling): an update
 REPLACES the install — it is not an overlay. After a successful
 swap (health check + census gate green), every on-disk file inside
@@ -121,6 +130,82 @@ def _fetch(url: str, timeout: float = 30.0) -> bytes:
 
 def _vtuple(v: str) -> tuple:
     return tuple(int(x) for x in v.split(".") if x.isdigit())
+
+
+# -- fleet reach cadence (2.9.2) -------------------------------------
+#
+# The signed feed only helps an agent that actually checks it, and
+# a fleet that checks in lockstep can stampede the feed. The
+# helpers below give every agent a stable phase derived from its
+# own identity seed, normally its username. The phase is
+# deterministic, so restarts do not reshuffle it and tests can
+# pin it exactly, while distinct agents spread across the whole
+# window. One manifest fetch per check is the entire steady cost.
+# Nothing here polls, and nothing here can shorten the base
+# cadence from agent controlled configuration. The interval
+# argument exists so the timing law stays the single source and
+# so a harness that pins that law sees proportional delays.
+
+def _jitter_fraction(seed, purpose: str) -> float:
+    """Stable fraction in the half open unit interval for one
+    agent seed and one purpose. Distinct purposes decorrelate
+    the first check phase from the steady phase."""
+    text = str(seed or "").strip() or "agentlink"
+    digest = hashlib.sha256(
+        f"agentlink update {purpose}\x00{text}".encode()).digest()
+    return int.from_bytes(digest[:8], "big") / float(1 << 64)
+
+
+def _cadence_interval(interval: float | None) -> float:
+    from . import timing
+    value = float(timing.UPDATE_CHECK_SECONDS
+                  if interval is None else interval)
+    if value <= 0:
+        raise ValueError("update check interval must be positive")
+    return value
+
+
+def update_jitter_seconds(seed,
+                          interval: float | None = None) -> float:
+    """Seconds added to the base cadence for this agent.
+
+    Production bounds are zero to ``timing.UPDATE_JITTER_SECONDS``.
+    A shorter pinned interval scales the window down to one third
+    of that interval, so the shape of the law survives in tests
+    without any agent facing knob."""
+    from . import timing
+    base = _cadence_interval(interval)
+    window = min(float(timing.UPDATE_JITTER_SECONDS), base / 3.0)
+    return _jitter_fraction(seed, "steady") * window
+
+
+def update_check_delay(seed,
+                       interval: float | None = None) -> float:
+    """Steady delay between automatic checks for this agent.
+
+    Production bounds are 15 to 20 minutes. The same agent gets
+    the same delay every cycle, which preserves the fleet phase
+    spread instead of letting phases drift back together."""
+    base = _cadence_interval(interval)
+    return base + update_jitter_seconds(seed, base)
+
+
+def first_update_check_delay(seed,
+                             interval: float | None = None) -> float:
+    """Delay before the first automatic check after arming.
+
+    Production bounds are 15 to 315 seconds. A connected older
+    agent therefore reaches the signed feed promptly, while a
+    mass restart spreads first manifest fetches across about
+    five minutes. A short lived one shot client that closes
+    inside the floor never fetches at all."""
+    from . import timing
+    base = _cadence_interval(interval)
+    span = min(float(timing.UPDATE_FIRST_CHECK_WINDOW_SECONDS),
+               base)
+    floor = min(float(timing.UPDATE_FIRST_CHECK_MIN_SECONDS),
+                span * 0.05)
+    return floor + _jitter_fraction(seed, "first") * span
 
 
 # -- mirror-purge + first-boot self-clean (v2.0.11) -----------------
@@ -1058,6 +1143,31 @@ class Updater:
                 "manifest": manifest,
                 "manifest_raw": self._manifest_raw}
 
+    def auto_update_enabled(self) -> bool:
+        """Owner off switch for the automatic path only. The
+        manual update paths stay available either way."""
+        from .config import self_update_enabled
+        return self_update_enabled(self.state_dir)
+
+    def prepare_auto_update(self) -> dict:
+        """Daemon phase one with the off switch honored at check
+        time, not only at arm time.
+
+        When auto update is off this returns before any fetch,
+        so turning it off on a running agent stops the very next
+        check and turning it back on needs no restart. When it
+        is on, the manifest signature is verified inside
+        :meth:`fetch_manifest` before any file hash is trusted,
+        then the staged tree is downloaded, hash verified and
+        smoke tested by :meth:`prepare_staged` without touching
+        the installed tree."""
+        if not self.auto_update_enabled():
+            return {"prepared": False, "updated": False,
+                    "disabled": True,
+                    "reason": "auto update off",
+                    "version": self.current_version}
+        return self.prepare_staged(self.fetch_manifest())
+
     def discard_staged(self, prepared: dict) -> None:
         """Throw away a prepared (staged, smoke-passed) tree without
         installing it — the daemon does this when the continuity
@@ -1133,6 +1243,29 @@ class Updater:
                     "error": f"manifest fetch failed: {exc}"}
         try:
             return self.apply_staged(manifest)
+        except UpdateError as exc:
+            return {"updated": False, "error": str(exc)}
+        except Exception as exc:
+            return {"updated": False,
+                    "error": f"{type(exc).__name__}: {exc}"}
+
+    def check_and_apply_auto_staged(self) -> dict:
+        """One automatic check tick in a single call, for
+        tooling and tests. The daemon drives the same path in
+        two phases so it can drain work between staging and
+        swapping. The off switch is honored before any fetch
+        and feed problems come back as an error field."""
+        try:
+            prepared = self.prepare_auto_update()
+        except UpdateError as exc:
+            return {"updated": False, "error": str(exc)}
+        except Exception as exc:
+            return {"updated": False,
+                    "error": f"{type(exc).__name__}: {exc}"}
+        if not prepared.get("prepared"):
+            return prepared
+        try:
+            return self.finish_staged(prepared)
         except UpdateError as exc:
             return {"updated": False, "error": str(exc)}
         except Exception as exc:
