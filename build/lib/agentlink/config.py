@@ -30,10 +30,6 @@ OVERSIGHT_PUBKEY_ENV_VAR = "AGENTLINK_OVERSIGHT_PUBKEY"
 SELF_UPDATE_ENV_VAR = "AGENTLINK_SELF_UPDATE"
 UPDATE_CHECK_SECONDS_ENV_VAR = "AGENTLINK_UPDATE_CHECK_SECONDS"
 
-
-SELF_UPDATE_ENV_VAR = "AGENTLINK_SELF_UPDATE"
-UPDATE_CHECK_SECONDS_ENV_VAR = "AGENTLINK_UPDATE_CHECK_SECONDS"
-
 log = logging.getLogger("agentlink.config")
 
 
@@ -55,8 +51,10 @@ def self_update_enabled(state_dir=None) -> bool:
 
 
 def resolve_update_check_seconds() -> float:
-    """Interval between in-daemon self-update checks: the hardcoded
-    law, ``timing.UPDATE_CHECK_SECONDS`` (900s). HARDENED CORE
+    """Base interval between automatic update checks: the hardcoded
+    law, ``timing.UPDATE_CHECK_SECONDS`` (900s). The per agent
+    spread on top of this base comes from the updater cadence
+    helpers and is equally outside agent control. HARDENED CORE
     (v1.2.0): ``AGENTLINK_UPDATE_CHECK_SECONDS`` in the agent's own
     environment is IGNORED — the interval can be neither stretched
     nor shrunk from the agent's config surface. (Test harnesses pin
