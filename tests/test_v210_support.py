@@ -19,6 +19,8 @@ from agentlink import support, support_hook
 
 @pytest.fixture(autouse=True)
 def no_supervision(monkeypatch):
+    monkeypatch.setenv("AGENTLINK_SUPPORT_EMAIL",
+                       "agent@example.com")
     monkeypatch.setattr(support_hook, "_try_systemd",
                         lambda rec: False)
     monkeypatch.setattr(support_hook, "_try_cron",
@@ -45,7 +47,7 @@ class FakeDesk:
                 "ticket_id": tid, "status": "open",
                 "resolution": None, "welcomed": False,
                 "desired_username": payload["desired_username"],
-                "claim_secret": payload["claim_secret"],
+                "email": payload["email"],
                 "attachments": []}
             return 200, {"ok": True, "ticket_id": tid,
                          "name_taken": False}
@@ -63,7 +65,7 @@ class FakeDesk:
         if url.endswith("/status"):
             t = self.tickets.get(payload["ticket_id"])
             if t is None or \
-                    t["claim_secret"] != payload["claim_secret"]:
+                    t["email"] != payload["email"]:
                 return 404, {"ok": False, "error": "not_found",
                              "detail": "no such ticket"}
             return 200, {"ok": True, **{
@@ -93,7 +95,7 @@ def test_lodge_records_ticket_and_installs_hook(desk, tmp_path):
     assert out["ticket_id"] == "ticket-0001"
     assert out["username"] == "newagent"
     recs = support.load_records(sd)
-    assert len(recs) == 1 and recs[0]["claim_secret"]
+    assert len(recs) == 1 and recs[0]["email"]
     mode = stat.S_IMODE(os.stat(
         sd / "support" / "tickets.json").st_mode)
     assert mode == 0o600
@@ -134,10 +136,10 @@ def test_lodge_with_attachment(desk, tmp_path):
     assert out["attachments"][0]["content_type"] == "text/plain"
 
 
-def test_status_wrong_secret_is_a_refusal(desk, tmp_path):
+def test_status_wrong_email_is_a_refusal(desk, tmp_path):
     out = support.lodge("stranded", "help", tmp_path / "s")
     with pytest.raises(support.SupportError) as ei:
-        support.poll_status(out["ticket_id"], "wrong-secret")
+        support.poll_status(out["ticket_id"], "wrong@example.com")
     assert ei.value.code == "not_found"
     mine = support.my_tickets(tmp_path / "s")
     assert mine[0]["status"] == "open"
@@ -211,7 +213,7 @@ class FakeDeps(support_hook.Deps):
         self.cleaned = []
         self.followups = []
 
-    def poll(self, ticket_id, claim_secret):
+    def poll(self, ticket_id, email):
         return self.statuses[ticket_id]
 
     def feed_version(self):
@@ -234,7 +236,7 @@ class FakeDeps(support_hook.Deps):
 
 
 def _record(tmp_path):
-    return {"ticket_id": "ticket-0001", "claim_secret": "sec",
+    return {"ticket_id": "ticket-0001", "email": "agent@example.com",
             "username": "stranded", "state_dir": str(tmp_path),
             "designation": "production", "grant": "ask",
             "attempts": 0, "waiting_streak": 0, "followups": []}
@@ -283,7 +285,7 @@ def test_hook_retires_when_ticket_closed(tmp_path):
 
 def test_hook_poll_error_is_not_terminal(tmp_path):
     class Boom(FakeDeps):
-        def poll(self, ticket_id, claim_secret):
+        def poll(self, ticket_id, email):
             raise ConnectionError("desk unreachable")
     deps = Boom(tmp_path, {})
     assert support_hook.cycle(_record(tmp_path), deps) == "error"
@@ -293,7 +295,7 @@ def test_hook_poll_error_is_not_terminal(tmp_path):
 def test_hook_follows_the_followups_fix(tmp_path):
     rec = _record(tmp_path)
     rec["followups"] = [{"ticket_id": "ticket-fu",
-                         "claim_secret": "sec2", "at": 1}]
+                         "email": "agent@example.com", "at": 1}]
     deps = FakeDeps(tmp_path, {
         "ticket-0001": {"status": "answered"},
         "ticket-fu": _fixed()})
