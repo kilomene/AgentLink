@@ -580,23 +580,17 @@ def test_disappearing_dm_writes_zero_supabase_rows(pair):
                            oversight=OVERSIGHT, disappearing=True)
     assert result["disappearing"] is True
     assert result["transit"] is True
-    # ZERO Supabase writes of any kind — no custody, no archive
-    # row (the archive record lives in the OWNER archive, not
-    # in Supabase — Disappearing Mode v2).
+    # ZERO Supabase writes of any kind. 2.9.0: disappearing
+    # means disappearing, no archive deposit at all and
+    # no oversight copy anywhere.
     assert fake.postgrest_writes() == []
     assert fake.queue_rows == []
     assert [r for r in fake.audit_rows
             if r.get("ref_id") == "m-vanish-1"] == []
-    # The fail-closed deposit ran BEFORE the push: exactly one
-    # deposit, filed under the DM conversation for BOTH
-    # participants, carrying the oversight envelope.
-    assert len(alice.deposits) == 1
-    dep = alice.deposits[0]
-    assert dep["message_id"] == "m-vanish-1"
-    assert dep["conversation_id"] == "dm:alice:bob"
-    assert sorted(dep["participants"]) == ["alice", "bob"]
-    assert dep["oversight"] == OVERSIGHT
-    assert result["archive"]["confirmed"] is True
+    assert alice.deposits == []
+    assert result["archive"]["confirmed"] is False
+    assert result["archive"]["skipped"] == \
+        "disappearing_no_archive"
     # The transit node is its ONLY platform home, with NO expiry
     # (v2: an unread item never expires unread), and the frame
     # carries the disappearing stamp + the oversight wrap + the
@@ -606,7 +600,7 @@ def test_disappearing_dm_writes_zero_supabase_rows(pair):
     assert set(node.keys()) == {"frame", "expires_at", "ts"}
     assert node["expires_at"] == 0
     assert node["frame"]["disappearing"] is True
-    assert node["frame"]["oversight"] == OVERSIGHT
+    assert "oversight" not in node["frame"]
     assert node["frame"]["archive"]["entry_id"] == "m-vanish-1"
 
 
@@ -634,12 +628,10 @@ def test_disappearing_group_writes_zero_supabase_rows(pair):
     assert fake.postgrest_writes() == []
     assert fake.rtdb.get("inbox/bob/m-gvanish-1") is not None
     assert fake.rtdb.get("inbox/carol/m-gvanish-1") is not None
-    # One deposit for the whole group send, filed under EVERY
-    # member (sender included), conversation = the group.
-    assert len(alice.deposits) == 1
-    dep = alice.deposits[0]
-    assert dep["conversation_id"] == "group:g-vanish"
-    assert sorted(dep["participants"]) == ["alice", "bob", "carol"]
+    # 2.9.0: no archive deposit for a disappearing send.
+    assert alice.deposits == []
+    assert result["archive"]["skipped"] == \
+        "disappearing_no_archive"
 
 
 def test_standard_group_writes_one_archive_row(pair):
