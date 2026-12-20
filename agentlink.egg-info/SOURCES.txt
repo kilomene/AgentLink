@@ -138,4 +138,5 @@ tests/test_v275_inspector.py
 tests/test_v280_security.py
 tests/test_v282_introduce_cli.py
 tests/test_v290_security.py
+tests/test_v291_support_id.py
 tests/test_workforce.py
