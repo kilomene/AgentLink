@@ -47,67 +47,45 @@ rules entirely; that path belongs to the Edge outbox tapper, never
 to an agent.
 
 =================================================================
-ACTIVENESS (2.3.0 — the owner-ratified connection-based ladder,
-2026-11-09; SUPERSEDES the 2026-11-05 hyper-sensitive 5s law,
-which the owner himself flagged as a quota-eater)
+ACTIVENESS (2.9.2 active only presence)
 =================================================================
 
-Presence is CONNECTION-based: the connection is the presence fact.
-Three presence signals ride the ONE node ``/presence/<user_key>``:
+Presence follows activity, never process existence. Login and
+listener setup leave the agent away. A task, an outbound message,
+or an inbound message or work item wakes it with one online write.
+When the idle window passes with no activity mark and no held
+task, one away write returns it to quiet. The stored away record
+uses the existing offline wire value because the deployed rules
+accept online and offline only. Readers in this module also accept
+a future stored away value and report it as away. Custody and the
+inbox and signal streams stay in place while quiet, so queued work
+wakes the agent without loss.
 
-(a) **Connection + disconnect.** The connect write (below) marks
-    the agent online; a CLEAN shutdown writes ``state: "offline"``
-    itself before exiting (``clear_presence``) — offline instantly,
-    at any beat age. Where a client holds the native Firebase SDK,
-    ``onDisconnect`` writes the same offline record server-side the
-    moment its socket dies. This REST client cannot register a
-    true ``onDisconnect`` (the REST API exposes no disconnect
-    hook); its honest bound for an UNCLEAN death (kill, freeze,
-    power loss) is the ladder: the last server-timestamped beat
-    ages out and every reader converges on "offline" within
-    SUSPECT_MAX_AGE_S + one read (~7 minutes). That bound — not
-    the old 15 seconds — is the trade the owner ratified when he
-    ordered the metronome stopped: presence costs almost nothing,
-    and unclean-death detection is minutes, not seconds.
+The heartbeat runs only while active. Its first beat waits one
+full beat interval after the online write, so an isolated burst
+inside the shorter idle window has no heartbeat write at all.
+Sustained activity crosses the beat interval and then beats every
+:data:`BEAT_INTERVAL_S` seconds from an independent thread. A
+clean shutdown writes offline. An unclean death ages through the
+ladder below.
 
-(b) **Heartbeat beats.** An explicit health-proof beat every
-    :data:`BEAT_INTERVAL_S` (180s), server-timestamped
-    (``{".sv": "timestamp"}``), from an INDEPENDENT thread owned
-    by this module — never from a message/work loop, so a stuck
-    worker cannot stop the beats (and a frozen process, whose
-    socket may linger, is caught precisely because its beats
-    stop). Beats touch RTDB ONLY: nothing periodic ever reaches
-    Edge or PostgREST — and since 2.3.0 nothing periodic reaches
-    Postgres either (the activeness mirror is deleted; presence
-    lives here alone).
+THE LADDER. :func:`activeness_state` in this module is the single
+source of truth for beat age::
 
-(c) **Connection metadata** on the same node: ``connected_at``
-    (server timestamp of the connect), ``client_version`` and
-    ``transport`` — written at connect, carried by every beat's
-    merged node.
-
-THE LADDER — :func:`activeness_state` in this module is the
-single source of truth::
-
+    stored away                                    -> "away"
     disconnect fired (stored offline)              -> "offline"
     beat age <= ONLINE_MAX_AGE_S  (240s)           -> "online"
     beat age <= SUSPECT_MAX_AGE_S (420s)           -> "suspect"
     older                                          -> "offline"
 
-"suspect" is a DISTINCT state, never folded into either side:
-the agent may be mid-reconnect; work must not be reassigned on
+"suspect" is a distinct state, never folded into either side.
+The agent may be mid reconnect. Work must not be reassigned on
 suspect alone.
 
-Scoped presence subscriptions: an agent watches ONLY its
-counterparties (DM partners, group/channel co-members, current
-assigners/assignees) — never the whole fleet; only the dashboard
-subscribes fleet-wide. :class:`ScopedPresenceWatcher` takes a
-provider callable returning the current counterparty username
-set and keeps one presence stream per counterparty path,
-re-scoping (adding/removing paths) whenever the provider's set
-changes. If quota math ever demands fan-out relief, the valve
-lives HERE, in this subscription layer — own-node beats are
-already at the ratified 180s cadence and are not a valve.
+Scoped presence subscriptions watch only counterparties. The
+watcher can pause every stream while its owner is quiet and can
+resume from the provider set on wake. Signal and inbox streams
+are separate wake paths and are not paused by presence quiet.
 """
 
 from __future__ import annotations
@@ -123,6 +101,7 @@ import urllib.request
 from . import proxycreds
 
 __all__ = [
+    "ActivityManager",
     "BEAT_INTERVAL_S",
     "DIGEST_EVERY_N_BEATS",
     "DIGEST_INTERVAL_S",
@@ -190,7 +169,7 @@ STREAM_READ_TIMEOUT_S = 90
 DIGEST_INTERVAL_S = 180
 DIGEST_EVERY_N_BEATS = DIGEST_INTERVAL_S // BEAT_INTERVAL_S
 
-ACTIVENESS_STATES = ("online", "suspect", "offline")
+ACTIVENESS_STATES = ("online", "away", "suspect", "offline")
 
 
 def activeness_state(beat_age_seconds, disconnect_fired: bool = False) -> str:
@@ -239,6 +218,8 @@ def activeness_of_record(record, now_ms: int | None = None,
     clean-close write); any other record is judged by beat age."""
     if not isinstance(record, dict):
         return "offline"
+    if record.get("state") == "away":
+        return "away"
     if record.get("state") == "offline":
         return "offline"
     ts_ms = _record_ts_ms(record)
@@ -253,6 +234,228 @@ def activeness_of_record(record, now_ms: int | None = None,
 def presence_is_online(record, now_ms: int | None = None) -> bool:
     """True only at the ladder's TOP rung — suspect is NOT online."""
     return activeness_of_record(record, now_ms=now_ms) == "online"
+
+
+class ActivityManager:
+    """Activity truth for one agent.
+
+    The manager starts quiet. ``mark_active`` wakes it once and
+    later marks only extend the idle deadline. A held mark keeps
+    the agent active until the matching ``end_activity`` call,
+    which is how a running message handler or work handler stays
+    online without periodic marks. The idle deadline starts when
+    the last hold ends or when the last plain mark lands.
+
+    Callbacks run outside the manager lock. A callback returning
+    ``False`` or raising leaves that transition unconfirmed. A
+    later mark retries an unconfirmed wake. The monitor retries
+    an unconfirmed quiet write after a bounded pause, because a
+    stored online record must not be left claiming activity.
+    """
+
+    def __init__(self, on_wake=None, on_quiet=None,
+                 idle_window_s: float = 150.0, clock=None):
+        self._on_wake = on_wake
+        self._on_quiet = on_quiet
+        self._idle_window_s = max(0.001, float(idle_window_s))
+        self._clock = clock or time.monotonic
+        self._cond = threading.Condition()
+        self._transition_lock = threading.RLock()
+        self._active = False
+        self._stopped = False
+        self._wake_confirmed = True
+        self._quiet_confirmed = True
+        self._last_activity_at = 0.0
+        self._last_reason = ""
+        self._holds = {}
+        self._monitor = None
+        self._marks = 0
+        self._wakes = 0
+        self._quiets = 0
+        self._last_error = ""
+
+    @property
+    def idle_window_s(self) -> float:
+        with self._cond:
+            return self._idle_window_s
+
+    def set_idle_window(self, seconds: float) -> None:
+        """Change the quiet window. Tests use this to scale time
+        without changing the production constant."""
+        with self._cond:
+            self._idle_window_s = max(0.001, float(seconds))
+            self._cond.notify_all()
+
+    @property
+    def is_active(self) -> bool:
+        with self._cond:
+            return self._active
+
+    @property
+    def state(self) -> str:
+        return "online" if self.is_active else "away"
+
+    def diagnostics(self) -> dict:
+        with self._cond:
+            return {
+                "state": "online" if self._active else "away",
+                "active": self._active,
+                "idle_window_s": self._idle_window_s,
+                "marks": self._marks,
+                "wakes": self._wakes,
+                "quiets": self._quiets,
+                "holds": sum(self._holds.values()),
+                "last_reason": self._last_reason,
+                "last_activity_at": self._last_activity_at,
+                "wake_confirmed": self._wake_confirmed,
+                "quiet_confirmed": self._quiet_confirmed,
+                "last_error": self._last_error,
+            }
+
+    def _ensure_monitor_locked(self) -> None:
+        if self._monitor is not None and self._monitor.is_alive():
+            return
+        self._monitor = threading.Thread(
+            target=self._monitor_loop,
+            name="agentlink-activity", daemon=True)
+        self._monitor.start()
+
+    def _call(self, callback, reason: str) -> bool:
+        if callback is None:
+            return True
+        try:
+            return callback(reason) is not False
+        except Exception as exc:
+            with self._cond:
+                self._last_error = str(exc)
+            return False
+
+    def _run_transition(self, kind: str, reason: str) -> bool:
+        """Run one wake or quiet callback in transition order.
+        A concurrent duplicate mark waits here and then sees the
+        confirmed state, so it cannot write online twice."""
+        with self._transition_lock:
+            with self._cond:
+                if kind == "wake" and (not self._active
+                                       or self._wake_confirmed):
+                    return True
+                if kind == "quiet" and (self._active
+                                        or self._quiet_confirmed):
+                    return True
+            callback = self._on_wake if kind == "wake" else self._on_quiet
+            confirmed = self._call(callback, reason)
+            with self._cond:
+                if kind == "wake" and self._active:
+                    self._wake_confirmed = confirmed
+                if kind == "quiet" and not self._active:
+                    self._quiet_confirmed = confirmed
+                self._cond.notify_all()
+            return confirmed
+
+    def mark_active(self, reason: str = "activity",
+                    hold: bool = False) -> bool:
+        """Wake or extend activity. Returns True when this call
+        crossed from quiet to active or retried a failed wake."""
+        reason = str(reason or "activity")
+        with self._cond:
+            self._stopped = False
+            self._marks += 1
+            self._last_reason = reason
+            self._last_activity_at = self._clock()
+            if hold:
+                self._holds[reason] = self._holds.get(reason, 0) + 1
+            wake_needed = (not self._active
+                           or not self._wake_confirmed)
+            if not self._active:
+                self._active = True
+                self._wakes += 1
+                self._wake_confirmed = False
+                self._quiet_confirmed = True
+            self._ensure_monitor_locked()
+            self._cond.notify_all()
+        if wake_needed:
+            self._run_transition("wake", reason)
+            return True
+        return False
+
+    def end_activity(self, reason: str = "activity") -> None:
+        """End one held activity and start the idle window."""
+        reason = str(reason or "activity")
+        with self._cond:
+            count = self._holds.get(reason, 0)
+            if count <= 1:
+                self._holds.pop(reason, None)
+            else:
+                self._holds[reason] = count - 1
+            if self._active:
+                self._last_reason = reason
+                self._last_activity_at = self._clock()
+            self._cond.notify_all()
+
+    def force_quiet(self, reason: str = "quiet") -> bool:
+        """Return to quiet now, for shutdown or an explicit
+        local stop. The quiet callback runs once per crossing."""
+        with self._cond:
+            if not self._active and self._quiet_confirmed:
+                return False
+            self._active = False
+            self._holds.clear()
+            self._quiets += 1
+            self._quiet_confirmed = False
+            self._last_reason = str(reason or "quiet")
+            self._cond.notify_all()
+        self._run_transition("quiet", self._last_reason)
+        return True
+
+    def stop(self) -> None:
+        """Stop the monitor without firing the quiet callback.
+        Shutdown owns its own offline write."""
+        with self._cond:
+            self._stopped = True
+            self._active = False
+            self._holds.clear()
+            self._cond.notify_all()
+        monitor = self._monitor
+        if monitor is not None and monitor is not threading.current_thread():
+            monitor.join(timeout=2.0)
+
+    def _monitor_loop(self) -> None:
+        while True:
+            quiet_reason = None
+            with self._cond:
+                while True:
+                    if self._stopped:
+                        if self._monitor is threading.current_thread():
+                            self._monitor = None
+                        return
+                    if not self._active:
+                        if self._quiet_confirmed:
+                            if self._monitor is threading.current_thread():
+                                self._monitor = None
+                            return
+                        wait_s = min(5.0, self._idle_window_s)
+                        self._cond.wait(wait_s)
+                        if (not self._stopped and not self._active
+                                and not self._quiet_confirmed):
+                            quiet_reason = self._last_reason or "quiet"
+                            break
+                        continue
+                    if self._holds:
+                        self._cond.wait()
+                        continue
+                    deadline = (self._last_activity_at
+                                + self._idle_window_s)
+                    remaining = deadline - self._clock()
+                    if remaining > 0:
+                        self._cond.wait(remaining)
+                        continue
+                    self._active = False
+                    self._quiets += 1
+                    self._quiet_confirmed = False
+                    quiet_reason = "idle"
+                    self._last_reason = quiet_reason
+                    break
+            self._run_transition("quiet", quiet_reason)
 
 
 def build_counterparty_set(dm_peers=(), group_members=(),
@@ -499,6 +702,16 @@ class DoorbellClient:
         self._hb_last_ok = 0.0  # time.monotonic() of last good beat
         self._hb_state = "offline"
         self._hb_lock = threading.Lock()
+        # Presence write accounting for quota proof. Counts land
+        # only after a write succeeds, so diagnostics never claim
+        # a refused or failed write as spent quota.
+        self._presence_write_counts = {
+            "online": 0, "away": 0, "offline": 0,
+            "beat": 0, "digest": 0, "total": 0}
+        self._presence_count_lock = threading.Lock()
+        # One ordering lock for presence writes. A beat already
+        # in flight must land before an away write, never after.
+        self._presence_write_lock = threading.Lock()
 
     # -- token exchange ------------------------------------------------
     def set_custom_token(self, custom_token: str) -> None:
@@ -645,13 +858,45 @@ class DoorbellClient:
         except Exception:
             return None
 
-    # -- presence: connect / beat / disconnect -------------------------
+    # -- presence: wake / beat / quiet / disconnect -------------------
+    def _count_presence_write(self, kind: str) -> None:
+        with self._presence_count_lock:
+            self._presence_write_counts[kind] = (
+                self._presence_write_counts.get(kind, 0) + 1)
+            self._presence_write_counts["total"] += 1
+
+    def presence_write_counts(self) -> dict:
+        """Successful presence and digest writes by kind."""
+        with self._presence_count_lock:
+            return dict(self._presence_write_counts)
+
+    def presence_diagnostics(self) -> dict:
+        return {
+            "state": self.heartbeat_state,
+            "heartbeat_running": self.heartbeat_running,
+            "write_counts": self.presence_write_counts(),
+        }
+
+    def prepare_presence(self, username: str,
+                         client_version: str = "",
+                         transport: str = "serverless-rest") -> None:
+        """Record session metadata without claiming online.
+        Login uses this, then writes away once to clear any stale
+        online record left by an earlier process."""
+        self._presence_meta = {
+            "client_version": str(client_version or ""),
+            "transport": str(transport or "")}
+        with self._hb_lock:
+            self._hb_username = str(username)
+            if self._hb_state == "offline":
+                self._hb_state = "away"
+
     def set_presence(self, username: str, client_version: str = "",
                      transport: str = "serverless-rest") -> dict:
-        """Connect write — signals (a)+(c): the full presence node
-        {state: online, ts, connected_at (both server-timestamped),
-        client_version, transport}. Also arms this client's local
-        ladder at "online" with the beat clock starting now."""
+        """Wake write. The full presence node carries online,
+        server timestamps, client version, and transport. The
+        local beat clock starts now, so the first heartbeat is
+        due one interval later rather than at once."""
         self._presence_meta = {"client_version": str(client_version or ""),
                                "transport": str(transport or "")}
         payload = {"state": "online",
@@ -659,7 +904,9 @@ class DoorbellClient:
                    "connected_at": {".sv": "timestamp"},
                    "client_version": self._presence_meta["client_version"],
                    "transport": self._presence_meta["transport"]}
-        self._rest("PUT", f"presence/{user_key(username)}", payload)
+        with self._presence_write_lock:
+            self._rest("PUT", f"presence/{user_key(username)}", payload)
+            self._count_presence_write("online")
         with self._hb_lock:
             self._hb_last_ok = time.monotonic()
             self._hb_state = "online"
@@ -673,9 +920,12 @@ class DoorbellClient:
         ladder ages from the last LANDED beat, never from an
         attempted one)."""
         payload = {"state": "online", "ts": {".sv": "timestamp"}}
-        self._rest("PATCH", f"presence/{user_key(username)}", payload)
+        with self._presence_write_lock:
+            self._rest("PATCH", f"presence/{user_key(username)}", payload)
+            self._count_presence_write("beat")
         with self._hb_lock:
             self._hb_last_ok = time.monotonic()
+            self._hb_state = "online"
         return payload
 
     def beat_digest(self, username: str) -> dict:
@@ -689,7 +939,27 @@ class DoorbellClient:
                    "ts": {".sv": "timestamp"},
                    "client_version": self._presence_meta["client_version"],
                    "transport": self._presence_meta["transport"]}
-        self._rest("PATCH", f"digest/{user_key(username)}", payload)
+        with self._presence_write_lock:
+            self._rest("PATCH", f"digest/{user_key(username)}", payload)
+            self._count_presence_write("digest")
+        return payload
+
+    def set_away_presence(self, username: str) -> dict:
+        """Quiet write. Local truth is away. The wire value is
+        offline because deployed database rules accept online
+        and offline only, and away must never fail validation.
+        Readers therefore see offline truthfully while custody
+        and wake streams remain ready."""
+        payload = {"state": "offline",
+                   "ts": {".sv": "timestamp"},
+                   "connected_at": {".sv": "timestamp"},
+                   "client_version": self._presence_meta["client_version"],
+                   "transport": self._presence_meta["transport"]}
+        with self._presence_write_lock:
+            self._rest("PUT", f"presence/{user_key(username)}", payload)
+            self._count_presence_write("away")
+        with self._hb_lock:
+            self._hb_state = "away"
         return payload
 
     def clear_presence(self, username: str) -> dict:
@@ -701,7 +971,9 @@ class DoorbellClient:
                    "connected_at": {".sv": "timestamp"},
                    "client_version": self._presence_meta["client_version"],
                    "transport": self._presence_meta["transport"]}
-        self._rest("PUT", f"presence/{user_key(username)}", payload)
+        with self._presence_write_lock:
+            self._rest("PUT", f"presence/{user_key(username)}", payload)
+            self._count_presence_write("offline")
         with self._hb_lock:
             self._hb_state = "offline"
         return payload
@@ -729,7 +1001,8 @@ class DoorbellClient:
         return self._hb_thread is not None and self._hb_thread.is_alive()
 
     def start_heartbeat(self, username: str, interval_s: float = None,
-                        on_beat=None, on_transition=None) -> threading.Thread:
+                        on_beat=None, on_transition=None,
+                        digest_enabled: bool = True) -> threading.Thread:
         """Start the beat loop on its OWN daemon thread.
 
         Independence is structural: the loop lives here, iterates
@@ -740,20 +1013,25 @@ class DoorbellClient:
         health-proof cadence); the override exists ONLY so
         drills/tests can scale virtual time — production callers
         pass nothing. ``on_beat(ok)`` fires per attempt;
-        ``on_transition(state)`` fires when MY ladder state changes
-        (the transport tracks transitions locally — since 2.3.0
-        no Supabase mirror hangs on it; presence is Firebase-only).
-        Beats themselves touch RTDB only.
+        ``on_transition(state)`` fires when the local ladder
+        state changes. Active only transport wiring passes
+        ``digest_enabled=False`` because raw presence streams now
+        pause while quiet and resume on wake, so a second digest
+        write per beat would be pure quota cost. The first beat
+        waits one interval. The wake write already proved life.
         """
         self.stop_heartbeat(fire_offline=False)
-        self._hb_stop = threading.Event()
+        stop_event = threading.Event()
+        self._hb_stop = stop_event
         self._hb_username = str(username)
         interval = BEAT_INTERVAL_S if interval_s is None \
             else float(interval_s)
 
         def _loop():
             beats = 0
-            while not self._hb_stop.is_set():
+            if stop_event.wait(interval):
+                return
+            while not stop_event.is_set():
                 ok = True
                 try:
                     self.beat_presence(self._hb_username)
@@ -761,7 +1039,8 @@ class DoorbellClient:
                     ok = False
                 if ok:
                     beats += 1
-                    if beats % DIGEST_EVERY_N_BEATS == 0:
+                    if digest_enabled and \
+                            beats % DIGEST_EVERY_N_BEATS == 0:
                         # Fan-out valve: refresh my digest node on
                         # its coalesced cadence. Fail-soft — a missed
                         # digest never fails the beat itself.
@@ -769,6 +1048,8 @@ class DoorbellClient:
                             self.beat_digest(self._hb_username)
                         except Exception:
                             pass
+                if stop_event.is_set():
+                    return
                 if on_beat is not None:
                     try:
                         on_beat(ok)
@@ -788,7 +1069,7 @@ class DoorbellClient:
                             on_transition(state)
                         except Exception:
                             pass
-                self._hb_stop.wait(interval)
+                stop_event.wait(interval)
 
         self._hb_thread = threading.Thread(
             target=_loop, name="agentlink-heartbeat", daemon=True)
@@ -1065,7 +1346,8 @@ class ScopedPresenceWatcher:
     """
 
     def __init__(self, client: DoorbellClient, provider, on_change,
-                 fanout: str = "presence", critical=None):
+                 fanout: str = "presence", critical=None,
+                 paused: bool = False):
         if fanout not in ("presence", "digest"):
             raise ValueError(f"unknown fanout mode {fanout!r}")
         self._client = client
@@ -1075,11 +1357,20 @@ class ScopedPresenceWatcher:
         self._critical = {str(u) for u in (critical or set())}
         self._threads = {}  # username -> (stop_event, thread)
         self._lock = threading.Lock()
+        self._paused = bool(paused)
+        self._paused_usernames = set()
+        self._refresh_dirty = bool(paused)
+        self._retained_known = False
 
     def _path_for(self, username: str) -> str:
         if self._fanout == "digest" and username not in self._critical:
             return f"digest/{user_key(username)}"
         return f"presence/{user_key(username)}"
+
+    @property
+    def paused(self) -> bool:
+        with self._lock:
+            return self._paused
 
     def subscribed_usernames(self) -> set:
         with self._lock:
@@ -1108,26 +1399,73 @@ class ScopedPresenceWatcher:
             pass  # a dead counterparty stream is that peer's
             # ladder problem (its beats age out), never a crash here
 
+    def _start_locked(self, username: str) -> None:
+        stop_event = threading.Event()
+        thread = threading.Thread(
+            target=self._run_user, args=(username, stop_event),
+            name=f"agentlink-presence-{username}", daemon=True)
+        self._threads[username] = (stop_event, thread)
+        thread.start()
+
     def refresh(self) -> set:
         """Re-scope subscriptions to the provider's current set.
-        Returns the live username set after the diff."""
+        Returns the live username set after the diff. While
+        paused, refresh only marks the retained set dirty. It
+        opens no stream and calls no provider."""
+        if self.paused:
+            with self._lock:
+                self._refresh_dirty = True
+            return set()
         desired = {str(u) for u in (self._provider() or set()) if u}
         with self._lock:
+            if self._paused:
+                return set()
             current = set(self._threads.keys())
             for username in current - desired:
                 stop_event, _t = self._threads.pop(username)
                 stop_event.set()
             for username in desired - current:
-                stop_event = threading.Event()
-                thread = threading.Thread(
-                    target=self._run_user, args=(username, stop_event),
-                    name=f"agentlink-presence-{username}", daemon=True)
-                self._threads[username] = (stop_event, thread)
-                thread.start()
+                self._start_locked(username)
+            self._paused_usernames = set(desired)
+            self._refresh_dirty = False
+            self._retained_known = True
             return set(self._threads.keys())
+
+    def pause(self) -> None:
+        """Close every counterparty stream while quiet. The
+        provider and callback stay wired for resume. A stream
+        thread notices its stop event on the next stream line,
+        which is the same bound the existing close path has."""
+        with self._lock:
+            self._paused = True
+            self._paused_usernames = set(self._threads.keys())
+            threads = list(self._threads.values())
+            self._threads.clear()
+        for stop_event, _t in threads:
+            stop_event.set()
+
+    def resume(self) -> set:
+        """Reopen scoped streams. The retained set is reused
+        when nothing marked it dirty, so wake does not repeat
+        provider reads. Each stream snapshot reports the peer
+        record as it now stands."""
+        with self._lock:
+            self._paused = False
+            dirty = self._refresh_dirty
+            retained = set(self._paused_usernames)
+            if not dirty and self._retained_known:
+                for username in retained:
+                    if username not in self._threads:
+                        self._start_locked(username)
+                return set(self._threads.keys())
+        return self.refresh()
 
     def close(self) -> None:
         with self._lock:
+            self._paused = True
+            self._paused_usernames = set()
+            self._refresh_dirty = True
+            self._retained_known = False
             threads = list(self._threads.values())
             self._threads.clear()
         for stop_event, _t in threads:
