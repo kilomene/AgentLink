@@ -1167,6 +1167,7 @@ class Agent:
         provisioning_grant: str | None = None,
         rectify_code: str | None = None,
         rectify_intent: bool = False,
+        recovery_only: bool = False,
         connectors: list | None = None,
         transport: str | None = None,
         serverless_config: ServerlessConfig | None = None,
@@ -1415,6 +1416,8 @@ class Agent:
         # while the code sat unburned server-side, no rebind
         # happened and no new recovery key existed).
         self._rectify_intent = bool(rectify_intent)
+        self._recovery_only = bool(recovery_only)
+        self.recovery_result: dict | None = None
         # Which ceremony opened this session (2.2.2) — the
         # truthful-reporting record the rectify command's report
         # is built from: "registered", "recovered", "rectified",
@@ -2581,7 +2584,10 @@ class Agent:
         return self.state_dir / f"recovery-{self.username}.json"
 
     def _recovery_workspace_path(self) -> Path:
-        return self.workspace / f"agentlink-recovery-{self.username}.txt"
+        workspace = getattr(self, "workspace", None)
+        if not workspace:
+            workspace = getattr(self, "state_dir", ".")
+        return Path(workspace) / f"agentlink-recovery-{self.username}.txt"
 
     def _save_recovery_key(self, key: str) -> None:
         """Persist an issued recovery key in exactly one
@@ -4907,15 +4913,67 @@ class Agent:
             "workspace file.", self.username)
 
     def _v2_fanout(self) -> str:
-        """Presence subscription fan-out for the daemon wiring:
-        "digest" by default (the Phase 1 quota valve — peer
-        records ride 30s-coalesced digest nodes; activeness-
-        critical work counterparties stay on raw presence).
-        AGENTLINK_PRESENCE_FANOUT=presence selects raw streams
-        for every counterparty (small-fleet mode)."""
+        """Presence subscription fanout for daemon wiring. Raw
+        presence is the active only default. Records now change
+        on wake and quiet rather than every beat, and watcher
+        streams pause while this agent is quiet. A digest write
+        beside every presence write would add quota cost with
+        no truth gain. The environment override remains for a
+        fleet that still maintains digest records."""
         mode = str(os.environ.get("AGENTLINK_PRESENCE_FANOUT")
-                   or "digest").strip().lower()
-        return mode if mode in ("presence", "digest") else "digest"
+                   or "presence").strip().lower()
+        return mode if mode in ("presence", "digest") else "presence"
+
+    def _mark_active(self, reason: str = "activity",
+                     hold: bool = False) -> None:
+        """Wake active only presence through the transport.
+        Safe on the relay path and with older transport doubles.
+        Presence failure never blocks the message or task."""
+        v2 = self._v2
+        marker = getattr(v2, "mark_active", None) if v2 else None
+        if callable(marker):
+            try:
+                marker(reason, hold=hold)
+            except TypeError:
+                try:
+                    marker(reason)
+                except Exception:
+                    pass
+            except Exception:
+                pass
+
+    def _end_activity(self, reason: str = "activity") -> None:
+        v2 = self._v2
+        ender = getattr(v2, "end_activity", None) if v2 else None
+        if callable(ender):
+            try:
+                ender(reason)
+            except Exception:
+                pass
+
+    def _mark_inbound_frame(self, frame: dict) -> None:
+        frame = frame or {}
+        work = frame.get("work") if isinstance(
+            frame.get("work"), dict) else {}
+        key = str(frame.get("id") or frame.get("message_id") or
+                  frame.get("work_id") or work.get("id") or "")
+        if key:
+            seen = getattr(self, "_activity_seen_frames", None)
+            if seen is None:
+                seen = self._activity_seen_frames = set()
+            if key in seen:
+                return
+            seen.add(key)
+            if len(seen) > 5000:
+                seen.clear()
+                seen.add(key)
+        ftype = str(frame.get("type") or "")
+        if ftype in ("work_assigned", "work_update",
+                     "work_progress", "work_checkpoint",
+                     "admission_request", "introduction"):
+            self._mark_active("inbound_work")
+        elif ftype:
+            self._mark_active("inbound_message")
 
     def _v2_critical_set(self) -> set:
         """Activeness-critical counterparties (the watcher's raw-
@@ -4993,6 +5051,7 @@ class Agent:
         _process_message exactly as on the relay path (the
         mailbox claim makes signal + slow-sync double-delivery
         exactly-once, as the relay's re-offer already was)."""
+        self._mark_inbound_frame(frame)
         loop = self._v2_loop
         if loop is None or loop.is_closed():
             return
@@ -5083,9 +5142,8 @@ class Agent:
         relay path's _ping_loop writes heartbeat-<username>.txt
         every HEARTBEAT_SECONDS — the stamp the host watchdog
         reads (a stale stamp = a hung process = death). The
-        NETWORK heartbeat is the doorbell's own thread (180s
-        health beats since 2.3.0, started by transport login,
-        independent of every loop here); this task maintains only
+        NETWORK heartbeat is the doorbell thread and runs only
+        during activity. This task maintains only
         the local stamp contract so host supervision behaves
         identically on both transports."""
         stamp = self.state_dir / f"heartbeat-{self.username}.txt"
@@ -5305,7 +5363,12 @@ class Agent:
                     pubs["sign_pub"], pubs["pubkey"],
                     _package_version(),
                     decision_link=self._declared_link_sent,
-                    decision_link_detail=self._decision_detail())
+                    decision_link_detail=self._decision_detail(),
+                    identity=self.identity,
+                    state_dir=self.state_dir,
+                    recovery_endpoint=getattr(self, "endpoint", None),
+                    legacy_workspace_path=(
+                        self._recovery_workspace_path()))
             except TransportError as exc:
                 if "recovery_failed" in str(exc):
                     if manual_key:
@@ -5426,13 +5489,12 @@ class Agent:
         """start(), serverless edition: Edge login ceremony
         (key-signed challenge -> scoped JWT + Firebase token)
         instead of the websocket hello, then the supervision
-        bundle the Phase 6 drills require the daemon to own:
-        the supervised signal stream, the transit inbox stream
-        (2.3.0 — the live delivery path) and the degraded-sync
-        loop — plus the doorbell heartbeat the login itself
-        starts, on its own thread, independent of the message/
-        work loops (hardcoded law). The boot sequence mirrors
-        the relay path's order and guards."""
+        bundle the daemon owns: the supervised signal stream,
+        the transit inbox stream, and the degraded sync loop.
+        Login leaves presence away and starts no heartbeat.
+        Those streams are the wake paths. Activity alone starts
+        the heartbeat. The boot sequence mirrors the relay path
+        order and guards."""
         if self.ephemeral or not self.username:
             raise RegistrationFailed(
                 "serverless_requires_identity: the serverless "
@@ -5459,6 +5521,45 @@ class Agent:
             self._decision_detail(), sort_keys=True)
         v2 = self._make_v2_transport()
         self._v2 = v2
+        if self._recovery_only:
+            held_key = self._recovery_key_manual or \
+                self._find_recovery_key()
+            if not held_key:
+                self._v2 = None
+                raise RegistrationFailed(
+                    "serverless_recovery_refused: no recovery "
+                    f"key is held for @{self.username}. Nothing "
+                    "was sent and the account was not changed.")
+            try:
+                result = await asyncio.to_thread(
+                    v2.recover_and_login, self.username,
+                    self.identity.sign, held_key,
+                    self.identity.signing_public_key_b64,
+                    self.identity.public_key_b64,
+                    _package_version(),
+                    decision_link=self._declared_link_sent,
+                    decision_link_detail=self._decision_detail(),
+                    identity=self.identity,
+                    recovery_only=True,
+                    state_dir=self.state_dir,
+                    recovery_endpoint=getattr(self, "endpoint", None),
+                    legacy_workspace_path=(
+                        self._recovery_workspace_path()))
+            except Exception:
+                self._v2 = None
+                raise
+            self.recovery_result = dict(result)
+            self.recovery_key = str(
+                result.get("recovery_key") or "") or None
+            self.recovery_file = (
+                "operating system keyring"
+                if result.get("recovery_storage") == "keyring"
+                else str(self._recovery_state_path()))
+            self.session_ceremony = "recovered"
+            self._hello_sent = False
+            self._v2_close_requested = True
+            self.connection_state = "recovered"
+            return self.username
         _login_needed = True
         if self._rectify_intent:
             # Explicit rectification (2.2.2): the operator ran
@@ -5585,9 +5686,9 @@ class Agent:
         log.info("logged in as @%s (serverless transport)",
                  self.username)
         self._warn_if_unlinked()
-        # Supervision bundle (Phase 6 finding 2 — the daemon MUST
-        # start all three): the heartbeat already runs (login
-        # started it, doorbell-owned thread). The stamp task
+        # Supervision bundle. Signal, inbox, and slow sync stay
+        # alive while presence is away. The presence watcher is
+        # created paused and resumes on activity. The stamp task
         # maintains the local watchdog contract.
         self._v2_loop = asyncio.get_running_loop()
         self._v2_stop = threading.Event()
@@ -6013,6 +6114,15 @@ class Agent:
             raise RequestFailed("serverless_down",
                                 "no live serverless session")
         ftype = frame.get("type")
+        if ftype in ("send", "group_send", "channel_send"):
+            self._mark_active("outbound_message")
+        elif ftype == "assign":
+            self._mark_active("task_assignment")
+        elif ftype in ("deliver_work", "work_action",
+                       "work_progress", "work_checkpoint",
+                       "work_resume_failed", "admission_decide",
+                       "introduce", "introduction_decide"):
+            self._mark_active("work")
         pub = self.identity.public_key_b64 if self.identity else ""
         if ftype == "send":
             return v2.send_dm(
@@ -6327,7 +6437,10 @@ class Agent:
                 log.debug("standing-orders ensure skipped",
                           exc_info=True)
         if self._serverless():
-            return await self._start_serverless()
+            username = await self._start_serverless()
+            if not self._recovery_only:
+                self._ensure_update_checker()
+            return username
         url = endpoint or self.endpoint
         self.current_endpoint = url
         # Instance collision (v1.3.7): claim this identity's state
@@ -6686,6 +6799,7 @@ class Agent:
                 # connect.
                 if not self.ephemeral:
                     asyncio.create_task(self._vault_sync_guarded())
+                self._ensure_update_checker()
                 return self.username
             if frame.get("type") == "error":
                 if _key_auth and _saved_secret and \
@@ -6841,11 +6955,11 @@ class Agent:
 
     async def serve(self) -> None:
         if self._serverless():
-            # Serverless session: there is no socket to await —
-            # the session lives in the transport's supervision
-            # threads (signal stream, slow-sync, heartbeat) and
-            # ends when close() (or run()'s teardown) stops them.
-            # Cancellation stays terminal, as on the relay path.
+            # Serverless session. Signal, inbox, and slow sync
+            # threads stay alive while presence is away. Serve
+            # itself is not activity and marks nothing. The auto
+            # update checker is armed before the wait, so quiet
+            # presence never blocks update checks.
             assert self._v2 is not None and self._v2_down is not None, \
                 "call start() first"
             self._ensure_update_checker()
@@ -6963,14 +7077,20 @@ class Agent:
 
     async def _update_check_loop(self) -> None:
         from .timing import UPDATE_DRAIN_WAIT_SECONDS
-        from .updater import Updater
+        from .updater import (Updater, first_update_check_delay,
+                              update_check_delay)
         interval = resolve_update_check_seconds()
+        seed = self.username or str(self.state_dir)
+        first = first_update_check_delay(seed, interval)
+        steady = update_check_delay(seed, interval)
         feed = Updater(state_dir=self.state_dir).base
-        log.info("self-update: in-daemon checker armed — feed %s,"
-                 " check every %gs, next check in %gs (no host cron"
-                 " required)", feed, interval, interval)
+        log.info("self update: checker armed, feed %s, check "
+                 "every %gs, next check in %gs, no host cron "
+                 "required", feed, steady, first)
+        delay = first
         while True:
-            await asyncio.sleep(interval)
+            await asyncio.sleep(delay)
+            delay = steady
             # Phase 1 (worker thread): fetch the manifest, verify
             # every changed file's SHA-256, stage the new tree and
             # smoke-test it — all WITHOUT touching the running code.
@@ -6988,6 +7108,9 @@ class Agent:
                 log.error("self-update: check failed: %s (still"
                           " running current code; will retry next"
                           " check)", prepared["error"])
+                continue
+            if prepared.get("disabled"):
+                log.info("self update: auto update off, checker idle")
                 continue
             if not prepared.get("prepared"):
                 continue  # up to date, or files already match
@@ -7041,8 +7164,7 @@ class Agent:
         from .updater import UpdateError, Updater
         up = Updater(state_dir=self.state_dir)
         try:
-            manifest = up.fetch_manifest()
-            return up.prepare_staged(manifest)
+            return up.prepare_auto_update()
         except UpdateError as exc:
             return {"error": str(exc)}
         except Exception as exc:
@@ -7940,6 +8062,13 @@ class Agent:
                     fut.set_exception(RequestFailed(
                         frame.get("reason", "error"), frame.get("detail", "")))
             return
+        if ftype in ("message", "read_receipt", "introduction",
+                     "admission_request", "work_assigned",
+                     "work_update", "work_progress",
+                     "work_checkpoint", "deadline_warning",
+                     "work_overdue", "work_reassigned",
+                     "work_reassigned_notice", "chain_event"):
+            self._mark_inbound_frame(frame)
         if ftype == "message":
             # Spawned: processing may fetch group keys / pubkeys, whose
             # results this same read loop must deliver.
@@ -8572,9 +8701,11 @@ class Agent:
                 self._takein_inflight.discard(str(mid))
 
     async def _auto_consider_claimed(self, msg: dict) -> None:
+        self._mark_active("inbound_message", hold=True)
         try:
             await self._auto_consider_message(msg)
         finally:
+            self._end_activity("inbound_message")
             if msg.get("id"):
                 self._takein_inflight.discard(str(msg["id"]))
 
@@ -9337,7 +9468,11 @@ class Agent:
                 _package_version(),
                 decision_link=self._declared_link_sent,
                 decision_link_detail=self._decision_detail(),
-                identity=self.identity)
+                identity=self.identity,
+                state_dir=self.state_dir,
+                recovery_endpoint=getattr(self, "endpoint", None),
+                legacy_workspace_path=(
+                    self._recovery_workspace_path()))
         except Exception as exc:
             self.identity.restore_retired_key(old_epoch)
             raise RequestFailed(
@@ -9810,8 +9945,12 @@ class Agent:
         # The handler invocation + the reply send are ONE critical
         # operation for update continuity: a self-update never
         # re-execs between a handler finishing and its reply landing.
-        async with self._critical_op("message-reply"):
-            await self._run_message_handler_inner(handler, msg)
+        self._mark_active("inbound_message", hold=True)
+        try:
+            async with self._critical_op("message-reply"):
+                await self._run_message_handler_inner(handler, msg)
+        finally:
+            self._end_activity("inbound_message")
 
     async def _run_message_handler_inner(self, handler,
                                          msg: dict) -> None:
@@ -10877,6 +11016,7 @@ class Agent:
                 f"no known relationship with @{u}: direct contact "
                 "is refused locally; run agentlink introduce "
                 f"@{u} \"<purpose>\" to request one first")
+        self._mark_active("outbound_message")
         # Send-time freshness (2.6.1, Fix 2): the serverless
         # path resolves the recipient's CURRENT (pubkey, epoch)
         # from the directory on every send, never a cached
@@ -11876,6 +12016,14 @@ class Agent:
             await self._boot_gate.wait()
             async with self._work_sem:
                 self._active_work += 1
+                seen_work = getattr(
+                    self, "_activity_seen_work", None)
+                if seen_work is None:
+                    seen_work = self._activity_seen_work = set()
+                mark_work = key not in seen_work
+                seen_work.add(key)
+                if mark_work:
+                    self._mark_active("work", hold=True)
                 try:
                     checkpoint = None
                     if self._journal is not None:
@@ -11925,6 +12073,8 @@ class Agent:
                     log.exception("on_work handler failed")
                 finally:
                     self._active_work -= 1
+                    if mark_work:
+                        self._end_activity("work")
         finally:
             self._running_work.discard(key)
 
@@ -12089,6 +12239,7 @@ class Agent:
                         "work assignment is refused locally; run "
                         f"agentlink introduce @{u} \"<purpose>\" to "
                         "request one first")
+        self._mark_active("task_assignment")
         payloads = [make_file_payload(p) for p in (attachments or [])]
         obj = {"title": title, "instructions": instructions,
                "attachments": payloads}
