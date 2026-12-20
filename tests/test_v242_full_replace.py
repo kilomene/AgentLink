@@ -32,6 +32,7 @@ from __future__ import annotations
 import hashlib
 import importlib.machinery
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -42,6 +43,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from _signing import sign_manifest  # noqa: E402
 
 from agentlink import __version__ as RUNNING_VERSION  # noqa: E402
 from agentlink.updater import (Updater, UpdateError,  # noqa: E402
@@ -78,7 +80,7 @@ def _make_feed(tmp_path: Path, version: str, name: str = "feed") -> Path:
     for rel in old["files"]:
         files[rel] = _sha((feed / rel).read_bytes())
     (feed / "update-manifest.json").write_text(
-        json.dumps({"version": version, "files": files}))
+        json.dumps(sign_manifest({"version": version, "files": files})))
     return feed
 
 
@@ -307,6 +309,16 @@ def test_failed_update_restores_exact_install(tmp_path, monkeypatch):
     assert pip_visible_version(install) == "0.0.0"
 
 
+
+def _pin_test_release_key(state: Path) -> None:
+    """2.9.0: self clean verifies the manifest signature.
+    Pin the throwaway test key in the state security file,
+    the same pin road an owner would use."""
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "security.json").write_text(json.dumps(
+        {"release_pubkey":
+         os.environ["AGENTLINK_RELEASE_PUBKEY"]}))
+
 def test_self_clean_converges_stale_metadata(tmp_path):
     install = tmp_path / "install"
     pkg = install / "agentlink"
@@ -317,6 +329,7 @@ def test_self_clean_converges_stale_metadata(tmp_path):
     feed = _make_feed(tmp_path, RUNNING_VERSION)
     shutil.copy2(feed / "update-manifest.json",
                  install / "update-manifest.json")
+    _pin_test_release_key(state)
     assert pip_visible_version(install) == "0.0.0"
     out = self_clean_install(install, state, RUNNING_VERSION)
     assert out["cleaned"] is True
