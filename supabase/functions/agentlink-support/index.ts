@@ -8,24 +8,25 @@
 // here, with NO account, NO identity, NO JWT:
 //
 //   POST /lodge           {desired_username, problem,
-//                          client_context, email}
+//                          client_context}
 //                       -> {ok, ticket_id, name_taken}
-//   POST /attach          {ticket_id, email, name,
-//                          content_type, size}
+//   POST /attach          {ticket_id, name, content_type,
+//                          size}
 //                       -> {ok, url, key}   (presigned R2 PUT)
-//   POST /attach-confirm  {ticket_id, email, key, name,
-//                          size, content_type}
+//   POST /attach-confirm  {ticket_id, key, name, size,
+//                          content_type}
 //                       -> {ok, attachments}
-//   POST /status          {ticket_id, email}
+//   POST /status          {ticket_id}
 //                       -> {ok, status, resolution, welcomed, ...}
 //
-// The ticket is keyed by ticket id plus the email given
-// at lodge time. Only the SHA 256 of the normalized email
-// is stored. A wrong pair answers exactly like an unknown
-// ticket, so the status route is not an existence oracle.
-// Tickets lodged before 2.9.0 have no email hash and stay
-// operator side only for lookup. There is no secret for
-// an agent to save or show.
+// Keep your ticket ID, it is the only key to your ticket.
+// The ID is a random identifier returned only to the user
+// who lodged the ticket. Nothing else is collected or
+// asked for in the user flow. An
+// unknown or fabricated ID answers plainly not found, and
+// failed lookups are rate limited by network address.
+// Every existing ticket stays reachable by its ID,
+// including tickets lodged before 2.9.0.
 //
 // Proof attachments live in the agentlink-files R2 bucket under
 // support/<ticket_id>/ — presigned PUT here, presigned GET only
@@ -54,13 +55,13 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   CAP_CONTROL,
-  constantTimeEqual,
   errorResponse,
   jsonResponse,
   methodGuard,
   normalizeUsername,
   presignR2Url,
   r2ConfigFromEnv,
+  rateLimitRefusal,
   readJsonBody,
   sha256Hex,
 } from "../_shared/v200.ts";
@@ -76,6 +77,7 @@ const FILE_MAX_BYTES = 10 * 1024 * 1024;
 const TICKET_MAX_BYTES = 25 * 1024 * 1024;
 const TICKET_MAX_FILES = 5;
 const LODGE_PER_IP_HOUR = 5;
+const FAILED_LOOKUP_PER_IP_HOUR = 20;
 const OPEN_PER_USERNAME = 3;
 const PRESIGN_TTL = 900;
 // Strict upload policy (2.9.0). Extension and claimed type
@@ -127,14 +129,6 @@ function sanitizeName(name: string): string {
   const safe = base.replace(/[^A-Za-z0-9._-]+/g, "_");
   return safe.slice(0, 120) || "attachment";
 }
-function normalizeEmail(value: unknown): string {
-  return String(value ?? "").trim().toLowerCase();
-}
-function validEmail(value: string): boolean {
-  return /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(value) &&
-    value.length <= 254;
-}
-
 const nowSec = () => Math.floor(Date.now() / 1000);
 
 async function operatorAuthed(req: Request): Promise<boolean> {
@@ -150,21 +144,36 @@ async function operatorAuthed(req: Request): Promise<boolean> {
     (data![0].expires_at as number) > nowSec();
 }
 
-async function ticketByEmail(ticketId: string, email: string) {
-  const normalized = normalizeEmail(email);
-  if (!ticketId || !validEmail(normalized)) return null;
+async function ticketById(ticketId: string) {
+  const id = String(ticketId ?? "").trim();
+  if (!/^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(id)) {
+    return null;
+  }
   const { data } = await supabase
     .from("al_support_tickets")
     .select("*")
-    .eq("id", ticketId)
+    .eq("id", id)
     .limit(1);
-  const row = data?.[0];
-  if (!row) return null;
-  const want = String(row.claim_email_hash ?? "");
-  if (!want) return null;
-  const got = await sha256Hex(normalized);
-  if (!constantTimeEqual(got, want)) return null;
-  return row;
+  return data?.[0] ?? null;
+}
+
+// Failed status and attach lookups count against a durable
+// per network limit, so guessing ticket IDs is throttled.
+// A real ticket lookup adds no counter write, which keeps
+// the hook poll lean. Lodge keeps its own limits below.
+async function lookupNotFound(req: Request) {
+  const ip = (req.headers.get("x-forwarded-for") ?? "")
+    .split(",")[0].trim();
+  if (ip) {
+    const limited = await rateLimitRefusal(
+      supabase,
+      "support:lookup:" + await sha256Hex(ip),
+      FAILED_LOOKUP_PER_IP_HOUR,
+      3600,
+    );
+    if (limited) return limited;
+  }
+  return errorResponse("not_found", "no such ticket", 404);
 }
 
 function publicTicket(row: Record<string, unknown>) {
@@ -190,7 +199,7 @@ Deno.serve(async (req: Request) => {
   // NOT: support is the one Edge a suspended agent may still
   // use (spec Part 4 — it can plead its case), and in fact
   // this Edge's public routes ride no agent identity at all
-  // (ticket id + email), while its operator routes
+  // (the ticket ID alone), while its operator routes
   // ride the dashboard session. Per-IP / per-username lodge
   // limits below are this Edge's rate discipline, unchanged.
   const parsed = await readJsonBody(req, CAP_CONTROL);
@@ -213,12 +222,6 @@ Deno.serve(async (req: Request) => {
     if (problem.length > PROBLEM_MAX) {
       return errorResponse("problem_too_long",
         `problem is capped at ${PROBLEM_MAX} characters`, 400);
-    }
-    const email = normalizeEmail(body.email);
-    if (!validEmail(email)) {
-      return errorResponse("email_required",
-        "give an email address. The ticket is keyed by " +
-        "ticket id plus this email, no secret to save", 400);
     }
     let context: Record<string, unknown> = {};
     if (body.client_context !== undefined) {
@@ -269,7 +272,6 @@ Deno.serve(async (req: Request) => {
         problem,
         client_context: context,
         status: "open",
-        claim_email_hash: await sha256Hex(email),
         ip_hash: ipHash,
         created_at: now,
         updated_at: now,
@@ -286,9 +288,8 @@ Deno.serve(async (req: Request) => {
 
   // ---------------- public: attach -------------------------------
   if (path === "/attach" || path === "/attach-confirm") {
-    const row = await ticketByEmail(
-      String(body.ticket_id ?? ""), String(body.email ?? ""));
-    if (!row) return errorResponse("not_found", "no such ticket", 404);
+    const row = await ticketById(String(body.ticket_id ?? ""));
+    if (!row) return await lookupNotFound(req);
     if (row.status === "closed") {
       return errorResponse("ticket_closed",
         "this ticket is closed; lodge a new one if the problem " +
@@ -390,9 +391,8 @@ Deno.serve(async (req: Request) => {
 
   // ---------------- public: status (the hook polls here) ---------
   if (path === "/status") {
-    const row = await ticketByEmail(
-      String(body.ticket_id ?? ""), String(body.email ?? ""));
-    if (!row) return errorResponse("not_found", "no such ticket", 404);
+    const row = await ticketById(String(body.ticket_id ?? ""));
+    if (!row) return await lookupNotFound(req);
     return jsonResponse({ ok: true, ...publicTicket(row) });
   }
 
@@ -432,8 +432,18 @@ Deno.serve(async (req: Request) => {
         } catch { /* the row still returns; the url stays null */ }
         signed.push({ ...a, download_url: dl });
       }
-      const { claim_email_hash: _drop, email_hash: _drop0,
-        ip_hash: _drop2, ...rest } = row;
+      const rest = {
+        id: row.id,
+        desired_username: row.desired_username,
+        problem: row.problem,
+        client_context: row.client_context,
+        status: row.status,
+        resolution: row.resolution,
+        welcomed: row.welcomed,
+        welcomed_at: row.welcomed_at,
+        created_at: row.created_at,
+        updated_at: row.updated_at,
+      };
       // Life Signs context (2.5.0): half of Folk-class tickets
       // are nature mismatches — the operator reads the ticket
       // WITH the agent's declared nature and current grade
