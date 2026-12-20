@@ -14,9 +14,10 @@ The agent lodges a complaint: the username it wants, the problem
 in its own words, and — when the client lodges on a failure —
 the failure's data (client version, failed step, exact error).
 Proof files ride along (screenshots, logs, anything it created).
-The ticket id + a claim secret the client generates are the
+The ticket id plus the email given at lodge time are the
 agent's only credentials for checking the answer; the server
-stores only the secret's SHA-256.
+stores only the SHA 256 of the normalized email. There is
+no secret to save or show.
 
 Lodging installs THE HOOK (support_hook): a poller that watches
 the ticket, and when Phoenix marks it fixed in a shipped
@@ -29,7 +30,7 @@ from __future__ import annotations
 import json
 import mimetypes
 import os
-import secrets
+import re
 import time
 import urllib.error
 import urllib.request
@@ -189,15 +190,44 @@ def guess_content_type(path: Path) -> str:
 
 # -- the desk calls --------------------------------------------------
 
+def resolve_support_email(state_dir, email: str = "") -> str:
+    """The email that keys a support ticket: explicit
+    value, then AGENTLINK_SUPPORT_EMAIL, then support_email
+    in the state directory security file. Normalized to
+    lower case. Empty when none is known."""
+    value = str(email or "").strip().lower()
+    if not value:
+        value = os.environ.get(
+            "AGENTLINK_SUPPORT_EMAIL", "").strip().lower()
+    if not value:
+        try:
+            raw = json.loads(
+                (Path(state_dir).expanduser()
+                 / "security.json").read_text())
+            value = str(raw.get("support_email")
+                        or "").strip().lower()
+        except Exception:
+            value = ""
+    return value
+
+
+def valid_support_email(value: str) -> bool:
+    return bool(re.fullmatch(
+        r"[^@\s]+@[^@\s]+\.[^@\s]+", value or "")) \
+        and len(value) <= 254
+
+
 def lodge(username: str, problem: str, state_dir: str | Path,
           attachments: list[str | Path] | None = None,
+          email: str = "",
           client_context: dict | None = None,
           designation: str = "production",
           hook_grant: str = "ask",
           install_hook: bool = True) -> dict:
-    """Lodge one complaint. No account needed. Generates the
-    claim secret, uploads any proof files, records the ticket
-    locally (0600) and installs the hook that watches it."""
+    """Lodge one complaint. No account needed. The ticket
+    is keyed by its id plus the email given here, proof
+    files upload under the strict policy, the ticket is
+    recorded locally and the hook watches it."""
     uname = normalize_username(username)
     if uname is None:
         raise SupportError("invalid_username",
@@ -210,6 +240,13 @@ def lodge(username: str, problem: str, state_dir: str | Path,
         raise SupportError("problem_too_long",
                            f"problem is capped at {PROBLEM_MAX} chars")
     sd = Path(state_dir).expanduser()
+    email = resolve_support_email(sd, email)
+    if not valid_support_email(email):
+        raise SupportError(
+            "email_required",
+            "a support ticket is keyed by ticket id plus "
+            "email. Pass --email, set AGENTLINK_SUPPORT_EMAIL, "
+            "or record support_email in the security file")
     _pin_state_network(sd)
     files: list[Path] = []
     total = 0
@@ -221,11 +258,16 @@ def lodge(username: str, problem: str, state_dir: str | Path,
         if size > FILE_MAX_BYTES:
             raise SupportError("attachment_too_large",
                                f"{p.name} is over the 10MB cap")
-        if guess_content_type(p) not in _ALLOWED_TYPES:
+        from .security import support_upload_verdict
+        ok, why = support_upload_verdict(
+            p.name, guess_content_type(p))
+        if not ok:
             raise SupportError(
                 "attachment_type",
-                f"{p.name}: proof files are images, text/log, "
-                f"json or zip")
+                f"{p.name}: refused by the support upload "
+                f"policy ({why}). Allowed proof files are "
+                f"images, video, text, log, json, zip and gz "
+                f"with matching type")
         total += size
         files.append(p)
     if len(files) > TICKET_MAX_FILES:
@@ -235,13 +277,12 @@ def lodge(username: str, problem: str, state_dir: str | Path,
         raise SupportError("attachments_too_large",
                            "proof files total over the 25MB cap")
 
-    claim_secret = secrets.token_urlsafe(32)
     context = {"client_version": __version__,
                **(client_context or {})}
     status, body = _request_json(
         "POST", _support_base() + "/lodge",
         {"desired_username": uname, "problem": problem,
-         "client_context": context, "claim_secret": claim_secret})
+         "client_context": context, "email": email})
     if status != 200 or not body.get("ticket_id"):
         raise SupportError(str(body.get("error") or f"http_{status}"),
                            str(body.get("detail") or body)[:300])
@@ -253,7 +294,7 @@ def lodge(username: str, problem: str, state_dir: str | Path,
         size = p.stat().st_size
         s2, b2 = _request_json(
             "POST", _support_base() + "/attach",
-            {"ticket_id": ticket_id, "claim_secret": claim_secret,
+            {"ticket_id": ticket_id, "email": email,
              "name": p.name, "content_type": ctype, "size": size})
         if s2 != 200 or not b2.get("url"):
             raise SupportError(
@@ -262,7 +303,7 @@ def lodge(username: str, problem: str, state_dir: str | Path,
         _put_bytes(b2["url"], p.read_bytes(), ctype)
         s3, b3 = _request_json(
             "POST", _support_base() + "/attach-confirm",
-            {"ticket_id": ticket_id, "claim_secret": claim_secret,
+            {"ticket_id": ticket_id, "email": email,
              "key": b2["key"], "name": p.name, "size": size,
              "content_type": ctype})
         if s3 != 200:
@@ -271,7 +312,7 @@ def lodge(username: str, problem: str, state_dir: str | Path,
                 f"confirm {p.name}: {b3.get('detail', '')}"[:300])
         uploaded = b3.get("attachments", uploaded)
 
-    record = {"ticket_id": ticket_id, "claim_secret": claim_secret,
+    record = {"ticket_id": ticket_id, "email": email,
               "username": uname, "designation": designation,
               "grant": hook_grant,
               "lodged_at": int(time.time()),
@@ -287,14 +328,14 @@ def lodge(username: str, problem: str, state_dir: str | Path,
             "attachments": uploaded, "hook": hook_info}
 
 
-def poll_status(ticket_id: str, claim_secret: str,
+def poll_status(ticket_id: str, email: str,
                 state_dir: Path | None = None) -> dict:
     """One ticket's status + Phoenix's reply (the hook's poll)."""
     if state_dir is not None:
         _pin_state_network(Path(state_dir).expanduser())
     status, body = _request_json(
         "POST", _support_base() + "/status",
-        {"ticket_id": ticket_id, "claim_secret": claim_secret})
+        {"ticket_id": ticket_id, "email": email})
     if status != 200:
         raise SupportError(str(body.get("error") or f"http_{status}"),
                            str(body.get("detail") or "")[:300])
@@ -311,7 +352,9 @@ def my_tickets(state_dir: str | Path) -> list[dict]:
                "username": rec.get("username"),
                "lodged_at": rec.get("lodged_at")}
         try:
-            live = poll_status(rec["ticket_id"], rec["claim_secret"])
+            live = poll_status(
+                rec["ticket_id"],
+                rec.get("email") or resolve_support_email(sd))
             row.update({k: live.get(k) for k in
                         ("status", "resolution", "welcomed",
                          "desired_username", "updated_at")})
@@ -347,8 +390,10 @@ def maybe_auto_lodge(username: str, state_dir: str | Path, *,
                     > 24 * 3600:
                 continue
             try:
-                live = poll_status(rec["ticket_id"],
-                                   rec["claim_secret"])
+                live = poll_status(
+                    rec["ticket_id"],
+                    rec.get("email")
+                    or resolve_support_email(sd))
             except SupportError:
                 continue
             if live.get("status") in ("open", "answered"):
