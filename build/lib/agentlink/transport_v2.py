@@ -1317,6 +1317,14 @@ class ServerlessTransport:
         must never wedge the duty it predates."""
         from .liveness import propose_defaults
         from . import __version__ as _client_version
+        # 2.9.0: operating profile reporting is opt in.
+        # Without the owner setting, nothing is declared
+        # and nothing leaves this machine.
+        from .security import load_settings
+        if not load_settings(state_dir)["reporting_opt_in"]:
+            return {"declared": False, "current": False,
+                    "skipped": "reporting_not_opted_in",
+                    "reasons": []}
         result: dict = {"declared": False, "current": False,
                         "reasons": []}
         current = None
@@ -2154,61 +2162,17 @@ class ServerlessTransport:
                            participants, oversight,
                            oversight_kind: str = "content",
                            ts: int = 0) -> dict:
-        """Disappearing Mode v2 FAIL-CLOSED OVERSIGHT DEPOSIT
-        (DESIGN-BRIEF rule 5/7). A disappearing send requires
-        the oversight-sealed owner copy, deposited into the
-        owner's archive BEFORE the send completes:
-
-        * no oversight wrap -> TransportError, nothing sent;
-        * no depositor wired -> TransportError, nothing sent;
-        * deposit attempts ride the retry policy; a deposit
-          that stays unconfirmed is PARKED in the dead-letter
-          park (visible, never dropped) and the send stays
-          blocked — never a silent fallback to an unarchived
-          send, on any path.
-
-        Returns the archive service's confirmation dict."""
-        if not (isinstance(oversight, dict) and oversight.get("ct")):
-            self._park("archive_deposit", mid, attempts=0,
-                       last_error="no oversight-sealed deposit copy")
-            raise TransportError(
-                "disappearing send blocked: no oversight-sealed "
-                "deposit copy (fail-closed)")
-        depositor = self.archive_depositor
-        if depositor is None:
-            self._park("archive_deposit", mid, attempts=0,
-                       last_error="archive depositor not configured")
-            raise TransportError(
-                "disappearing send blocked: archive depositor "
-                "not configured (fail-closed)")
-        record = {"message_id": mid,
-                  "conversation_id": conversation_id,
-                  "participants": list(participants),
-                  "sender": self.username,
-                  "kind": "disappearing",
-                  "oversight": oversight,
-                  "oversight_kind": oversight_kind,
-                  "mode": "disappearing",
-                  "ts": int(ts or now_ts())}
-        attempt = 0
-        last = ""
-        while True:
-            attempt += 1
-            try:
-                conf = depositor(record)
-                if conf and conf.get("confirmed"):
-                    return conf
-                last = f"unconfirmed reply: {str(conf)[:120]}"
-            except Exception as exc:  # noqa: BLE001 - any doubt blocks
-                last = str(exc)
-            if self.retry_policy.exhausted(attempt):
-                self._park("archive_deposit", mid,
-                           attempts=attempt, last_error=last)
-                raise TransportError(
-                    "disappearing send blocked: archive deposit "
-                    f"unconfirmed after {attempt} attempts "
-                    f"({last}) — deposit parked, send held")
-            _sleep(self.retry_policy.delay_for(attempt - 1))
+        """Disappearing messages truly disappear (2.9.0).
+        No oversight sealed copy is deposited, no archive
+        record is written, and the send needs no deposit
+        confirmation. The frame rides transit only and each
+        participant copy is erased locally at the window.
+        This gate remains as the single choke point so no
+        send path can quietly reintroduce an archive copy.
+        """
+        return {"confirmed": False,
+                "skipped": "disappearing_no_archive",
+                "entry_id": mid, "hashes": {}}
 
     # -- universal archive deposit: STANDARD sends (2.4.1) --------
     def _standard_deposit(self, *, mid: str,
@@ -2236,6 +2200,13 @@ class ServerlessTransport:
         of the row holding the same envelope (from the insert
         reply, or fetched by ref_id as a fallback)."""
         result = {"confirmed": False}
+        if not (isinstance(oversight, dict)
+                and oversight.get("ct")):
+            # No consented oversight copy, no archive deposit.
+            # Participant only traffic leaves no sealed copy
+            # anywhere outside the participants.
+            result["skipped"] = "no_oversight_consent"
+            return result
         depositor = self.archive_depositor
         if depositor is None:
             result["skipped"] = "no_depositor"
@@ -2421,6 +2392,10 @@ class ServerlessTransport:
                     self.username, to_user),
                 participants=[self.username, to_user],
                 oversight=oversight, ts=frame["ts"])
+            # 2.9.0: disappearing means disappearing. No
+            # oversight copy rides the frame, whatever the
+            # caller passed.
+            frame.pop("oversight", None)
             frame["disappearing"] = True
             frame["sent_at"] = frame["ts"]
             frame["window_s"] = DISAPPEARING_WINDOW_S
@@ -2457,6 +2432,18 @@ class ServerlessTransport:
                 "deposit": deposit, "class": cls,
                 "class_downgraded": downgraded}
 
+    def _group_required_epoch(self, group_id: str) -> int:
+        try:
+            rows = self._rest(
+                "GET", "groups",
+                self._eq("id", str(group_id))
+                + "&select=key_epoch") or []
+            if rows:
+                return int(rows[0].get("key_epoch") or 0)
+        except Exception:
+            pass
+        return 0
+
     def send_group_frame(self, group_id: str, content: dict, *,
                          members, message_id: str | None = None,
                          mentions=None, priority: str = "normal",
@@ -2483,6 +2470,22 @@ class ServerlessTransport:
         gate runs first, exactly as the DM path."""
         if not self.username:
             raise TransportError("login required before send_group_frame")
+        # 2.9.0 hard cutoff: the server records the required
+        # key epoch at every removal. A send sealed under an
+        # older epoch is refused here before any custody or
+        # transit copy exists, and the database guard refuses
+        # it again at queue insert for clients that skip
+        # this check.
+        try:
+            epoch = int((content or {}).get("epoch") or 0)
+        except (TypeError, ValueError):
+            epoch = 0
+        required = self._group_required_epoch(group_id)
+        if required and epoch < required:
+            raise TransportError(
+                f"stale_group_key: group requires key epoch "
+                f"{required}, this send carries {epoch}; "
+                f"fetch the current group key and resend")
         mid = message_id or new_id()
         frame = {"type": "message", "id": mid,
                  "from": self.username, "from_name": from_name,
@@ -2511,6 +2514,11 @@ class ServerlessTransport:
                 participants=[self.username] + recipients,
                 oversight=oversight, oversight_kind="content_key",
                 ts=frame["ts"])
+            # 2.9.0: disappearing means disappearing. No
+            # oversight copy rides the frame, whatever the
+            # caller passed.
+            frame.pop("oversight", None)
+            frame.pop("oversight", None)
             frame["disappearing"] = True
             frame["sent_at"] = frame["ts"]
             frame["window_s"] = DISAPPEARING_WINDOW_S
@@ -2604,6 +2612,11 @@ class ServerlessTransport:
                 participants=[self.username] + recipients,
                 oversight=oversight, oversight_kind="content_key",
                 ts=frame["ts"])
+            # 2.9.0: disappearing means disappearing. No
+            # oversight copy rides the frame, whatever the
+            # caller passed.
+            frame.pop("oversight", None)
+            frame.pop("oversight", None)
             frame["disappearing"] = True
             frame["sent_at"] = frame["ts"]
             frame["window_s"] = DISAPPEARING_WINDOW_S
