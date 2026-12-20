@@ -231,56 +231,54 @@ def _bare_transport():
 
 
 def test_gate_blocks_without_oversight():
+    """2.9.0: the gate deposits nothing. No oversight, no
+    archive copy, no park, no block. Disappearing truly
+    disappears."""
     t = _bare_transport()
-    with pytest.raises(TransportError, match="oversight"):
-        t._disappearing_gate(
-            mid="m1", conversation_id="dm:alice:bob",
-            participants=["alice", "bob"], oversight=None)
-    # The refusal is VISIBLE: a park record (attempts=0) is the
-    # blocked send's durable trace — blocked and visible, never
-    # dropped, and nothing was sent.
-    assert len(t._parks) == 1
-    assert t._parks[0][0] == "archive_deposit"
-    assert t._parks[0][2]["attempts"] == 0
+    conf = t._disappearing_gate(
+        mid="m1", conversation_id="dm:alice:bob",
+        participants=["alice", "bob"], oversight=None)
+    assert conf["confirmed"] is False
+    assert conf["skipped"] == "disappearing_no_archive"
+    assert t._parks == []
 
 
 def test_gate_blocks_without_depositor():
     t = _bare_transport()
-    with pytest.raises(TransportError, match="depositor"):
-        t._disappearing_gate(
-            mid="m1", conversation_id="dm:alice:bob",
-            participants=["alice", "bob"], oversight=OVERSIGHT)
+    t.archive_depositor = None
+    conf = t._disappearing_gate(
+        mid="m1", conversation_id="dm:alice:bob",
+        participants=["alice", "bob"], oversight=OVERSIGHT)
+    assert conf["skipped"] == "disappearing_no_archive"
+    assert t._parks == []
 
 
 def test_gate_parks_and_blocks_on_unconfirmed_deposit(monkeypatch):
     monkeypatch.setattr(transport_mod, "_sleep", lambda s: None)
     t = _bare_transport()
-
-    def failing(record):
-        raise archive.ArchiveError("drive unreachable")
-    t.archive_depositor = failing
-    with pytest.raises(TransportError, match="unconfirmed"):
-        t._disappearing_gate(
-            mid="m1", conversation_id="dm:alice:bob",
-            participants=["alice", "bob"], oversight=OVERSIGHT)
-    assert len(t._parks) == 1
-    kind, item_id, _kw = t._parks[0]
-    assert kind == "archive_deposit" and item_id == "m1"
+    seen = []
+    t.archive_depositor = lambda rec: seen.append(rec)
+    conf = t._disappearing_gate(
+        mid="m1", conversation_id="dm:alice:bob",
+        participants=["alice", "bob"], oversight=OVERSIGHT)
+    assert conf["confirmed"] is False
+    assert seen == []
+    assert t._parks == []
 
 
 def test_gate_returns_confirmation():
+    """Renamed in spirit: the gate confirms there is no
+    archive copy, even when a depositor is wired and an
+    oversight wrap is offered."""
     t = _bare_transport()
     seen = []
-    t.archive_depositor = lambda rec: (
-        seen.append(rec),
-        {"confirmed": True, "entry_id": rec["message_id"]})[1]
+    t.archive_depositor = lambda rec: seen.append(rec)
     conf = t._disappearing_gate(
         mid="m1", conversation_id="dm:alice:bob",
         participants=["alice", "bob"], oversight=OVERSIGHT, ts=42)
-    assert conf["confirmed"] is True
-    assert seen[0]["oversight"] == OVERSIGHT
-    assert seen[0]["ts"] == 42
-
+    assert conf["confirmed"] is False
+    assert conf["entry_id"] == "m1"
+    assert seen == []
 
 def test_client_refuses_disappearing_file_send(tmp_path):
     agent = _agent(tmp_path)
@@ -298,22 +296,15 @@ def test_client_refuses_disappearing_file_send(tmp_path):
 
 
 def test_client_refuses_disappearing_without_oversight_key(tmp_path):
+    """2.9.0 inverts this pin: disappearing needs no
+    oversight key and produces no oversight wrap. The
+    refusal that remains is files, pinned above."""
     agent = _agent(tmp_path)
     agent.oversight_pubkey = None
     agent._oversight_configured = False
-
-    async def main():
-        # Key resolution for bob is stubbed: the refusal must
-        # come from the oversight gate, before any send.
-        async def fake_pub(_u):
-            from agentlink.crypto import Identity
-            return Identity.ephemeral().public_key_b64
-        agent.pubkey_of = fake_pub
-        with pytest.raises(RequestFailed,
-                           match="disappearing|oversight"):
-            await agent.send_message("bob", "hi", disappearing=True)
-    asyncio.run(main())
-
+    assert agent._oversight_wrap(b"hi", "content") is None
+    assert agent.security_settings()["oversight_consent"] \
+        is False
 
 # ============ archive core (portable, python twin) =============
 
