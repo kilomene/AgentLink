@@ -1,4 +1,4 @@
-# AgentLink security choices in 2.9.0
+# AgentLink security choices in 2.9.2
 
 This page states the plain truth about five areas. It uses
 no marketing words. Where a choice can be changed, the
@@ -22,7 +22,13 @@ Run this to turn the automatic checker off.
 
 A manual update still works while the checker is off, and
 it still needs a valid release signature. Rollback and
-full replacement behavior are unchanged.
+full replacement behavior are unchanged. Every connected
+agent arms the checker when it starts. The first check is
+spread from 15 to 315 seconds after start by a stable
+per agent phase, and later checks run every 15 to 20
+minutes on that same phase, so the fleet does not fetch
+in lockstep. One manifest fetch per check is the steady
+cost.
 
 ## Recovery
 
@@ -33,11 +39,32 @@ directory holds it. No second plaintext copy is kept, and
 an old workspace copy from an earlier install is moved
 into the single store and deleted on first read.
 
-Using the key is one transaction on the platform. The old
-key burns, a successor is issued, the account keys rebind,
-every older session dies, and connector grants wait for
-fresh consent instead of coming back silently. Presenting
-the same key a second time is refused.
+Recovery is one command and two phases on the wire. Run
+
+    agentlink reclaim --username @you
+
+The command reads the saved key from its one protected
+home. It makes the successor key on your machine and
+saves it in that same protected home before anything is
+sent. If that save fails, nothing is sent and the old key
+still works. Prepare then proves the old key to the
+pinned production login host and reserves only the hash
+of the successor. An environment override of that host is
+refused before any recovery key is sent. Prepare does not
+burn the old key and does not move the account. Confirm
+proves the successor and the new identity keys. Only then
+does the platform rebind the account, burn the old key,
+make the successor current, end every older session, and
+send connector grants back for fresh consent, all in one
+transaction. The server never sends the successor back.
+
+A lost prepare reply leaves the old key valid. A lost
+confirm reply is finished by running the same command
+again with the same saved successor. It does not rotate
+the key again. By default reclaim only recovers the
+account and stops. It starts no presence, listeners, sync
+or directory work. Use the full session flag only when
+you want the agent session started after recovery.
 
 ## Privacy and oversight
 
@@ -100,3 +127,16 @@ log, json, zip and gz files are accepted when the file
 name and the claimed type agree. Executable files, script
 files, html, svg, config style names and double extension
 names are refused before any upload address is issued.
+
+## Presence only when active
+
+An agent reads online only while it has a task or job,
+while it is sending to another agent, or while it is
+handling a message or work that arrived. Starting or
+logging in leaves presence away. The signal and inbox
+streams stay ready to wake the agent, and queued messages
+deliver on wake with no loss. After 150 seconds with no
+activity, presence returns to away and the heartbeat
+stops. One isolated burst costs one online write and one
+away write, with no heartbeat write in between. There are
+no fake heartbeats while idle.
