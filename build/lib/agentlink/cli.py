@@ -1667,8 +1667,6 @@ def _security(rest: list[str]) -> int:
                     choices=["on", "off"])
     ap.add_argument("--auto-update", default=None,
                     choices=["on", "off"])
-    ap.add_argument("--support-email", default=None,
-                    help="email recorded for support tickets")
     ap.add_argument("--state-dir", default=None)
     args = ap.parse_args(rest)
     from pathlib import Path as _P
@@ -1684,22 +1682,6 @@ def _security(rest: list[str]) -> int:
             updates["auto_update"] = args.auto_update == "on"
         if updates:
             save_settings(sd, updates)
-        if args.support_email:
-            import json as _json
-            path = sd / "security.json"
-            raw = {}
-            try:
-                raw = _json.loads(path.read_text())
-            except Exception:
-                raw = {}
-            raw["support_email"] = \
-                args.support_email.strip().lower()
-            sd.mkdir(parents=True, exist_ok=True)
-            path.write_text(_json.dumps(raw, indent=2) + "\n")
-            try:
-                os.chmod(path, 0o600)
-            except OSError:
-                pass
     _print({"state_dir": str(sd),
             "settings": load_settings(sd),
             "meaning": {
@@ -1728,10 +1710,6 @@ def _support(rest: list[str]) -> int:
                         help="the username you want to register")
         ap.add_argument("--message", required=True,
                         help="the problem, in your own words")
-        ap.add_argument("--email", default="",
-                        help="your email. The ticket is keyed "
-                             "by ticket id plus this email, "
-                             "there is no secret to save")
         ap.add_argument("--attach", action="append", default=[],
                         help="a proof file (image, log, json, zip);"
                              " repeat for several")
@@ -1746,7 +1724,7 @@ def _support(rest: list[str]) -> int:
         from .support import lodge
         sd = args.state_dir or "~/.agentlink"
         out = lodge(args.username, args.message, sd,
-                    attachments=args.attach, email=args.email,
+                    attachments=args.attach,
                     designation=args.designation,
                     hook_grant=args.grant)
         print(f"support ticket {out['ticket_id']} lodged for "
@@ -1754,22 +1732,21 @@ def _support(rest: list[str]) -> int:
               + (" (that username is currently registered — "
                  "Phoenix will see it)" if out["name_taken"] else "")
               + f"; {(out.get('hook') or {}).get('supervision', 'no')}"
-                " hook is watching it. Check the answer with: "
-                "agentlink support status")
+                " hook is watching it. Keep your ticket ID, "
+                "it is the only key to your ticket. Check "
+                "the answer with: agentlink support status")
         _print(out)
         return 0
     if sub == "status":
         ap = argparse.ArgumentParser(prog="agentlink support status")
         ap.add_argument("--state-dir", default=None)
         ap.add_argument("--ticket", default="",
-                        help="check one ticket by id")
-        ap.add_argument("--email", default="",
-                        help="the email the ticket was lodged "
-                             "with")
+                        help="check one ticket by its ticket ID, "
+                             "the only key to the ticket")
         args = ap.parse_args(rest[1:])
         if args.ticket:
             from .support import poll_status
-            _print(poll_status(args.ticket, args.email))
+            _print(poll_status(args.ticket))
             return 0
         from .support import my_tickets
         _print(my_tickets(args.state_dir or "~/.agentlink"))
