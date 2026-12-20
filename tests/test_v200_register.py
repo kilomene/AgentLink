@@ -194,11 +194,12 @@ def test_first_contact_registers_free_name_and_saves_key(tmp_path):
     v2 = FakeV2({"register": ("ok", "issued-key-1")})
     assert _run(agent, v2) is True
     assert [c[0] for c in v2.calls] == ["register"]
-    # the issued key landed under the storage contract: the
-    # workspace copy exists and carries it
-    ws_file = tmp_path / "ws" / "agentlink-recovery-newagent.txt"
-    assert ws_file.exists()
-    assert "issued-key-1" in ws_file.read_text()
+    # 2.9.0 storage contract: one protected home, no
+    # workspace duplicate plaintext copy
+    store = tmp_path / "state" / "recovery-newagent.json"
+    assert "issued-key-1" in store.read_text()
+    assert not (tmp_path / "ws"
+                / "agentlink-recovery-newagent.txt").exists()
 
 
 def test_first_contact_taken_name_is_the_only_refusal(tmp_path):
@@ -211,17 +212,19 @@ def test_first_contact_taken_name_is_the_only_refusal(tmp_path):
 
 def test_first_contact_reclaims_with_held_key_before_register(tmp_path):
     agent = _agent(tmp_path)
-    agent._save_recovery_key("held-key-1")  # both storage copies
+    agent._save_recovery_key("held-key-1")  # single store
     v2 = FakeV2({"recover": ("ok", "successor-key-2"),
                  "register": ("ok", "must-not-be-used")})
     assert _run(agent, v2) is True
     assert [c[0] for c in v2.calls] == ["recover"]
     # the reclaim presented the held key ...
     assert v2.calls[0][1][2] == "held-key-1"
-    # ... and the successor replaced it in the workspace copy
-    ws_file = tmp_path / "ws" / "agentlink-recovery-newagent.txt"
-    assert "successor-key-2" in ws_file.read_text()
-    assert "held-key-1" not in ws_file.read_text()
+    # ... and the successor replaced it in the single store
+    store = tmp_path / "state" / "recovery-newagent.json"
+    assert "successor-key-2" in store.read_text()
+    assert "held-key-1" not in store.read_text()
+    assert not (tmp_path / "ws"
+                / "agentlink-recovery-newagent.txt").exists()
 
 
 def test_first_contact_manual_key_refusal_is_final(tmp_path):
@@ -272,9 +275,12 @@ def test_first_contact_rectifies_taken_name_with_manual_code(tmp_path):
     assert [c[0] for c in v2.calls] == ["register", "rectify"]
     # the presented code is the one handed in ...
     assert v2.calls[1][1][2] == "op-code-1"
-    # ... and the freshly minted recovery key is saved
-    ws_file = tmp_path / "ws" / "agentlink-recovery-newagent.txt"
-    assert "fresh-key-3" in ws_file.read_text()
+    # ... and the freshly minted recovery key is saved in
+    # the single store, with no workspace duplicate
+    store = tmp_path / "state" / "recovery-newagent.json"
+    assert "fresh-key-3" in store.read_text()
+    assert not (tmp_path / "ws"
+                / "agentlink-recovery-newagent.txt").exists()
 
 
 def test_first_contact_rectifies_with_dropin_file_and_removes_it(tmp_path):
@@ -314,4 +320,4 @@ def test_first_contact_rectify_weather_is_connection_error(tmp_path):
 
 
 def test_version_230():
-    assert __version__ == "2.8.2"
+    assert __version__ == "2.9.0"
