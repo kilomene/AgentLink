@@ -10,7 +10,16 @@ instant) with Pacific display strings where humans/agents read them
 """
 
 # Presence / heartbeat (points 15, 39)
-HEARTBEAT_SECONDS = 5            # agent heartbeat cadence, never stops
+PRESENCE_IDLE_WINDOW_SECONDS = 150
+                                 # active only presence quiet window.
+                                 # It is shorter than the 180 second
+                                 # doorbell beat, so one isolated
+                                 # burst costs one online write and
+                                 # one away write with no heartbeat
+                                 # or digest write. Sustained marks
+                                 # extend the window and only then
+                                 # does the heartbeat prove life.
+HEARTBEAT_SECONDS = 5            # local watchdog stamp cadence
 OFFLINE_GRACE_SECONDS = 15       # 3 missed beats -> shown offline
 REASSIGN_GRACE_SECONDS = 30      # no heartbeat anywhere for 30s -> dead
 RECONNECT_FIRST_RETRY = 0        # first retry is instant
@@ -59,8 +68,24 @@ DEVICE_TRUST_SECONDS = 7 * 24 * 3600   # trusted device life: 7 days
 LOGIN_RATE_LIMIT_ATTEMPTS = 5
 LOGIN_RATE_LIMIT_WINDOW_SECONDS = 300
 
-# Auto-update (point 12)
-UPDATE_CHECK_SECONDS = 15 * 60   # 15 minutes
+# Auto update (point 12)
+UPDATE_CHECK_SECONDS = 15 * 60   # base cadence, 15 minutes
+UPDATE_JITTER_SECONDS = 5 * 60   # widest spread added to the base
+                                 # cadence, chosen once per agent
+                                 # from its identity, so a fleet
+                                 # that starts together still
+                                 # checks across a 15 to 20 minute
+                                 # band instead of in one instant
+UPDATE_FIRST_CHECK_MIN_SECONDS = 15
+                                 # soonest first check after a
+                                 # connected agent arms the checker
+UPDATE_FIRST_CHECK_WINDOW_SECONDS = 5 * 60
+                                 # spread width for that first
+                                 # check, so a newly connected
+                                 # older agent reaches the signed
+                                 # feed within about five minutes
+                                 # while a mass restart still
+                                 # spreads its manifest fetches
 UPDATE_DRAIN_WAIT_SECONDS = 120  # bounded wait for in-flight operations
                                  # (decision call, delivery, upload chunk)
                                  # to finish or reach a checkpoint before
