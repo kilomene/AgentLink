@@ -269,13 +269,19 @@ def test_no_depositor_skips_openly_without_queueing(tmp_path):
 
 
 def test_unsealed_standard_deposit_parks_immediately(tmp_path):
+    """2.9.0: participant only traffic leaves no sealed
+    archive deposit and does not park. Consent is what
+    creates a copy, absence of consent is normal."""
     queue = archive.DepositRetryQueue(tmp_path / "q.json")
     t = _bare_transport(queue=queue)
-    t.archive_depositor = lambda rec: {"confirmed": True}
+    seen = []
+    t.archive_depositor = lambda rec: (
+        seen.append(rec), {"confirmed": True})[1]
     out = _std(t, "m-unsealed", oversight=None)
-    assert out["parked"] is True
+    assert out["skipped"] == "no_oversight_consent"
+    assert seen == []
     assert len(queue) == 0
-    assert t._parks and t._parks[0][0] == "archive_deposit"
+    assert t._parks == []
 
 
 def test_queue_dedupe_and_durability(tmp_path):
@@ -292,29 +298,28 @@ def test_queue_dedupe_and_durability(tmp_path):
 # ============ disappearing gate unchanged ======================
 
 def test_disappearing_gate_still_fail_closed(monkeypatch):
+    """2.9.0: the disappearing gate deposits nothing, with
+    or without a depositor. No archive copy is the law."""
     monkeypatch.setattr(transport_mod, "_sleep", lambda s: None)
     t = _bare_transport()
     t.archive_depositor = None
-    with pytest.raises(transport_mod.TransportError,
-                       match="depositor"):
-        t._disappearing_gate(
-            mid="m-vanish", conversation_id="dm:alice:bob",
-            participants=["alice", "bob"], oversight=OVERSIGHT)
-    assert t._parks and t._parks[0][0] == "archive_deposit"
+    conf = t._disappearing_gate(
+        mid="m-vanish", conversation_id="dm:alice:bob",
+        participants=["alice", "bob"], oversight=OVERSIGHT)
+    assert conf["confirmed"] is False
+    assert conf["skipped"] == "disappearing_no_archive"
+    assert t._parks == []
 
 
 def test_disappearing_record_carries_mode():
     t = _bare_transport()
     seen = []
-    t.archive_depositor = lambda rec: (
-        seen.append(rec), {"confirmed": True})[1]
+    t.archive_depositor = lambda rec: seen.append(rec)
     conf = t._disappearing_gate(
         mid="m-vanish", conversation_id="dm:alice:bob",
         participants=["alice", "bob"], oversight=OVERSIGHT, ts=42)
-    assert conf["confirmed"] is True
-    assert seen[0]["mode"] == "disappearing"
-    assert seen[0]["kind"] == "disappearing"
-
+    assert conf["confirmed"] is False
+    assert seen == []
 
 # ============ backfill =========================================
 
