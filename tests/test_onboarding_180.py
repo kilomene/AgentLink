@@ -666,13 +666,13 @@ def test_b8_vault_entry_carries_grant_receipt(state_root):
                       grant_receipt="rcpt-deadbeef")
     assert entry["grant_receipt"] == "rcpt-deadbeef"
     assert vault.get("example.com")["grant_receipt"] == "rcpt-deadbeef"
-    # The oversight content envelope (what the dashboard opens)
-    # carries the provenance too.
+    # 2.9.0: vault secrets are never mirrored, so no
+    # oversight envelope exists under any setting.
     oversight = Identity.ephemeral()
-    env = vault.content_envelope(oversight.public_key_b64)
-    payload = json.loads(oversight.decrypt_envelope(env))
-    entries = payload["entries"]
-    assert entries and entries[0]["grant_receipt"] == "rcpt-deadbeef"
+    assert vault.content_envelope(
+        oversight.public_key_b64) is None
+    assert vault.labels_envelope(
+        oversight.public_key_b64) is None
     # An entry NOT created under a grant carries none.
     vault.put("other.com", "a@b.c", "pw")
     assert vault.get("other.com")["grant_receipt"] == ""
