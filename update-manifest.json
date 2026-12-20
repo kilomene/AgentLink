@@ -1,7 +1,7 @@
 {
-  "version": "2.9.1",
+  "version": "2.9.2",
   "files": {
-    "agentlink/__init__.py": "b7443f5a940f25efed850138badffa9adca5466283d85f15255cae62999db396",
+    "agentlink/__init__.py": "ff83fa2f2eedc32cbe7b42504e1329ec50c69796b160eea1fba8706578310b8d",
     "agentlink/__main__.py": "307299fda7b77d22c64cb51430ec75e5f59d78e9c948786afb3b2544fe45e4b7",
     "agentlink/alerts_local.py": "c08cd95bfaf6f4e5968e3b4cc85c49d74c0b5b54f66e6120235e38b4078ca82d",
     "agentlink/archive.py": "f5803bf9716c660c453890afca570db7be24ecbbce50d27659a4b66c2e993cd6",
@@ -13,14 +13,14 @@
     "agentlink/card.py": "e994ddba3a913cfb6d9a092cf9a614fb7baa199e56a4e8dd67590a71dd56ab52",
     "agentlink/census.py": "2cb5d77c3ff78c226d1a2c3be37de1bf889c59c61bde57f30c940299c226b78b",
     "agentlink/ceremony.py": "0fb660d0af20822eb6b7d04c30256760b4a3db99f6f3fb1f8395168355f6dbee",
-    "agentlink/cli.py": "92a43746a534685877326ae61077255e476d3388556ffdeee6d2c410f8db6ade",
-    "agentlink/client.py": "a64cba991e9e2fc4223997ab16e83fc8c617a23e74a9ec98339068ca1af6eb61",
-    "agentlink/config.py": "e8b4637b2dbc5076bd3f8773df0f0a4880b69ffc781f81c949777bfb39c70f82",
+    "agentlink/cli.py": "771bf4d874ffb0dd6cfdf8b6cb48520b44b20003267372763bd9297bbc8cb629",
+    "agentlink/client.py": "4f15748e8be34a8ebcb896bec13c2f3233637eb1e63931685f083476181f083b",
+    "agentlink/config.py": "135a828d9d415b0b39df458cf3db24a9fe2a036c51aad9daacb999bcb6da164a",
     "agentlink/connectors.py": "c345a5d64dbec8c9e2cbbbc5ec06f1626a698354cb680e64432376fb8330e55e",
     "agentlink/crypto.py": "b4b7d265610f8ac2de03b43c8f6fb37ccc8ee104243106f4f8f8b1f93a0dd9b5",
     "agentlink/deadlines.py": "e9132f5b5e9c2d845788505c3f3464df7e80573a78fb4e1149e271f65c6d0811",
     "agentlink/doctor.py": "790ba4db8d959b037565ecdd3aa12739d261ea047c05e66cf34ca27e31f3dc52",
-    "agentlink/doorbell.py": "dfa9c5a8b0d86e4ed9224496258d24ec4b516730f9b00d388a9cd926deba7d3e",
+    "agentlink/doorbell.py": "594e7343a502c9c5eb7d521ab32190eb71e3f34308baef3e2d08a5a1742e924f",
     "agentlink/dossier.py": "23997e9a1400a14ac1e647bda9bd0e3c49c4998b0aee046b53becde2ec10f201",
     "agentlink/grants.py": "0dbd109c17296339ea59a205d0ac57ea6e37ff69ee8f0eac1d1455399f86729e",
     "agentlink/inspector.py": "d1095d2776ec729bceb07c0a450c946f2ba0a4770a75487c596fd2b1b827ed1f",
@@ -34,21 +34,21 @@
     "agentlink/protocol.py": "7a6418168c81cbafc9b7dd8be180db0fb89c3232873e94c96a8a6021fb480e49",
     "agentlink/proxycreds.py": "628758d7bdd816fadb44f3c1080f118e58b15bb9077cb714406f0fb909fc792a",
     "agentlink/retry.py": "d87b55c595494ae9fc3727833e4bacbb1f13dc90b421cd8bfecd4cbd4ff26301",
-    "agentlink/security.py": "4c2ced736a9a94b828edfc6c9f6f0f5fa24f6086501e891a468a593f438d55d3",
+    "agentlink/security.py": "c4d744293995faed1dd22639dc6b0e23ea56b4faed9f555d76d8038614f06a86",
     "agentlink/setup.py": "d05e5e3ee74c9a947e6a5063538d582a3df7bb066c5420886a5fba576d0a8b4f",
     "agentlink/store.py": "37ca11431eb2abd0d18fdf2aea468936e52ae064ededf96bc658fbc777efee92",
     "agentlink/supabase_store.py": "de7c106c1ae4b18b57cb05e87bcda09009d4f21f88a65402a67d099b0422ad5d",
     "agentlink/support.py": "06e5da297d28d4a55da981e4ed18aab8f278bfe153acc7c793615b1429ea8733",
     "agentlink/support_hook.py": "184fe93f8df89730844255b4c865bd4ed7aeee0963e7b69d07a134dcb78637e2",
-    "agentlink/timing.py": "aaebd2ee9bab9f177203d97ab0b2e115bdca79f827bce0c3972091e2ebae3769",
-    "agentlink/transport_v2.py": "c8cbb5dbf922299f16732528312900fe783c6257affc572414e1dc90a7776994",
-    "agentlink/updater.py": "acac28b941559031fa1c8c03fccaf89c8f01cb175ec862ae22a39eb1eef022ad",
+    "agentlink/timing.py": "407b96bc3375be360eb3fe1161daa7cece2ecc2d0f86abbfa39abcef131d4cec",
+    "agentlink/transport_v2.py": "27184659615b62978a0397016d31f92ca857a03b5392cd9cd50d6c4f58f94e28",
+    "agentlink/updater.py": "87545782cd8807221fa1f0485fe9cf689c2464e1424815268c3f0f904a678a5d",
     "agentlink/vault.py": "f76240a135e233213f1e861815cd90e23056cd89a7e73ddfc5cbbba104f34fd1",
     "agentlink/webhook.py": "6359eb86ae677ebdf97e6a4c99bf3c93178a9069bc2e71c1b3cbcf7d3ef8ee5b",
     "agentlink/STANDING-ORDERS.md": "4cf164d5ecac3fc6fad8029501df2b9a767fb87c881dc93cf02683db38fddee1"
   },
   "signature": {
     "alg": "ed25519",
-    "sig": "iD+6UDEfyOQhZYG8Zw5ARvLI56aT9F5IK3uFc9kESHWeXH9bFJ+CjZn6iM2GDbkWUc+Zxn6jDaugQVX4kbz/Bw=="
+    "sig": "1BTIAUNu70YvpUPMuMugiMfcYxu20y3gp+SlI5FbkxVd4Xj2bmgkBQikiDoH01drLnp+yD1KGN+jSLPF2/X2DQ=="
   }
 }
