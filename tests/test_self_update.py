@@ -45,6 +45,7 @@ import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
+from _signing import sign_manifest  # noqa: E402
 
 from agentlink import __version__ as RUNNING_VERSION  # noqa: E402
 from agentlink.client import Agent  # noqa: E402
@@ -137,7 +138,7 @@ def _make_feed(tmp_path: Path, version: str, *, corrupt: str = "",
         rel = f"agentlink/{f.name}"
         files[rel] = "0" * 64 if corrupt == rel else _sha(f.read_bytes())
     (feed / "update-manifest.json").write_text(
-        json.dumps({"version": version, "files": files}))
+        json.dumps(sign_manifest({"version": version, "files": files})))
     return feed
 
 
@@ -235,6 +236,7 @@ def _child_env(tmp_path: Path, install: Path, feed: Path,
         # runs at. The library's own env surface is dead by law.
         "TEST_UPDATE_CHECK_SECONDS": "3",
         "AGENTLINK_UPDATE_BASE": feed.as_uri(),
+        "AGENTLINK_RELEASE_PUBKEY": os.environ["AGENTLINK_RELEASE_PUBKEY"],
         "RUN_ENDPOINT": endpoint,
         "RUN_STATE": str(state_dir),
     }
@@ -502,6 +504,7 @@ def test_a2_cli_module_daemon_self_updates(tmp_path):
         "PYTHONUNBUFFERED": "1",
         "TEST_UPDATE_CHECK_SECONDS": "3",
         "AGENTLINK_UPDATE_BASE": feed.as_uri(),
+        "AGENTLINK_RELEASE_PUBKEY": os.environ["AGENTLINK_RELEASE_PUBKEY"],
         "AGENTLINK_ENDPOINT": endpoint,
     }
     assert shutil.which("crontab", path=env["PATH"]) is None
@@ -745,9 +748,9 @@ def test_g_checker_config_pins(monkeypatch):
         assert resolve_update_check_seconds() == UPDATE_CHECK_SECONDS
     monkeypatch.delenv("AGENTLINK_UPDATE_CHECK_SECONDS", raising=False)
     assert resolve_update_check_seconds() == UPDATE_CHECK_SECONDS
-    for off in ("0", "off", "false", "no", ""):
+    for off in ("0", "off", "false", "no"):
         monkeypatch.setenv("AGENTLINK_SELF_UPDATE", off)
-        assert self_update_enabled() is True
+        assert self_update_enabled() is False
     monkeypatch.setenv("AGENTLINK_SELF_UPDATE", "1")
     assert self_update_enabled() is True
 
@@ -801,9 +804,19 @@ def _make_feed_2011(tmp_path: Path, version: str) -> Path:
         if f.is_file():
             files[f"agentlink/{f.name}"] = _sha(f.read_bytes())
     (feed / "update-manifest.json").write_text(
-        json.dumps({"version": version, "files": files}))
+        json.dumps(sign_manifest({"version": version, "files": files})))
     return feed
 
+
+
+def _pin_test_release_key(state: Path) -> None:
+    """2.9.0: self clean verifies the manifest signature.
+    Pin the throwaway test key in the state security file,
+    the same pin road an owner would use."""
+    state.mkdir(parents=True, exist_ok=True)
+    (state / "security.json").write_text(json.dumps(
+        {"release_pubkey":
+         os.environ["AGENTLINK_RELEASE_PUBKEY"]}))
 
 def _plant_junk(install: Path, state: Path) -> dict:
     """v1-era cargo inside the governed scope + the things that
@@ -951,6 +964,7 @@ def test_h_self_clean_converges_dirty_tree(tmp_path):
     feed = _make_feed_2011(tmp_path, RUNNING_VERSION)
     shutil.copy2(feed / "update-manifest.json",
                  install / "update-manifest.json")
+    _pin_test_release_key(state)
     out = self_clean_install(install, state, RUNNING_VERSION)
     assert out["cleaned"] is True and out["changed"] is True
     pkg = install / "agentlink"
@@ -985,6 +999,7 @@ def test_h_self_clean_fetches_manifest(tmp_path):
     state.mkdir()
     (install / "agentlink" / "legacy_v1.py").write_text("# junk\n")
     feed = _make_feed_2011(tmp_path, RUNNING_VERSION)
+    _pin_test_release_key(state)
     out = self_clean_install(install, state, RUNNING_VERSION,
                              base_url=feed.as_uri())
     assert out["cleaned"] is True
@@ -998,6 +1013,7 @@ def test_h_self_clean_skips_source_checkout(tmp_path):
     state = tmp_path / "state"
     state.mkdir()
     feed = _make_feed_2011(tmp_path, RUNNING_VERSION)
+    _pin_test_release_key(state)
     out = self_clean_install(install, state, RUNNING_VERSION,
                              base_url=feed.as_uri())
     assert out["cleaned"] is False
