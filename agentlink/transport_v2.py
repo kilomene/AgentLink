@@ -64,14 +64,13 @@ What moves where (blueprint routes, exactly):
   matches by its top-level ``id``, a ``work_assigned`` frame by
   its nested work id) and marks acked message audit rows
   ``delivered``, mirroring the relay's ack path.
-* **Presence** — connection-based since 2.3.0 (owner-ratified
-  split): the Firebase connect write IS the online fact, a clean
-  close writes offline instantly, and a health-proof beat every
-  180s bounds unclean-death detection (the doorbell ladder:
-  online <= 240s, suspect <= 420s). Presence lives in Firebase
-  ONLY: the Postgres activeness mirror (al_activeness /
-  al_connections / last_seen writes) is DELETED — nothing
-  periodic reaches Edge, PostgREST or Postgres for presence.
+* **Presence** is active only. Login leaves the agent away.
+  A task, outbound message, or inbound message or work item
+  wakes it with one online write. The idle window returns it
+  to quiet with one away write. Heartbeat beats run only while
+  active and start one interval after wake. Presence lives in
+  Firebase only and nothing periodic reaches Edge, PostgREST,
+  or Postgres for presence while quiet.
 * **Signal supervision + degraded fallback** — the stream
   supervisor reconnects WITHOUT LIMIT (first retry immediate,
   backoff capped at :data:`RECONNECT_BACKOFF_CAP_S` = 30s), and
@@ -103,6 +102,7 @@ import base64
 import http.client
 import json
 import os
+from pathlib import Path
 import threading
 import time
 import urllib.error
@@ -119,8 +119,8 @@ from .archive import (ArchiveError, DepositRetryQueue,
                       archive_conversation_id_group,
                       validate_record as
                       _validate_archive_record)
-from .doorbell import (DoorbellClient, DoorbellError,
-                       ScopedPresenceWatcher,
+from .doorbell import (ActivityManager, DoorbellClient,
+                       DoorbellError, ScopedPresenceWatcher,
                        conversation_id_for_dm,
                        conversation_id_for_group)
 from .liveness import (attest_payload as _liveness_attest_payload,
@@ -132,6 +132,17 @@ from .liveness import (attest_payload as _liveness_attest_payload,
                        _liveness_validate_profile)
 from .protocol import auth_challenge_payload, new_id, now_ts
 from .retry import DeadLetterPark, RetryPolicy
+from .security import (
+    RecoveryHostRefused,
+    activate_pending_recovery as _activate_pending_recovery,
+    assert_recovery_host_pinned,
+    discard_pending_recovery as _discard_pending_recovery,
+    generate_recovery_id,
+    generate_recovery_key,
+    load_recovery_record,
+    recovery_key_hash,
+    save_pending_recovery as _save_pending_recovery,
+)
 from .store import CONTENT_AUDIT_KINDS, PRIORITY_WEIGHT
 
 __all__ = [
@@ -143,6 +154,7 @@ __all__ = [
     "ServerlessConfig",
     "ServerlessTransport",
     "TransportError",
+    "RecoveryHostRefused",
     "Refusal",
     "next_backoff_s",
     "transport_mode",
@@ -307,7 +319,9 @@ class ServerlessConfig:
                  firebase_api_key: str = "",
                  firebase_database_url: str = "",
                  login_edge_url: str = "",
-                 table_prefix: str = "al_"):
+                 table_prefix: str = "al_",
+                 nonproduction: bool = False,
+                 env_derived: bool = False):
         self.supabase_url = (supabase_url or "").rstrip("/")
         self.anon_key = anon_key or ""
         self.firebase_project_id = firebase_project_id or ""
@@ -315,6 +329,13 @@ class ServerlessConfig:
         self.firebase_database_url = firebase_database_url or ""
         self.login_edge_url = (login_edge_url or "").rstrip("/")
         self.table_prefix = table_prefix or ""
+        # Recovery host pinning. A sandbox may be marked
+        # nonproduction only by direct construction in code.
+        # A config built from the environment is marked
+        # env_derived and can never use that mark to move a
+        # recovery key away from the pinned production host.
+        self.nonproduction = bool(nonproduction)
+        self.env_derived = bool(env_derived)
 
     # Production endpoints, baked in at 2.0.1 so a stock daemon
     # connects with ZERO configuration: the v2.0 fleet could not
@@ -363,7 +384,9 @@ class ServerlessConfig:
             login_edge_url=env.get("AGENTLINK_LOGIN_EDGE_URL",
                                    d["AGENTLINK_LOGIN_EDGE_URL"]),
             table_prefix=env.get("AGENTLINK_SUPABASE_TABLE_PREFIX",
-                                 "al_"))
+                                 "al_"),
+            nonproduction=False,
+            env_derived=True)
 
     def table(self, name: str) -> str:
         """Prefixed PostgREST table name (``queue`` -> ``al_queue``)."""
@@ -374,6 +397,17 @@ class ServerlessConfig:
     @property
     def rest_base(self) -> str:
         return self.supabase_url + "/rest/v1"
+
+    def assert_recovery_host_pinned(self) -> str:
+        """The only address a recovery key may be sent to
+        under this config. Raises before anything is sent
+        when an environment override points elsewhere."""
+        return assert_recovery_host_pinned(
+            self.login_edge_url,
+            nonproduction=bool(
+                getattr(self, "nonproduction", False)),
+            env_derived=bool(
+                getattr(self, "env_derived", False)))
 
 
 class PartialWedgeError(Exception):
@@ -588,10 +622,23 @@ class ServerlessTransport:
         self.min_poll_seconds = 45
         #: Conversation keys tapped most recently (diagnostics).
         self.last_signal_error = ""
-        # Activeness: my last ladder state (LOCAL tracker only
-        # since 2.3.0 — presence itself lives in Firebase) + the
-        # pre-expiry refresh timer.
+        # Activeness is local activity truth plus the Firebase
+        # presence record. It starts offline before login, reads
+        # away after login while quiet, and reads online only
+        # during an activity window or held task.
         self._activeness_state = "offline"
+        from .timing import PRESENCE_IDLE_WINDOW_SECONDS
+        self._activity = ActivityManager(
+            on_wake=self._presence_wake,
+            on_quiet=self._presence_quiet,
+            idle_window_s=PRESENCE_IDLE_WINDOW_SECONDS)
+        self._presence_online_written = False
+        self._presence_away_written = False
+        self._activity_seen_rows = set()
+        self._presence_write_counts = {
+            "online": 0, "away": 0, "offline": 0,
+            "beat": 0, "digest": 0, "total": 0}
+        self.last_presence_error = ""
         self._refresh_timer = None
         self.last_refresh_error = ""
         # Life Signs (2.5.0): the daemon answers liveness
@@ -633,6 +680,14 @@ class ServerlessTransport:
         #: contract) no matter who called it. The transport
         #: itself keeps no copy.
         self.on_recovery_enrollment = None
+        # Recovery rotation state. The client wires its state
+        # directory here, or passes it to recover_and_login.
+        # The successor is saved there before prepare. The
+        # held Firebase token lets a recovery only result be
+        # turned into a full session later without pretending
+        # presence or listeners already started.
+        self.recovery_state_dir = None
+        self._held_firebase_custom_token = ""
         # Scoped presence subscriptions (counterparties only).
         self._counterparty_provider = None
         self._presence_watcher = None
@@ -838,10 +893,37 @@ class ServerlessTransport:
             ) from exc
 
     # -- login -----------------------------------------------------------
+    def _assert_recovery_host_pinned(self) -> str:
+        config = getattr(self, "config", None)
+        if config is None:
+            raise RecoveryHostRefused(
+                "Recovery was not sent. The pinned production "
+                "login address is not configured, so your "
+                "recovery key stays on this machine.")
+        if hasattr(config, "assert_recovery_host_pinned"):
+            return config.assert_recovery_host_pinned()
+        return assert_recovery_host_pinned(
+            getattr(config, "login_edge_url", ""),
+            nonproduction=bool(
+                getattr(config, "nonproduction", False)),
+            env_derived=bool(
+                getattr(config, "env_derived", False)))
+
     def _edge_post(self, suffix: str, payload: dict) -> dict:
         if not self.config.login_edge_url:
             raise TransportError("no login Edge URL configured")
-        url = f"{self.config.login_edge_url}/{suffix}"
+        base = self.config.login_edge_url
+        recovery_call = suffix in (
+            "recovery", "recovery_prepare", "recovery_confirm") or (
+                suffix == "key_challenge"
+                and str((payload or {}).get("purpose") or "")
+                == "recovery")
+        if recovery_call:
+            # Pin first. An environment override is refused
+            # here, before the opener can send any part of
+            # the recovery ceremony.
+            base = self._assert_recovery_host_pinned()
+        url = f"{base}/{suffix}"
         body = json.dumps(payload).encode()
         status, _h, raw = self._call_hardened(
             "POST", url, {"Content-Type": "application/json",
@@ -853,14 +935,22 @@ class ServerlessTransport:
                 code = str(json.loads(raw or b"{}").get("error") or "")
             except Exception:
                 code = ""
-            raise TransportError(
+            error = TransportError(
                 f"login Edge {suffix} HTTP {status}"
                 + (f": {code}" if code else ""))
+            error.status = status
+            error.code = code
+            error.suffix = suffix
+            raise error
         try:
             return json.loads(raw or b"{}")
         except Exception as exc:
-            raise TransportError(
-                f"login Edge {suffix} malformed reply") from exc
+            error = TransportError(
+                f"login Edge {suffix} malformed reply")
+            error.status = status
+            error.code = "malformed_reply"
+            error.suffix = suffix
+            raise error from exc
 
     def _login(self, username: str, signer) -> dict:
         """The challenge-response ceremony (no presence writes —
@@ -934,7 +1024,9 @@ class ServerlessTransport:
                     pass
         return result
 
-    def _adopt_tokens(self, username: str, reply: dict) -> dict:
+    def _adopt_tokens(self, username: str, reply: dict,
+                      exchange_doorbell: bool = True,
+                      schedule_refresh: bool = True) -> dict:
         """Adopt a login-Edge token reply (verify / recovery /
         register all answer the same shape): store the JWT,
         take the advertised oversight key, arm the refresh
@@ -963,8 +1055,10 @@ class ServerlessTransport:
                 self._jwt_expires_at = int(reply.get("expires_at") or 0)
             except (TypeError, ValueError):
                 self._jwt_expires_at = 0
-        self._schedule_token_refresh()
-        if custom:
+        if schedule_refresh:
+            self._schedule_token_refresh()
+        self._held_firebase_custom_token = custom
+        if custom and exchange_doorbell:
             self.doorbell.set_custom_token(custom)
             try:
                 self.doorbell.exchange_custom_token()
@@ -974,7 +1068,8 @@ class ServerlessTransport:
                 self.slow_sync_active = True
                 self.last_signal_error = str(exc)
         return {"username": username, "jwt_expires_at": self._jwt_expires_at,
-                "doorbell": bool(custom)}
+                "doorbell": bool(custom and exchange_doorbell),
+                "firebase_token_held": bool(custom)}
 
     # -- pre-expiry token refresh (event-driven, from the token) -----
     def seconds_until_refresh(self, now: int | None = None) -> float | None:
@@ -1010,71 +1105,272 @@ class ServerlessTransport:
         except Exception as exc:  # noqa: BLE001 - recorded, not raised
             self.last_refresh_error = str(exc)
 
-    # -- activeness state (LOCAL only since 2.3.0) ---------------------
+    # -- active only presence -------------------------------------------
     @property
     def activeness_state(self) -> str:
         return self._activeness_state
 
     def _transition_activeness(self, state: str) -> bool:
-        """Record a ladder transition — LOCAL state only (2.3.0).
-
-        Before 2.3.0 this was the one path that wrote the
-        Postgres activeness mirror (al_activeness upsert +
-        al_connections + last_seen). The owner-ratified split
-        DELETED that mirror: presence lives in Firebase alone
-        (the connect write, the 180s health beats, the clean-close
-        offline write — all doorbell, all RTDB), and the dashboard
-        reads presence from Firebase. This tracker survives
-        because the ladder state machine, the heartbeat
-        transition callback and diagnostics read it — it performs
-        ZERO network writes. Same state again is a no-op."""
+        """Record a local presence transition. This performs no
+        network write. Wake, quiet, beat, and shutdown paths own
+        their single Firebase writes and count them."""
         if state == self._activeness_state:
             return False
         self._activeness_state = state
         return True
 
     def _on_beat_transition(self, state: str) -> None:
-        """Heartbeat-thread callback: a ladder change detected by
-        the doorbell's beat loop updates the local tracker."""
-        self._transition_activeness(state)
+        """Heartbeat callback. It may report suspect or offline
+        while a held task is still active and beats are failing.
+        It never resurrects online after quiet."""
+        if self._activity.is_active:
+            self._transition_activeness(state)
 
-    def start_activeness(self) -> None:
-        """Bring activeness up after login: the Firebase presence
-        connect write (with metadata) and the independent 180s
-        heartbeat thread. The connect IS the offline->online
-        transition — presence is connection-based since 2.3.0."""
-        if not self.username:
-            raise TransportError("login required before activeness")
-        if self.doorbell.has_token:
+    def _count_presence_write(self, kind: str) -> None:
+        self._presence_write_counts[kind] = (
+            self._presence_write_counts.get(kind, 0) + 1)
+        self._presence_write_counts["total"] += 1
+
+    def presence_write_counts(self) -> dict:
+        """Successful presence writes. The real doorbell count
+        is authoritative when present. The transport count keeps
+        the same proof for injected doorbell doubles."""
+        counter = getattr(self.doorbell, "presence_write_counts", None)
+        if callable(counter):
             try:
-                self.doorbell.set_presence(
-                    self.username, client_version=self.client_version,
+                return dict(counter())
+            except Exception:
+                pass
+        return dict(self._presence_write_counts)
+
+    def presence_diagnostics(self) -> dict:
+        watcher = self._presence_watcher
+        return {
+            "state": self._activeness_state,
+            "activity": self._activity.diagnostics(),
+            "write_counts": self.presence_write_counts(),
+            "heartbeat_running": bool(getattr(
+                self.doorbell, "heartbeat_running", False)),
+            "presence_watcher_paused": bool(
+                watcher is not None
+                and getattr(watcher, "paused", False)),
+            "presence_watcher_subscriptions": (
+                sorted(watcher.subscribed_usernames())
+                if watcher is not None else []),
+            "last_error": self.last_presence_error,
+        }
+
+    def set_presence_idle_window(self, seconds: float) -> None:
+        """Scale the quiet window for tests or drills."""
+        self._activity.set_idle_window(seconds)
+
+    def mark_active(self, reason: str = "activity",
+                    hold: bool = False) -> bool:
+        """Wake for a task, outbound message, or inbound item.
+        Repeated marks inside one window write nothing."""
+        activity = getattr(self, "_activity", None)
+        return bool(activity and activity.mark_active(
+            reason, hold=hold))
+
+    def end_activity(self, reason: str = "activity") -> None:
+        activity = getattr(self, "_activity", None)
+        if activity is not None:
+            activity.end_activity(reason)
+
+    def _mark_inbound_frame(self, frame) -> None:
+        if not isinstance(frame, dict):
+            return
+        ftype = str(frame.get("type") or "")
+        if ftype in ("work_assigned", "work_update",
+                     "work_progress", "work_checkpoint",
+                     "admission_request", "introduction"):
+            self.mark_active("inbound_work")
+        elif ftype:
+            self.mark_active("inbound_message")
+
+    def _mark_inbound_rows(self, rows) -> None:
+        seen = getattr(self, "_activity_seen_rows", None)
+        if seen is None:
+            seen = self._activity_seen_rows = set()
+        for row in rows or []:
+            frame = row.get("frame") if isinstance(row, dict) else None
+            if not isinstance(frame, dict):
+                continue
+            work = frame.get("work") if isinstance(
+                frame.get("work"), dict) else {}
+            key = str(row.get("seq") or frame.get("id") or
+                      frame.get("message_id") or
+                      frame.get("work_id") or work.get("id") or "")
+            if key:
+                if key in seen:
+                    continue
+                seen.add(key)
+                if len(seen) > 5000:
+                    seen.clear()
+                    seen.add(key)
+            self._mark_inbound_frame(frame)
+
+    def _prepare_doorbell_presence(self) -> None:
+        prepare = getattr(self.doorbell, "prepare_presence", None)
+        if callable(prepare):
+            prepare(self.username,
+                    client_version=self.client_version,
                     transport="serverless-rest")
+
+    def _write_away_presence(self) -> bool:
+        if not self.username or not self.doorbell.has_token:
+            self._presence_online_written = False
+            self._presence_away_written = True
+            return True
+        self._prepare_doorbell_presence()
+        writer = getattr(self.doorbell, "set_away_presence", None)
+        if callable(writer):
+            writer(self.username)
+        else:
+            # Injected older doorbell doubles expose only the
+            # offline writer. It carries the same wire value.
+            self.doorbell.clear_presence(self.username)
+        self._count_presence_write("away")
+        self._presence_online_written = False
+        self._presence_away_written = True
+        return True
+
+    def _presence_wake(self, reason: str) -> bool:
+        """One online write, heartbeat start, watcher resume.
+        A failed online write returns False so the next activity
+        mark retries it instead of leaving presence away."""
+        self._transition_activeness("online")
+        if not self.username or not self.doorbell.has_token:
+            self.last_presence_error = "no doorbell token"
+            return False
+        try:
+            if not self._presence_online_written:
+                self.doorbell.set_presence(
+                    self.username,
+                    client_version=self.client_version,
+                    transport="serverless-rest")
+                self._count_presence_write("online")
+                self._presence_online_written = True
+                self._presence_away_written = False
+            try:
                 self.doorbell.start_heartbeat(
                     self.username,
                     on_transition=self._on_beat_transition,
-                    on_beat=self._on_liveness_beat)
-            except DoorbellError as exc:
+                    on_beat=self._on_presence_beat,
+                    digest_enabled=False)
+            except TypeError:
+                # Older injected doorbell doubles may not accept
+                # the digest switch. Their heartbeat shape is
+                # still the active window heartbeat.
+                self.doorbell.start_heartbeat(
+                    self.username,
+                    on_transition=self._on_beat_transition,
+                    on_beat=self._on_presence_beat)
+        except Exception as exc:
+            self.slow_sync_active = True
+            self.last_signal_error = str(exc)
+            self.last_presence_error = str(exc)
+            return False
+        self.last_presence_error = ""
+        watcher = self._presence_watcher
+        if watcher is not None:
+            try:
+                watcher.resume()
+            except Exception as exc:
+                self.last_presence_error = str(exc)
+        return True
+
+    def _on_presence_beat(self, ok: bool) -> None:
+        if ok:
+            self._count_presence_write("beat")
+            self._transition_activeness("online")
+        self._on_liveness_beat(ok)
+
+    def _presence_quiet(self, reason: str) -> bool:
+        """Stop beats and watcher streams, then write away once.
+        Signal, inbox, custody, token refresh, slow sync, and
+        the update checker stay alive for the next wake."""
+        try:
+            self.doorbell.stop_heartbeat(fire_offline=False)
+        except Exception:
+            pass
+        watcher = self._presence_watcher
+        if watcher is not None:
+            try:
+                watcher.pause()
+            except Exception:
+                pass
+        self._transition_activeness("away")
+        if self._presence_away_written and \
+                not self._presence_online_written:
+            return True
+        try:
+            return self._write_away_presence()
+        except Exception as exc:
+            self.slow_sync_active = True
+            self.last_signal_error = str(exc)
+            self.last_presence_error = str(exc)
+            return False
+
+    def start_activeness(self) -> None:
+        """Establish a quiet session after login. This writes
+        away once to clear stale online truth, starts no
+        heartbeat, and claims no activity for merely starting.
+        Listeners and custody are established by the caller and
+        remain the wake paths while presence reads away."""
+        if not self.username:
+            raise TransportError("login required before activeness")
+        if self._activity.is_active:
+            self._presence_wake("session_refresh")
+            return
+        self._transition_activeness("away")
+        try:
+            self.doorbell.stop_heartbeat(fire_offline=False)
+        except Exception:
+            pass
+        watcher = self._presence_watcher
+        if watcher is not None:
+            try:
+                watcher.pause()
+            except Exception:
+                pass
+        if self.doorbell.has_token:
+            try:
+                self._write_away_presence()
+            except Exception as exc:
                 self.slow_sync_active = True
                 self.last_signal_error = str(exc)
-        self._transition_activeness("online")
-        # Life Signs (2.5.0): a daemon that just came up answers
-        # any waiting challenge immediately — for a session agent
-        # this IS the wake proof (daemon-tier, labelled as such).
-        # Fire-and-forget: liveness never delays or fails a login.
+                self.last_presence_error = str(exc)
+        # Life Signs machinery may answer a waiting challenge at
+        # session start. That is not presence activity and it
+        # writes no presence record.
         self._liveness_attempt_async()
 
     def stop_activeness(self) -> None:
-        """Clean activeness shutdown: stop beats, write the
-        Firebase offline (the REST clean-close write — offline
-        instantly, the connection-based contract), and record
-        the local transition."""
-        if self.username and self.doorbell.has_token:
-            self.doorbell.stop_heartbeat(fire_offline=True)
+        """Clean shutdown. Stop activity and beats, pause the
+        watcher, and write offline once unless away already
+        carries the same offline wire value."""
+        self._activity.stop()
+        watcher = self._presence_watcher
+        if watcher is not None:
             try:
-                self.doorbell.clear_presence(self.username)
-            except DoorbellError:
+                watcher.pause()
+            except Exception:
                 pass
+        if self.username and self.doorbell.has_token:
+            try:
+                self.doorbell.stop_heartbeat(fire_offline=True)
+            except Exception:
+                pass
+            if self._presence_online_written or \
+                    not self._presence_away_written:
+                try:
+                    self.doorbell.clear_presence(self.username)
+                    self._count_presence_write("offline")
+                except Exception:
+                    pass
+            self._presence_online_written = False
+            self._presence_away_written = False
         self._transition_activeness("offline")
 
     # ------------------------------------------------ Life Signs
@@ -1534,9 +1830,9 @@ class ServerlessTransport:
     def login(self, username: str, signer, client_version: str = "",
               decision_link: str | None = None,
               decision_link_detail: dict | None = None) -> dict:
-        """Full login: Edge challenge-response, Firebase token
-        exchange, then activeness (presence connect + heartbeat —
-        Firebase only since 2.3.0; no mirror write exists).
+        """Full login: Edge challenge response, Firebase token
+        exchange, then a quiet away session. Login alone does
+        not claim online and starts no heartbeat.
 
         ``decision_link`` / ``decision_link_detail`` are the
         client's decision-link declaration (the relay hello's
@@ -1701,34 +1997,674 @@ class ServerlessTransport:
         self.start_activeness()
         return result
 
-    def recover_and_login(self, username: str, signer, recovery_key: str,
+    # -- recovery rotation -------------------------------------
+    # One command for the user, two phases on the wire. The
+    # successor is made here and saved in the one protected
+    # home before prepare. Prepare proves the old key and
+    # reserves the successor hash. It does not burn the old
+    # key and it does not move the account. Confirm proves
+    # the successor and the new identity keys, then the
+    # server moves the account and burns the old key in one
+    # transaction. A lost reply is retried with the same
+    # recovery name and the same successor, so it cannot
+    # rotate twice.
+
+    @staticmethod
+    def _recovery_error_code(exc: Exception) -> str:
+        return str(getattr(exc, "code", "") or "")
+
+    @staticmethod
+    def _recovery_error_status(exc: Exception) -> int:
+        try:
+            return int(getattr(exc, "status", 0) or 0)
+        except (TypeError, ValueError):
+            return 0
+
+    def _recovery_retryable(self, exc: Exception) -> bool:
+        """True when a reply may have been lost after the
+        server acted. Plain refusals are not retried."""
+        if isinstance(exc, RecoveryHostRefused):
+            return False
+        status = self._recovery_error_status(exc)
+        code = self._recovery_error_code(exc)
+        if code in ("recovery_failed", "recovery_conflict",
+                    "recovery_expired",
+                    "recovery_not_prepared",
+                    "key_proof_required",
+                    "key_proof_invalid", "rate_limited",
+                    "invalid_key_material",
+                    "invalid_recovery_attempt"):
+            return False
+        if status and status < 500:
+            return False
+        return isinstance(exc, TransportError)
+
+    def _prepare_recovery_once(self, payload: dict) -> dict:
+        reply = self._edge_post("recovery_prepare", payload)
+        status = str(reply.get("status") or "")
+        if status not in ("prepared", "already_prepared",
+                          "already_completed"):
+            error = TransportError(
+                "login Edge recovery_prepare malformed reply")
+            error.code = "malformed_reply"
+            error.status = 0
+            raise error
+        if str(reply.get("recovery_id") or "") \
+                != payload["recovery_id"]:
+            error = TransportError(
+                "login Edge recovery_prepare malformed reply")
+            error.code = "malformed_reply"
+            error.status = 0
+            raise error
+        return reply
+
+    def _confirm_recovery_once(self, username: str, signer,
+                               successor_key: str,
+                               recovery_id: str,
+                               sign_pub: str, pubkey: str,
+                               identity=None) -> dict:
+        payload = {
+            "username": username,
+            "recovery_id": recovery_id,
+            "successor_key": successor_key,
+            "new_sign_pub": sign_pub,
+            "new_pubkey": pubkey,
+        }
+        payload["key_proof"] = self._key_proof(
+            username, "recovery", signer, sign_pub, pubkey,
+            identity=identity)
+        payload.update(self._declaration_payload())
+        reply = self._edge_post("recovery_confirm", payload)
+        status = str(reply.get("status") or "")
+        jwt = str(reply.get("supabase_jwt")
+                  or reply.get("access_token")
+                  or reply.get("jwt") or "")
+        if status not in ("completed", "already_completed") \
+                or not jwt \
+                or str(reply.get("recovery_id") or "") \
+                != recovery_id:
+            error = TransportError(
+                "login Edge recovery_confirm malformed reply")
+            error.code = "malformed_reply"
+            error.status = 0
+            raise error
+        return reply
+
+    def _recovery_plan(self, username: str, recovery_key: str,
+                       sign_pub: str, pubkey: str,
+                       state_dir=None,
+                       recovery_endpoint: str = "",
+                       legacy_workspace_path=None,
+                       save_pending=None,
+                       successor_key: str | None = None,
+                       recovery_id: str | None = None,
+                       successor_already_saved: bool = False):
+        """Resolve or create the saved successor. This is
+        the local save gate. If it raises, nothing has been
+        sent and the old key still works."""
+        state_dir = state_dir or getattr(
+            self, "recovery_state_dir", None)
+        record = None
+        if state_dir:
+            record = load_recovery_record(
+                state_dir, username, recovery_endpoint)
+        pending = (record or {}).get("pending_recovery") or {}
+        explicit = bool(successor_key or recovery_id)
+        if explicit and not (successor_key and recovery_id):
+            raise TransportError(
+                "Recovery was not sent. A saved successor "
+                "and its recovery name must be given together.")
+        resumed = False
+        already_saved = bool(successor_already_saved)
+        storage = ""
+        if explicit:
+            successor = str(successor_key)
+            attempt_id = str(recovery_id)
+            if pending and (
+                    pending.get("recovery_id") != attempt_id
+                    or pending.get("recovery_key")
+                    != successor):
+                raise TransportError(
+                    "Recovery was not sent. A different "
+                    "recovery attempt is already saved on "
+                    "this machine. Run the same recovery "
+                    "command again so it can finish that "
+                    "attempt safely.")
+            resumed = bool(pending) or already_saved
+        elif pending:
+            bound_sign = str(pending.get("new_sign_pub") or "")
+            bound_pub = str(pending.get("new_pubkey") or "")
+            if (bound_sign and bound_sign != sign_pub) \
+                    or (bound_pub and bound_pub != pubkey):
+                raise TransportError(
+                    "Recovery was not sent. A saved recovery "
+                    "attempt belongs to different identity "
+                    "keys on this machine. Use the same state "
+                    "directory that started it, or ask for "
+                    "operator help before replacing it.")
+            successor = str(pending["recovery_key"])
+            attempt_id = str(pending["recovery_id"])
+            resumed = True
+            already_saved = True
+            storage = "saved"
+        else:
+            successor = generate_recovery_key()
+            attempt_id = generate_recovery_id()
+        if successor == recovery_key and not resumed:
+            raise TransportError(
+                "Recovery was not sent. The new recovery "
+                "key must differ from the old key.")
+        if not already_saved:
+            saved_record = {
+                "username": username,
+                "recovery_key": recovery_key,
+                "endpoint": recovery_endpoint,
+                "pending_recovery": {
+                    "recovery_id": attempt_id,
+                    "recovery_key": successor,
+                    "new_sign_pub": sign_pub,
+                    "new_pubkey": pubkey,
+                },
+            }
+            try:
+                if save_pending is not None:
+                    outcome = save_pending(saved_record)
+                    if outcome is False:
+                        raise ValueError("save refused")
+                    storage = str(outcome or "saved")
+                elif state_dir:
+                    storage = _save_pending_recovery(
+                        state_dir, username, recovery_key,
+                        successor, attempt_id,
+                        endpoint=recovery_endpoint,
+                        legacy_workspace_path=(
+                            legacy_workspace_path),
+                        new_sign_pub=sign_pub,
+                        new_pubkey=pubkey)
+                else:
+                    raise ValueError("no protected home")
+            except Exception as exc:
+                raise TransportError(
+                    "Your new recovery key could not be "
+                    "saved in its one protected home, so "
+                    "nothing was sent. Your old recovery "
+                    "key still works. Fix the save problem "
+                    "and run the same command again.") from exc
+            already_saved = True
+        elif not storage:
+            storage = "saved"
+        return {
+            "successor_key": successor,
+            "recovery_id": attempt_id,
+            "resumed": resumed,
+            "storage": storage,
+            "state_dir": state_dir,
+            "record": record,
+        }
+
+    def _activate_saved_successor(self, plan: dict,
+                                  username: str,
+                                  recovery_endpoint: str,
+                                  legacy_workspace_path,
+                                  activate_pending) -> dict:
+        """Promote the local record after confirm. The
+        successor was saved before prepare, so a failure
+        here does not strand the account. It is reported
+        plainly and the next run can finish the local step."""
+        try:
+            if activate_pending is not None:
+                outcome = activate_pending({
+                    "username": username,
+                    "recovery_id": plan["recovery_id"],
+                    "recovery_key": plan["successor_key"],
+                    "endpoint": recovery_endpoint,
+                })
+                if outcome is False:
+                    raise ValueError("activation refused")
+                return {"activated": True,
+                        "storage": str(outcome or "saved")}
+            if plan.get("state_dir"):
+                where = _activate_pending_recovery(
+                    plan["state_dir"], username,
+                    plan["recovery_id"],
+                    successor_key=plan["successor_key"],
+                    endpoint=recovery_endpoint,
+                    legacy_workspace_path=(
+                        legacy_workspace_path))
+                return {"activated": True, "storage": where}
+        except Exception as exc:
+            return {"activated": False,
+                    "storage": plan.get("storage") or "saved",
+                    "error": str(exc)}
+        return {"activated": False,
+                "storage": plan.get("storage") or "saved",
+                "error": "no local activation step was wired"}
+
+    def _discard_saved_successor(self, plan: dict,
+                                 username: str,
+                                 recovery_endpoint: str,
+                                 discard_pending) -> None:
+        """Only after a plain prepare refusal. Never after
+        a lost reply, where the attempt may be live."""
+        try:
+            if discard_pending is not None:
+                discard_pending({
+                    "username": username,
+                    "recovery_id": plan["recovery_id"],
+                    "endpoint": recovery_endpoint,
+                })
+            elif plan.get("state_dir"):
+                _discard_pending_recovery(
+                    plan["state_dir"], username,
+                    plan["recovery_id"],
+                    endpoint=recovery_endpoint)
+        except Exception:
+            pass
+
+    def prepare_recovery(self, username: str, recovery_key: str,
+                         sign_pub: str, pubkey: str,
+                         state_dir=None,
+                         recovery_endpoint: str = "",
+                         legacy_workspace_path=None,
+                         save_pending_recovery=None,
+                         successor_key: str | None = None,
+                         recovery_id: str | None = None,
+                         successor_already_saved: bool = False,
+                         retry_attempts: int = 3) -> dict:
+        """Save a successor and reserve it with the server.
+        The old key still works after this step. Most users
+        should use recover_and_login, which does prepare
+        and confirm in one command."""
+        self._assert_recovery_host_pinned()
+        if not username or not recovery_key \
+                or not sign_pub or not pubkey:
+            raise TransportError(
+                "Recovery was not sent. The username, old "
+                "recovery key and new identity keys are "
+                "all required.")
+        plan = self._recovery_plan(
+            str(username), str(recovery_key), sign_pub, pubkey,
+            state_dir=state_dir,
+            recovery_endpoint=recovery_endpoint,
+            legacy_workspace_path=legacy_workspace_path,
+            save_pending=save_pending_recovery,
+            successor_key=successor_key,
+            recovery_id=recovery_id,
+            successor_already_saved=successor_already_saved)
+        payload = {
+            "username": str(username),
+            "recovery_key": str(recovery_key),
+            "recovery_id": plan["recovery_id"],
+            "successor_hash": recovery_key_hash(
+                plan["successor_key"]),
+            "new_sign_pub": sign_pub,
+            "new_pubkey": pubkey,
+        }
+        attempts = max(1, int(retry_attempts or 1))
+        last_error = None
+        for attempt in range(attempts):
+            try:
+                reply = self._prepare_recovery_once(payload)
+                break
+            except Exception as exc:
+                last_error = exc
+                if self._recovery_error_code(exc) \
+                        == "recovery_failed":
+                    self._discard_saved_successor(
+                        plan, str(username),
+                        recovery_endpoint, None)
+                    error = TransportError(
+                        "Recovery was refused "
+                        "(recovery_failed). The old "
+                        "recovery key did not verify for "
+                        "this username. The account was not "
+                        "changed.")
+                    error.code = "recovery_failed"
+                    raise error from exc
+                if not self._recovery_retryable(exc) \
+                        or attempt + 1 >= attempts:
+                    raise
+                _sleep(min(2.0, 0.25 * (attempt + 1)))
+        else:
+            raise last_error
+        return {
+            "prepared": reply["status"] in (
+                "prepared", "already_prepared"),
+            "status": reply["status"],
+            "recovery_id": plan["recovery_id"],
+            "recovery_key": plan["successor_key"],
+            "recovery_key_saved": True,
+            "recovery_storage": plan["storage"],
+            "expires_at": reply.get("expires_at"),
+            "old_key_still_valid": reply["status"] != (
+                "already_completed"),
+            "message": (
+                "Your new recovery key is saved and "
+                "reserved. Your old key still works until "
+                "confirm finishes."),
+        }
+
+    def recover_and_login(self, username: str, signer,
+                          recovery_key: str,
                           sign_pub: str, pubkey: str,
                           client_version: str = "",
                           decision_link: str | None = None,
                           decision_link_detail: dict | None = None,
-                          identity=None) -> dict:
-        """Recovery-key reclaim (the client path, v2.0.8): present
-        the account's recovery key and rebind the account to THIS
-        machine's identity keys (the fresh pair in the state
-        dir). The used key burns; the Edge issues its successor
-        in the reply, carried as ``recovery_key`` for the client
-        to persist — the transport keeps no copy. A wrong key or
-        an unknown name refuses with ``recovery_failed`` and the
-        account is untouched."""
-        self._session_preamble(username, signer, client_version,
-                               decision_link, decision_link_detail)
-        payload = {"username": self.username,
-                   "recovery_key": recovery_key,
-                   "new_sign_pub": sign_pub, "new_pubkey": pubkey}
-        payload["key_proof"] = self._key_proof(
-            self.username, "recovery", signer, sign_pub, pubkey,
-            identity=identity)
-        payload.update(self._declaration_payload())
-        reply = self._edge_post("recovery", payload)
-        result = self._adopt_tokens(self.username, reply)
-        result["recovery_key"] = str(reply.get("recovery_key") or "")
-        self.start_activeness()
+                          identity=None,
+                          recovery_only: bool = False,
+                          start_presence: bool | None = None,
+                          start_listeners: bool | None = None,
+                          start_sync: bool | None = None,
+                          publish_directory: bool | None = None,
+                          state_dir=None,
+                          recovery_state_dir=None,
+                          recovery_endpoint: str = "",
+                          legacy_workspace_path=None,
+                          save_pending_recovery=None,
+                          activate_pending_recovery=None,
+                          discard_pending_recovery=None,
+                          successor_key: str | None = None,
+                          recovery_id: str | None = None,
+                          successor_already_saved: bool = False,
+                          retry_attempts: int = 3,
+                          _allow_prepare: bool = True) -> dict:
+        """Recover an account in one command.
+
+        The successor is made and saved on this machine
+        before prepare. Prepare reserves its hash and does
+        not burn the old key. Confirm then moves the
+        account, burns the old key, makes the successor
+        current, ends old sessions and sends connector
+        grants back for fresh consent. Lost replies are
+        retried with the same saved successor and recovery
+        name. The server never sends the successor back.
+
+        With recovery_only true, this returns after the
+        account is recovered. It does not start presence,
+        listeners, sync or directory work, and it does not
+        start the token refresh timer. The individual start
+        options can turn one part off in a normal recovery.
+        Recovery only wins over an individual true value,
+        so a caller cannot ask for recovery only and still
+        start the session by accident.
+        """
+        # Pin before saving or sending. An environment
+        # override must not receive even the first part of
+        # the ceremony.
+        self._assert_recovery_host_pinned()
+        username = str(username or "")
+        recovery_key = str(recovery_key or "")
+        if not username or not sign_pub or not pubkey \
+                or (not recovery_key and not (
+                    successor_key and recovery_id)):
+            raise TransportError(
+                "Recovery was not sent. The username, old "
+                "recovery key and new identity keys are "
+                "all required.")
+        if self._candidate_identity(signer, identity) is None:
+            raise TransportError(
+                "Recovery was not sent. This machine must "
+                "hold the new identity keys so it can prove "
+                "them during confirm.")
+        self._session_preamble(
+            username, signer, client_version,
+            decision_link, decision_link_detail)
+        candidate = self._candidate_identity(signer, identity)
+        identity_home = None
+        identity_path = getattr(candidate, "path", None)
+        if identity_path:
+            identity_home = str(Path(identity_path).parent)
+        plan = self._recovery_plan(
+            username, recovery_key, sign_pub, pubkey,
+            state_dir=(recovery_state_dir or state_dir
+                       or identity_home),
+            recovery_endpoint=recovery_endpoint,
+            legacy_workspace_path=legacy_workspace_path,
+            save_pending=save_pending_recovery,
+            successor_key=successor_key,
+            recovery_id=recovery_id,
+            successor_already_saved=successor_already_saved)
+        if recovery_key == plan["successor_key"]:
+            _allow_prepare = False
+        attempts = max(1, int(retry_attempts or 1))
+        prepare_payload = {
+            "username": username,
+            "recovery_key": recovery_key,
+            "recovery_id": plan["recovery_id"],
+            "successor_hash": recovery_key_hash(
+                plan["successor_key"]),
+            "new_sign_pub": sign_pub,
+            "new_pubkey": pubkey,
+        }
+
+        def prepare() -> dict:
+            last_error = None
+            for attempt in range(attempts):
+                try:
+                    return self._prepare_recovery_once(
+                        prepare_payload)
+                except Exception as exc:
+                    last_error = exc
+                    code = self._recovery_error_code(exc)
+                    if code == "recovery_failed":
+                        self._discard_saved_successor(
+                            plan, username,
+                            recovery_endpoint,
+                            discard_pending_recovery)
+                        error = TransportError(
+                            "Recovery was refused "
+                            "(recovery_failed). The old "
+                            "recovery key did not verify "
+                            "for this username. The "
+                            "account was not changed.")
+                        error.code = "recovery_failed"
+                        raise error from exc
+                    if not self._recovery_retryable(exc):
+                        raise
+                    if attempt + 1 >= attempts:
+                        error = TransportError(
+                            "The prepare reply was lost. "
+                            "Your old recovery key still "
+                            "works and your new key is "
+                            "already saved. Run the same "
+                            "command again and it will "
+                            "resume this same attempt.")
+                        error.recovery_id = plan["recovery_id"]
+                        error.recovery_key_saved = True
+                        error.old_key_still_valid = True
+                        raise error from exc
+                    _sleep(min(2.0, 0.25 * (attempt + 1)))
+            raise last_error
+
+        def confirm() -> dict:
+            last_error = None
+            for attempt in range(attempts):
+                try:
+                    return self._confirm_recovery_once(
+                        username, signer,
+                        plan["successor_key"],
+                        plan["recovery_id"],
+                        sign_pub, pubkey, identity=identity)
+                except Exception as exc:
+                    last_error = exc
+                    code = self._recovery_error_code(exc)
+                    if code in ("recovery_not_prepared",
+                                "recovery_expired"):
+                        raise
+                    if code == "recovery_failed":
+                        error = TransportError(
+                            "Recovery was refused during "
+                            "confirm. The saved attempt does "
+                            "not match the account. Run the "
+                            "same command again only if this "
+                            "is the machine and state "
+                            "directory that started it.")
+                        error.code = "recovery_failed"
+                        raise error from exc
+                    if not self._recovery_retryable(exc):
+                        raise
+                    if attempt + 1 >= attempts:
+                        error = TransportError(
+                            "The confirm reply was lost. "
+                            "Your new recovery key is "
+                            "already saved on this machine. "
+                            "Run the same command again. It "
+                            "will finish this same attempt "
+                            "and will not rotate the key "
+                            "again.")
+                        error.recovery_id = plan["recovery_id"]
+                        error.recovery_key_saved = True
+                        error.old_key_still_valid = False
+                        raise error from exc
+                    _sleep(min(2.0, 0.25 * (attempt + 1)))
+            raise last_error
+
+        reply = None
+        if plan["resumed"]:
+            # A saved attempt may be unprepared, prepared or
+            # already completed after a lost confirm reply.
+            # Confirm first tells those apart without asking
+            # the old key to prove itself again. Only a plain
+            # not prepared or expired answer goes to prepare.
+            try:
+                reply = confirm()
+            except TransportError as exc:
+                if self._recovery_error_code(exc) not in (
+                        "recovery_not_prepared",
+                        "recovery_expired"):
+                    raise
+                if not _allow_prepare or not recovery_key:
+                    raise TransportError(
+                        "This saved recovery attempt has "
+                        "not been prepared yet. Run the "
+                        "full recovery command with the "
+                        "old recovery key so it can "
+                        "prepare and confirm in one go.") from exc
+        if reply is None:
+            prepared = prepare()
+            # Even an already completed prepare answer goes
+            # through confirm, because confirm is the step
+            # that returns the session after checking the
+            # successor and the new identity keys.
+            _ = prepared
+            try:
+                reply = confirm()
+            except TransportError as exc:
+                if self._recovery_error_code(exc) \
+                        != "recovery_expired":
+                    raise
+                # The reservation expired between prepare
+                # and confirm. Reserve the same successor
+                # again with the old key, then confirm it.
+                prepare()
+                reply = confirm()
+
+        activation = self._activate_saved_successor(
+            plan, username, recovery_endpoint,
+            legacy_workspace_path, activate_pending_recovery)
+        want_presence = (
+            False if recovery_only
+            else True if start_presence is None
+            else bool(start_presence))
+        want_listeners = (
+            False if recovery_only
+            else True if start_listeners is None
+            else bool(start_listeners))
+        want_sync = (
+            False if recovery_only
+            else True if start_sync is None
+            else bool(start_sync))
+        want_directory = (
+            False if recovery_only
+            else True if publish_directory is None
+            else bool(publish_directory))
+        result = self._adopt_tokens(
+            username, reply,
+            exchange_doorbell=not recovery_only,
+            schedule_refresh=not recovery_only)
+        activeness_started = False
+        if want_presence:
+            self.start_activeness()
+            activeness_started = True
+        result.update({
+            "recovered": True,
+            "status": reply.get("status"),
+            "recovery_id": plan["recovery_id"],
+            "recovery_key": plan["successor_key"],
+            "recovery_key_saved": True,
+            "recovery_storage": activation.get(
+                "storage") or plan["storage"],
+            "recovery_local_activation_pending": not bool(
+                activation.get("activated")),
+            "session_epoch": reply.get("session_epoch"),
+            "key_epoch": reply.get("key_epoch"),
+            "recovery_only": bool(recovery_only),
+            "activeness_started": activeness_started,
+            "presence_started": activeness_started,
+            "start_options": {
+                "presence": want_presence,
+                "listeners": want_listeners,
+                "sync": want_sync,
+                "directory": want_directory,
+            },
+            "message": (
+                "You are back in. Your new recovery key "
+                "is saved in its one protected home. Keep "
+                "it safe. Anyone who holds it can take "
+                "over this account."),
+            "next_step": (
+                "Recovery is complete. No presence, "
+                "listeners, sync or directory work was "
+                "started."
+                if recovery_only else
+                "Recovery is complete."),
+        })
+        if activation.get("error"):
+            result["recovery_local_activation_note"] = (
+                "Your new recovery key is saved. The local "
+                "record still needs its final step. Run "
+                "the same command again and it will finish "
+                "that step without rotating the key again.")
         return result
+
+    def confirm_recovery(self, username: str, signer,
+                         successor_key: str,
+                         recovery_id: str,
+                         sign_pub: str, pubkey: str,
+                         recovery_key: str = "",
+                         **kwargs) -> dict:
+        """Finish a saved recovery attempt. This is the
+        retry path after a lost confirm reply. It uses the
+        same successor and recovery name, so the server
+        returns the completed result instead of rotating
+        again. Most users should use recover_and_login."""
+        kwargs.setdefault("successor_already_saved", True)
+        kwargs.setdefault("_allow_prepare", bool(recovery_key))
+        return self.recover_and_login(
+            username, signer, recovery_key,
+            sign_pub, pubkey,
+            successor_key=successor_key,
+            recovery_id=recovery_id,
+            **kwargs)
+
+    def activate_recovery_session(self) -> dict:
+        """Turn a recovery only result into presence on
+        this transport. Listeners, sync and directory work
+        remain the client start path, because this
+        transport does not own those loops."""
+        custom = getattr(
+            self, "_held_firebase_custom_token", "")
+        if custom:
+            self.doorbell.set_custom_token(custom)
+            try:
+                self.doorbell.exchange_custom_token()
+            except DoorbellError as exc:
+                self.slow_sync_active = True
+                self.last_signal_error = str(exc)
+        self._schedule_token_refresh()
+        self.start_activeness()
+        return {"presence_started": True,
+                "activeness_started": True}
 
     def rectify_and_login(self, username: str, signer, rectify_code: str,
                           sign_pub: str, pubkey: str,
@@ -1932,13 +2868,12 @@ class ServerlessTransport:
         on_change(username, record, state) per counterparty
         presence event, state already ladder-derived.
 
-        ``fanout`` / ``critical`` pass through to the watcher:
-        the default (``"presence"``) keeps every counterparty on
-        raw /presence (small fleets); the daemon wiring passes
-        ``fanout="digest"`` with the activeness-critical work
-        counterparties in ``critical`` (the fan-out valve —
-        peer records ride the coalesced digest nodes, critical
-        counterparties stay raw)."""
+        ``fanout`` / ``critical`` pass through to the watcher.
+        Daemon wiring uses raw presence because active only
+        records change on wake and quiet, not on a metronome.
+        While this agent is quiet the watcher is created paused
+        with no streams. Wake resumes it from the provider set.
+        """
         if self._counterparty_provider is None:
             raise TransportError(
                 "set_counterparty_provider required before "
@@ -1948,14 +2883,16 @@ class ServerlessTransport:
         self._presence_callback = on_change
         self._presence_watcher = ScopedPresenceWatcher(
             self.doorbell, self._counterparty_provider, on_change,
-            fanout=fanout, critical=critical)
+            fanout=fanout, critical=critical,
+            paused=not self._activity.is_active)
         self._presence_watcher.refresh()
         return self._presence_watcher
 
     def refresh_presence_subscriptions(self) -> set:
-        """Re-scope presence streams after a membership change:
-        new counterparties gain a stream, departed ones lose
-        theirs. Returns the live subscribed username set."""
+        """Re-scope presence streams after a membership change.
+        While quiet this opens nothing. The provider is read on
+        wake, so membership changes made in quiet time are not
+        lost. Returns the live subscribed username set."""
         if self._presence_watcher is None:
             return set()
         return self._presence_watcher.refresh()
@@ -2343,6 +3280,7 @@ class ServerlessTransport:
         "archive": <confirmation>}."""
         if not self.username:
             raise TransportError("login required before send_dm")
+        self.mark_active("outbound_message")
         to_user = str(to)
         mid = message_id or new_id()
         # Phase 3 priority classes: interrupt is fenced per
@@ -2486,6 +3424,7 @@ class ServerlessTransport:
                 f"stale_group_key: group requires key epoch "
                 f"{required}, this send carries {epoch}; "
                 f"fetch the current group key and resend")
+        self.mark_active("outbound_message")
         mid = message_id or new_id()
         frame = {"type": "message", "id": mid,
                  "from": self.username, "from_name": from_name,
@@ -2589,6 +3528,7 @@ class ServerlessTransport:
         expiry, fail-closed oversight deposit gate first."""
         if not self.username:
             raise TransportError("login required before send_channel_frame")
+        self.mark_active("outbound_message")
         mid = message_id or new_id()
         frame = {"type": "message", "id": mid,
                  "from": self.username, "from_name": from_name,
@@ -2800,6 +3740,11 @@ class ServerlessTransport:
             frame["queued"] = True
             out.append({"seq": r.get("seq"), "ts": r.get("ts"),
                         "frame": frame})
+        if out and user == self.username:
+            # Queued custody is inbound work waiting. An empty
+            # reconciliation read while quiet writes nothing and
+            # does not wake presence.
+            self._mark_inbound_rows(out)
         return out
 
     def _consume_transit_node(self, item_id: str) -> None:
@@ -3499,6 +4444,7 @@ class ServerlessTransport:
             self._consume_transit_node(str(item_id))
             return
         frame = node["frame"]
+        self._mark_inbound_frame(frame)
         self._note_transit(str(item_id), node)
         stamped = dict(frame)
         stamped["queued"] = True
@@ -4031,6 +4977,7 @@ class ServerlessTransport:
         serverless live channel, exactly-once by the mailbox
         claim, so an update the relay would have delivered live
         can never be lost here."""
+        self.mark_active("work")
         wid = str(frame.get("work_id") or "")
         row = self._work_row_raw(wid)
         if row is None:
@@ -4079,6 +5026,7 @@ class ServerlessTransport:
         the store's set_checkpoint upsert (the row travels with
         the assignment), the relay's work_checkpoint frame to the
         assigner, and the work_checkpoint audit row."""
+        self.mark_active("work")
         wid = str(frame.get("work_id") or "")
         row = self._work_row_raw(wid)
         if row is None:
@@ -4151,6 +5099,7 @@ class ServerlessTransport:
         client's additive assign_sig / assign_sig_v fields pass
         through to the Edge body untouched, exactly like every
         other frame field."""
+        self.mark_active("task_assignment")
         return self._fn_data("agentlink-work", "assign",
                              self._frame_body(frame))
 
@@ -4185,12 +5134,14 @@ class ServerlessTransport:
         proof/status writes, library indexing, cover batch and
         alert resolution — the sequence only a service-role
         writer can complete whole."""
+        self.mark_active("work")
         return self._fn_data("agentlink-work", "deliver",
                              self._frame_body(frame))
 
     def work_action(self, frame: dict) -> dict:
         """work_action via agentlink-work: approval-gate and
         delivered-state decisions, chain pause/advance."""
+        self.mark_active("work")
         return self._fn_data("agentlink-work", "action",
                              self._frame_body(frame))
 
