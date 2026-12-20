@@ -236,6 +236,7 @@ class StubDoorbell:
         self.heartbeat = None        # (username, on_transition)
         self.heartbeat_stopped = False
         self.cleared = []
+        self.away = []
         self.taps = []
         self.presence_listeners = []  # usernames, in start order
         self.signals_started = threading.Event()
@@ -272,6 +273,10 @@ class StubDoorbell:
 
     def stop_heartbeat(self, fire_offline=True):
         self.heartbeat_stopped = True
+
+    def set_away_presence(self, username):
+        self.away.append(username)
+        return {}
 
     def clear_presence(self, username):
         self.cleared.append(username)
@@ -434,7 +439,7 @@ def test_daemon_start_supervision_delivery_and_close(tmp_path):
         assert doorbell.exchanged is True
         assert doorbell.presence_writes and \
             doorbell.presence_writes[0]["username"] == "alice"
-        # The heartbeat was started by login, doorbell-owned.
+        # Arrived work woke presence, so heartbeat is running.
         assert doorbell.heartbeat is not None
         assert doorbell.heartbeat[0] == "alice"
         # ALL FOUR supervision pieces are running (2.3.0 added
@@ -559,7 +564,7 @@ def test_run_loop_connects_and_close_returns(tmp_path):
         assert await _wait_for(
             lambda: agent.connection_state == "connected"
             and agent._v2 is not None)
-        assert doorbell.heartbeat is not None
+        assert doorbell.heartbeat is None
         doorbell.release_signals()
         await agent.close()
         await asyncio.wait_for(run_task, timeout=15)
@@ -956,16 +961,16 @@ def test_admin_reissues_group_key_on_request(tmp_path):
 
 
 def test_version_230_and_manifest_offers_230():
-    assert __version__ == "2.9.1"
+    assert __version__ == "2.9.2"
     pyproject = (ROOT / "pyproject.toml").read_text()
-    assert 'version = "2.9.1"' in pyproject
+    assert 'version = "2.9.2"' in pyproject
     # The fleet's update manifest was regenerated at the owner's
     # direct release order (2026-11-05): it offers 2.0.5, and its
     # file set covers the whole package INCLUDING the v2.0
     # serverless modules, each with a matching SHA-256.
     import hashlib
     manifest = json.loads((ROOT / "update-manifest.json").read_text())
-    assert manifest["version"] == "2.9.1"
+    assert manifest["version"] == "2.9.2"
     assert "agentlink/doorbell.py" in manifest["files"]
     assert "agentlink/transport_v2.py" in manifest["files"]
     assert "agentlink/retry.py" in manifest["files"]  # new in 2.3.0
@@ -983,7 +988,7 @@ def test_version_230_and_manifest_offers_230():
     updater = Updater(current_version="1.8.1")
     updater.fetch_manifest = lambda: manifest
     check = updater.check()
-    assert check["available"] == "2.9.1"
+    assert check["available"] == "2.9.2"
     assert check["update_available"] is True
 
 
