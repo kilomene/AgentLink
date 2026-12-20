@@ -4,8 +4,8 @@ Signed updates with a working off switch, single store
 recovery, participant only encryption by default with
 explicit oversight consent, vault never mirrored, group
 stale epoch refusal, reporting opt in, disappearing with
-no archive copy, support tickets keyed by email, and the
-strict support upload policy.
+no archive copy, support tickets keyed by ticket ID
+alone, and the strict support upload policy.
 """
 from __future__ import annotations
 
@@ -215,23 +215,35 @@ def test_support_upload_policy(name, ctype, ok):
     assert verdict is ok
 
 
-def test_support_email_resolution(tmp_path, monkeypatch):
-    from agentlink.support import (
-        resolve_support_email, valid_support_email)
-    monkeypatch.delenv("AGENTLINK_SUPPORT_EMAIL",
-                       raising=False)
-    assert resolve_support_email(
-        tmp_path, "  Person@Example.COM ") \
-        == "person@example.com"
-    assert valid_support_email("person@example.com")
-    assert not valid_support_email("not-an-email")
-    assert not valid_support_email("")
-    security.save_settings(tmp_path, {})
-    raw = json.loads((tmp_path / "security.json").read_text())
-    raw["support_email"] = "Stored@Example.com"
-    (tmp_path / "security.json").write_text(json.dumps(raw))
-    assert resolve_support_email(tmp_path) \
-        == "stored@example.com"
+def test_support_ticket_id_only_surface():
+    for rel in ("agentlink/support.py",
+                "agentlink/support_hook.py",
+                "agentlink/cli.py",
+                "dashboard-v2/support.html",
+                "supabase/functions/agentlink-support/index.ts",
+                "README.md", "docs/security.md"):
+        text = (ROOT / rel).read_text()
+        if rel in ("README.md", "agentlink/cli.py"):
+            continue
+        kept = [line for line in text.splitlines()
+                if "email" in line.lower()
+                and ".pop(" not in line]
+        assert kept == [], (rel, kept)
+    edge = (ROOT / "supabase/functions/agentlink-support"
+            / "index.ts").read_text()
+    assert "ticketByEmail" not in edge
+    assert "claim_email_hash" not in edge
+    assert "ticketById" in edge
+    assert "FAILED_LOOKUP_PER_IP_HOUR" in edge
+    assert "LODGE_PER_IP_HOUR" in edge
+    page = (ROOT / "dashboard-v2/support.html").read_text()
+    assert "Keep your ticket ID, it is the only key" in page
+    assert 'type="email"' not in page
+    cli = (ROOT / "agentlink/cli.py").read_text()
+    assert '"--support-email"' not in cli
+    support_section = cli.split("def _support", 1)[1]
+    assert '"--email"' not in support_section.split(
+        "def _delivery", 1)[0]
 
 
 def test_no_claim_secret_user_surface():
