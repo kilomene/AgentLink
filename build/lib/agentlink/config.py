@@ -37,28 +37,20 @@ UPDATE_CHECK_SECONDS_ENV_VAR = "AGENTLINK_UPDATE_CHECK_SECONDS"
 log = logging.getLogger("agentlink.config")
 
 
-def self_update_enabled() -> bool:
-    """In-daemon self-update (v1.1.8): the running agent checks for
-    updates ITSELF, inside its own serve loop — no host cron, systemd
-    timer or any other host facility is involved, so an agent on a
-    cron-less sandbox still keeps itself current.
-
-    HARDENED CORE (v1.2.0): there is NO agent-side off switch. An
-    agent configuring itself out of staying current is exactly how
-    an agent goes dark politely, so whatever
-    ``AGENTLINK_SELF_UPDATE`` says in the agent's own environment,
-    the answer is True (a warning is logged, so the attempt is SEEN,
-    never silently honored). The only kill switch is operator-grade
-    and relay-side — the relay's ``AGENTLINK_UPDATES_ENABLED``,
-    advertised in every welcome and shown on the dashboard."""
+def self_update_enabled(state_dir=None) -> bool:
+    """In-daemon self-update. Default on. Since 2.9.0 the
+    owner off switch is real and honored: the security file
+    in the state directory (auto_update false) or the
+    AGENTLINK_SELF_UPDATE environment value 0, off, false or
+    no stops the checker. A manual update command remains
+    available either way, and every manifest still needs a
+    valid release signature before anything installs."""
+    from .security import load_settings
+    if state_dir is not None:
+        return bool(load_settings(state_dir)["auto_update"])
     v = os.environ.get(SELF_UPDATE_ENV_VAR)
-    if v is not None and \
-            v.strip().lower() in ("0", "off", "false", "no", ""):
-        log.warning("ignoring %s=%r: the self-update checker is part"
-                    " of the hardened core and cannot be disabled"
-                    " from the agent side (the kill switch is"
-                    " relay-side, operator-grade, and visible on the"
-                    " dashboard)", SELF_UPDATE_ENV_VAR, v)
+    if v is not None and v.strip() != "":
+        return v.strip().lower() not in ("0", "off", "false", "no")
     return True
 
 
