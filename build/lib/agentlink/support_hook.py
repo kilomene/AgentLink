@@ -60,10 +60,28 @@ def _record_path(state_dir: Path, ticket_id: str) -> Path:
     return hooks_dir(state_dir) / f"{ticket_id}.json"
 
 
+def _normalize_record(record: dict) -> dict:
+    """2.9.0 migration: a hook record from the old secret
+    scheme carries no email. It becomes operator side
+    only, the old secret is dropped from the record, and
+    nothing secret is ever shown. Operators can still
+    answer the ticket at the desk."""
+    if isinstance(record, dict) and not record.get("email"):
+        record = dict(record)
+        record.pop("claim_secret", None)
+        record["email"] = ""
+        record["operator_side_only"] = True
+        for fu in record.get("followups", []) or []:
+            if isinstance(fu, dict):
+                fu.pop("claim_secret", None)
+                fu.setdefault("email", "")
+    return record
+
+
 def load_record(state_dir: Path, ticket_id: str) -> dict | None:
     try:
-        return json.loads(_record_path(state_dir, ticket_id)
-                          .read_text())
+        return _normalize_record(json.loads(
+            _record_path(state_dir, ticket_id).read_text()))
     except Exception:
         return None
 
@@ -73,7 +91,8 @@ def list_records(state_dir: Path) -> list[dict]:
     try:
         for p in sorted(hooks_dir(state_dir).glob("*.json")):
             try:
-                out.append(json.loads(p.read_text()))
+                out.append(_normalize_record(
+                    json.loads(p.read_text())))
             except Exception:
                 continue
     except Exception:
@@ -235,7 +254,7 @@ def install_hook(state_dir: Path, ticket_record: dict) -> dict:
     sd = Path(state_dir).expanduser()
     record = {
         "ticket_id": ticket_record["ticket_id"],
-        "claim_secret": ticket_record["claim_secret"],
+        "email": ticket_record["email"],
         "username": ticket_record["username"],
         "designation": ticket_record.get("designation",
                                          "production"),
@@ -314,9 +333,9 @@ class Deps:
     def __init__(self, state_dir: Path):
         self.state_dir = Path(state_dir).expanduser()
 
-    def poll(self, ticket_id: str, claim_secret: str) -> dict:
+    def poll(self, ticket_id: str, email: str) -> dict:
         from . import support
-        return support.poll_status(ticket_id, claim_secret,
+        return support.poll_status(ticket_id, email,
                                    state_dir=self.state_dir)
 
     def feed_version(self) -> str | None:
@@ -367,7 +386,8 @@ class Deps:
                 "failed_step": "hook-retry-setup",
                 "error": str(report.get("error") or "")[:1000]},
             designation=record.get("designation", "production"),
-            install_hook=False)
+            install_hook=False,
+            email=record.get("email") or "")
 
     def cleanup(self, record: dict, outcome: str) -> None:
         uninstall_hook(self.state_dir, record["ticket_id"],
@@ -378,9 +398,16 @@ def cycle(record: dict, deps: Deps) -> str:
     """One poll-and-act pass. Returns: waiting | registered |
     closed | retry_failed | gave_up | error."""
     sd = deps.state_dir
-    targets = [(record["ticket_id"], record["claim_secret"])]
+    record = _normalize_record(record)
+    if record.get("operator_side_only"):
+        _log(sd, record["ticket_id"],
+             "old scheme ticket, operator side only, "
+             "hook cannot poll by email")
+        return "waiting"
+    targets = [(record["ticket_id"], record["email"])]
     for fu in record.get("followups", []):
-        targets.append((fu["ticket_id"], fu["claim_secret"]))
+        if fu.get("email"):
+            targets.append((fu["ticket_id"], fu["email"]))
     fixed_version: str | None = None
     any_live = False
     try:
@@ -471,7 +498,7 @@ def cycle(record: dict, deps: Deps) -> str:
                 pass
             record.setdefault("followups", []).append({
                 "ticket_id": fu["ticket_id"],
-                "claim_secret": stored.get("claim_secret", ""),
+                "email": stored.get("email", ""),
                 "at": int(time.time())})
             _log(sd, record["ticket_id"],
                  f"setup retry failed ({report.get('error')}); "
