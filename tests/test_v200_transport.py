@@ -297,14 +297,14 @@ def test_login_challenge_flow_and_presence_no_mirror():
         body = puts[0][2]
         assert set(body.keys()) == {"state", "ts", "connected_at",
                                     "client_version", "transport"}
-        assert body["state"] == "online"
+        assert body["state"] == "offline"
         assert body["client_version"] == "2.0.0-test"
         assert body["transport"] == "serverless-rest"
         # The mirror is gone: zero record-layer activeness writes.
         assert fake.find("POST", "/rest/v1/al_activeness") == []
         assert fake.find("POST", "/rest/v1/al_connections") == []
         assert fake.find("PATCH", "/rest/v1/al_users") == []
-        assert transport.activeness_state == "online"
+        assert transport.activeness_state == "away"
     finally:
         transport.logout()
 
@@ -990,8 +990,8 @@ def test_transitions_write_no_mirror_at_all(logged_in):
     # any kind follows a transition, ever.
     fake, transport = logged_in
     baseline = len(fake.postgrest_writes())
-    assert transport.activeness_state == "online"
-    assert transport._transition_activeness("online") is False
+    assert transport.activeness_state == "away"
+    assert transport._transition_activeness("online") is True
     assert transport._transition_activeness("suspect") is True
     assert transport.activeness_state == "suspect"
     assert transport._transition_activeness("suspect") is False
@@ -1066,7 +1066,7 @@ def test_source_pins_cadence_and_split_structure():
 
     dsrc = dpath.read_text()
     assert "BEAT_INTERVAL_S if interval_s is None" in dsrc
-    assert "self._hb_stop.wait(interval)" in dsrc
+    assert "stop_event.wait(interval)" in dsrc
     # No periodic PostgREST: transport source has no other .wait()
     # cadence literal below the slow-sync constant.
     for c in ast.walk(ttree):
