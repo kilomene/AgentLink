@@ -701,19 +701,21 @@ class RealOps(CeremonyOps):
                 "none is held in the storage copies")
         if self._recovery_key:
             agent._save_recovery_key(key)
-        state_copy = agent._recovery_state_path().exists()
+        # 2.9.0 single protected home. A surviving legacy
+        # workspace duplicate is a fault, not a requirement.
+        held = agent._find_recovery_key() == key
         workspace_copy = agent._recovery_workspace_path().exists()
-        if not (state_copy and workspace_copy):
+        if not held or workspace_copy:
             raise CeremonyFault(
-                "recovery_file_incomplete",
-                f"storage copies: state={state_copy} "
-                f"workspace={workspace_copy}")
+                "recovery_storage_incomplete",
+                f"single store held={held} "
+                f"legacy duplicate present={workspace_copy}")
         digest = hashlib.sha256(key.encode()).hexdigest()
         # Possession proof: read my OWN recovery_hash back from
         # the record layer and match it against the held key.
         # The hash was registered by the login Edge in the same
         # act that minted the key at registration.
-        possession = "server_issued_key_held_in_both_copies"
+        possession = "server_issued_key_held_in_single_store"
         hash_registered = bool(self._recovery_key)
         try:
             rows = self._ensure_transport()._rest(
@@ -733,10 +735,9 @@ class RealOps(CeremonyOps):
                 "recovery_hash_unregistered",
                 "the platform record does not carry the hash of "
                 "the recovery key this agent holds")
-        return {"recovery_file": str(
-                    agent._recovery_workspace_path()),
-                "state_copy": state_copy,
-                "workspace_copy": workspace_copy,
+        return {"recovery_file": agent.recovery_file,
+                "single_store": True,
+                "workspace_copy": False,
                 "recovery_hash": digest,
                 "hash_registered": True,
                 "possession": possession}
@@ -775,6 +776,10 @@ class RealOps(CeremonyOps):
     def step_nature(self) -> dict:
         transport = self._ensure_transport()
         out = transport.ensure_nature_declared(self.state_dir)
+        if out.get("skipped") == "reporting_not_opted_in":
+            return {"declared": False, "current": False,
+                    "skipped": "reporting_not_opted_in",
+                    "reasons": []}
         if not (out.get("declared") or out.get("current")):
             raise CeremonyFault(
                 "nature_declaration_failed",
@@ -816,6 +821,9 @@ class RealOps(CeremonyOps):
         agent = self._ensure_agent()
         self._ensure_transport()
         out = agent._dossier_maintain("ceremony")
+        if out.get("reason") == "reporting_not_opted_in":
+            return {"skipped": "reporting_not_opted_in",
+                    "deposited": False}
         drained = out.get("drain") or {}
         deposited = drained.get("deposited") or []
         confirmed = bool(deposited) or (
