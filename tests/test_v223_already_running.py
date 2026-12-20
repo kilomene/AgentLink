@@ -446,7 +446,7 @@ class HookDeps(support_hook.Deps):
         self.cleaned = []
         self.followups = []
 
-    def poll(self, ticket_id, email):
+    def poll(self, ticket_id):
         return {"status": "fixed",
                 "resolution": {"fixed_in_version": "2.2.3"}}
 
@@ -472,7 +472,7 @@ class HookDeps(support_hook.Deps):
 
 
 def _hook_record(tmp_path):
-    return {"ticket_id": "ticket-0001", "email": "agent@example.com",
+    return {"ticket_id": "ticket-0001",
             "username": "lean", "state_dir": str(tmp_path),
             "designation": "production", "grant": "ask",
             "attempts": 0, "waiting_streak": 0, "followups": []}
