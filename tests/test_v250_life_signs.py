@@ -47,6 +47,13 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
+
+@pytest.fixture(autouse=True)
+def reporting_opted_in(monkeypatch):
+    """2.9.0: operating profile reporting is opt in. This
+    suite pins the opted in declaration machinery."""
+    monkeypatch.setenv("AGENTLINK_REPORTING_OPT_IN", "1")
+
 sys.path.insert(0, str(ROOT))
 
 from agentlink import dossier as dm  # noqa: E402
@@ -674,7 +681,7 @@ def test_drive_folder_law():
 
 def test_manifest_250():
     m = json.loads((ROOT / "update-manifest.json").read_text())
-    assert m["version"] == "2.8.2"
+    assert m["version"] == "2.9.0"
     for rel in ("agentlink/liveness.py", "agentlink/dossier.py",
                 "agentlink/STANDING-ORDERS.md"):
         assert rel in m["files"]
