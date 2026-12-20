@@ -46,7 +46,8 @@ from agentlink import cli as cli_mod  # noqa: E402
 from agentlink.client import Agent, RequestFailed  # noqa: E402
 from agentlink.crypto import (Identity, encrypt_to_pubkey)  # noqa: E402
 from agentlink.mailbox import Mailbox  # noqa: E402
-from agentlink.transport_v2 import (ServerlessTransport,  # noqa: E402
+from agentlink.transport_v2 import (ServerlessConfig,
+                                    ServerlessTransport,  # noqa: E402
                                     TransportError)
 
 
@@ -149,6 +150,9 @@ def _edge_transport(captured):
     t._decision_link = ""
     t._decision_detail = None
     t.client_version = ""
+    t.config = ServerlessConfig(
+        login_edge_url="https://edge.test/agentlink-login",
+        nonproduction=True)
 
     def _pre(username, signer, client_version="",
              decision_link=None, decision_link_detail=None):
@@ -166,10 +170,17 @@ def _edge_transport(captured):
                             "username": payload["username"]})
                 .encode())
             return {"challenge_id": "ch-9", "envelope": env}
+        if route == "recovery_prepare":
+            return {"ok": True, "status": "prepared",
+                    "recovery_id": payload["recovery_id"]}
+        if route == "recovery_confirm":
+            return {"ok": True, "status": "completed",
+                    "recovery_id": payload["recovery_id"],
+                    "supabase_jwt": "jwt"}
         return {"ok": True, "recovery_key": "issued-key"}
 
     t._edge_post = _edge
-    t._adopt_tokens = lambda username, r: {"username": username}
+    t._adopt_tokens = lambda username, r, **_kw: {"username": username}
     t.start_activeness = lambda: None
     return t
 
@@ -209,7 +220,10 @@ def test_handshake_proof_on_register_recovery_rectify(tmp_path):
     t.recover_and_login("dave", ident.sign, "rk-1",
                         ident.signing_public_key_b64,
                         ident.public_key_b64, identity=ident)
-    _check_proof(cap, "recovery", ident)
+    assert [r for r, _p in cap] == [
+        "recovery_prepare", "key_challenge", "recovery_confirm"]
+    confirm = [p for r, p in cap if r == "recovery_confirm"][0]
+    assert confirm["key_proof"]["challenge_id"] == "ch-9"
     assert [p for r, p in cap if r == "key_challenge"][0][
         "purpose"] == "recovery"
 
@@ -656,7 +670,7 @@ def test_rotate_keys_rebinds_via_recovery(tmp_path):
 
     def _recover(username, signer, key, sign_pub, pubkey,
                  version="", decision_link=None,
-                 decision_link_detail=None, identity=None):
+                 decision_link_detail=None, identity=None, **_kw):
         recover_calls.append({
             "username": username, "key": key,
             "sign_pub": sign_pub, "pubkey": pubkey,
