@@ -254,20 +254,17 @@ def test_claim_issues_key_hash_only_and_storage_contract(state_root):
     assert urow["recovery_enrolled"] is True
     assert urow["recovery_used_at"] == 0
     assert "recovery_hash" not in urow
-    # The storage contract: state-dir copy + THE WORKSPACE FILE,
-    # both 0600; the workspace file explains itself.
+    # 2.9.0 storage contract: exactly one protected home.
+    # No keyring in this environment, so the single mode
+    # 600 state file holds it and no workspace duplicate
+    # plaintext copy exists.
     sp = state_root / "recclaim" / "recovery-recclaim.json"
     assert sp.exists()
     assert json.loads(sp.read_text())["recovery_key"] == key
     assert (sp.stat().st_mode & 0o777) == 0o600
-    wp = ws_dir / "agentlink-recovery-recclaim.txt"
-    assert str(wp) == holder["file"]
-    assert wp.exists()
-    assert (wp.stat().st_mode & 0o777) == 0o600
-    text = wp.read_text()
-    assert key in text
-    assert "NEVER DELETE THIS FILE" in text
-    assert "recclaim" in text
+    assert str(sp) == holder["file"]
+    assert not (ws_dir / "agentlink-recovery-recclaim.txt"
+                ).exists()
     h.stop()
 
 
@@ -356,8 +353,16 @@ def test_reclaim_rebinds_rotates_burns_and_audits(state_root):
         # FULL WIPE of the client state. Only the workspace
         # survives — exactly the owner's scenario.
         shutil.rmtree(sd)
-        # Boot fresh: no saved secret, brand-new identity — the
-        # workspace recovery file alone logs the agent back in.
+        # 2.9.0: the single store died with the wipe and no
+        # keyring exists here, so the owner held key is
+        # placed back as a legacy recovery file. Boot
+        # migrates it into the single store, deletes the
+        # placed copy, and reclaims.
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        (ws_dir / "agentlink-recovery-recdown.txt").write_text(
+            "username: recdown\n"
+            f"endpoint: {url}\n"
+            f"recovery_key: {holder['key1']}\n")
         b = Agent("recdown", endpoint=url, state_dir=str(sd2),
                   workspace=str(ws_dir))
         await b.start()
@@ -381,9 +386,13 @@ def test_reclaim_rebinds_rotates_burns_and_audits(state_root):
     # secret only.
     assert row["secret"] == _sha(holder["new_secret"])
     assert row["secret"] != _sha(holder["old_secret"])
-    # The workspace file was rewritten with the successor key.
-    text = (ws_dir / "agentlink-recovery-recdown.txt").read_text()
-    assert key2 in text and key1 not in text
+    # The successor lives in the single store only. The
+    # placed legacy copy was migrated and deleted.
+    assert not (ws_dir / "agentlink-recovery-recdown.txt"
+                ).exists()
+    stored = json.loads(
+        (sd2 / "recovery-recdown.json").read_text())
+    assert stored["recovery_key"] == key2
 
     async def _t2():
         # Replay of the BURNED key: refused, distinctly.
@@ -503,13 +512,22 @@ def test_wipe_reclaim_restores_queue_and_group(state_root):
         await member.start()
         g = await boss.group_create("Recovery Crew", ["recmember"])
         holder["gid"] = g["group_id"]
+        holder["key"] = member.recovery_key
         await member.close()
         # The DM lands in custody while the member is offline.
         await boss.send_message("recmember",
                                 "queued while you were wiped")
-        # FULL WIPE: the entire state dir goes. The workspace
-        # file is all that remains of the agent's identity.
+        # FULL WIPE: the entire state dir goes. 2.9.0 keeps
+        # one protected home, so the owner held key is
+        # placed back as a legacy file and boot migrates
+        # it into the single store and deletes the copy.
         shutil.rmtree(sd)
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        (ws_dir / "agentlink-recovery-recmember.txt"
+         ).write_text(
+            "username: recmember\n"
+            f"endpoint: {url}\n"
+            f"recovery_key: {holder['key']}\n")
         back = Agent("recmember", endpoint=url, state_dir=str(sd2),
                      workspace=str(ws_dir))
         await back.start()
@@ -574,7 +592,19 @@ def test_stored_key_scoped_to_its_line(state_root):
                   workspace=str(ws_dir))
         await a.start()
         await a.close()
-        assert (ws_dir / "agentlink-recovery-recline.txt").exists()
+        assert not (ws_dir / "agentlink-recovery-recline.txt"
+                    ).exists()
+        # Plant a legacy copy recorded for line A. The
+        # different line must not present it.
+        ws_dir.mkdir(parents=True, exist_ok=True)
+        held = json.loads(
+            (state_root / "recline-a"
+             / "recovery-recline.json").read_text()
+        )["recovery_key"]
+        (ws_dir / "agentlink-recovery-recline.txt").write_text(
+            "username: recline\n"
+            f"endpoint: {url_a}\n"
+            f"recovery_key: {held}\n")
         # Same username, same workspace — DIFFERENT line (fresh
         # relay, fresh DB, different port): the copy's recorded
         # endpoint is line A's, so nothing is presented and the
