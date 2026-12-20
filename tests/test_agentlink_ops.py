@@ -20,6 +20,7 @@ from pathlib import Path
 import pytest
 from websockets.client import connect  # noqa: F401  (parity with other suites)
 
+from _signing import sign_manifest  # noqa: E402
 from agentlink.client import Agent
 from agentlink.relay import Relay
 from agentlink.updater import UpdateError, Updater
@@ -192,7 +193,7 @@ def _make_release(root: Path, version: str, init_body: str,
     sha = hashlib.sha256(body).hexdigest()
     files["agentlink/__init__.py"] = ("0" * 64) if corrupt else sha
     manifest = {"version": version, "files": files}
-    (root / "update-manifest.json").write_text(json.dumps(manifest))
+    (root / "update-manifest.json").write_text(json.dumps(sign_manifest(manifest)))
     return manifest
 
 
