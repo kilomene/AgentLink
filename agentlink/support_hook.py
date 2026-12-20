@@ -61,20 +61,18 @@ def _record_path(state_dir: Path, ticket_id: str) -> Path:
 
 
 def _normalize_record(record: dict) -> dict:
-    """2.9.0 migration: a hook record from the old secret
-    scheme carries no email. It becomes operator side
-    only, the old secret is dropped from the record, and
-    nothing secret is ever shown. Operators can still
-    answer the ticket at the desk."""
-    if isinstance(record, dict) and not record.get("email"):
-        record = dict(record)
+    """Older hook records may carry fields from earlier
+    access schemes. The ticket ID alone is the key now, so
+    those fields are dropped and every recorded ticket,
+    including one lodged before 2.9.0, polls by its ID."""
+    if isinstance(record, dict):
         record.pop("claim_secret", None)
-        record["email"] = ""
-        record["operator_side_only"] = True
+        record.pop("email", None)
+        record.pop("operator_side_only", None)
         for fu in record.get("followups", []) or []:
             if isinstance(fu, dict):
                 fu.pop("claim_secret", None)
-                fu.setdefault("email", "")
+                fu.pop("email", None)
     return record
 
 
@@ -254,7 +252,6 @@ def install_hook(state_dir: Path, ticket_record: dict) -> dict:
     sd = Path(state_dir).expanduser()
     record = {
         "ticket_id": ticket_record["ticket_id"],
-        "email": ticket_record["email"],
         "username": ticket_record["username"],
         "designation": ticket_record.get("designation",
                                          "production"),
@@ -333,10 +330,10 @@ class Deps:
     def __init__(self, state_dir: Path):
         self.state_dir = Path(state_dir).expanduser()
 
-    def poll(self, ticket_id: str, email: str) -> dict:
+    def poll(self, ticket_id: str) -> dict:
         from . import support
-        return support.poll_status(ticket_id, email,
-                                   state_dir=self.state_dir)
+        return support.poll_status(
+            ticket_id, state_dir=self.state_dir)
 
     def feed_version(self) -> str | None:
         from .updater import Updater
@@ -386,8 +383,7 @@ class Deps:
                 "failed_step": "hook-retry-setup",
                 "error": str(report.get("error") or "")[:1000]},
             designation=record.get("designation", "production"),
-            install_hook=False,
-            email=record.get("email") or "")
+            install_hook=False)
 
     def cleanup(self, record: dict, outcome: str) -> None:
         uninstall_hook(self.state_dir, record["ticket_id"],
@@ -399,20 +395,15 @@ def cycle(record: dict, deps: Deps) -> str:
     closed | retry_failed | gave_up | error."""
     sd = deps.state_dir
     record = _normalize_record(record)
-    if record.get("operator_side_only"):
-        _log(sd, record["ticket_id"],
-             "old scheme ticket, operator side only, "
-             "hook cannot poll by email")
-        return "waiting"
-    targets = [(record["ticket_id"], record["email"])]
+    targets = [record["ticket_id"]]
     for fu in record.get("followups", []):
-        if fu.get("email"):
-            targets.append((fu["ticket_id"], fu["email"]))
+        if isinstance(fu, dict) and fu.get("ticket_id"):
+            targets.append(fu["ticket_id"])
     fixed_version: str | None = None
     any_live = False
     try:
-        for tid, secret in targets:
-            st = deps.poll(tid, secret)
+        for tid in targets:
+            st = deps.poll(tid)
             status = st.get("status")
             if status in ("open", "answered"):
                 any_live = True
@@ -498,7 +489,6 @@ def cycle(record: dict, deps: Deps) -> str:
                 pass
             record.setdefault("followups", []).append({
                 "ticket_id": fu["ticket_id"],
-                "email": stored.get("email", ""),
                 "at": int(time.time())})
             _log(sd, record["ticket_id"],
                  f"setup retry failed ({report.get('error')}); "
