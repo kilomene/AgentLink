@@ -108,7 +108,7 @@ def main(argv: list[str] | None = None) -> int:
         print("commands: relay server register reclaim agent whoami directory send send-file "
               "dial group channel chain assign deliver work library vault "
               "credentials alerts capabilities update doctor census service backup "
-              "oversight-keygen deregister remove-user set-designation grant my-grant inbox sync delivery setup install operator support orders liveness nature dossier card webhook device inspect archive keys introduce introductions")
+              "oversight-keygen deregister remove-user set-designation grant my-grant inbox sync delivery setup install operator support security orders liveness nature dossier card webhook device inspect archive keys introduce introductions")
         return 0
     cmd, rest = argv[0], argv[1:]
 
@@ -534,6 +534,8 @@ def main(argv: list[str] | None = None) -> int:
         return _operator(rest)
     if cmd == "support":
         return _support(rest)
+    if cmd == "security":
+        return _security(rest)
     if cmd == "orders":
         return _orders(rest)
     if cmd == "liveness":
@@ -1651,6 +1653,69 @@ def _operator(rest: list[str]) -> int:
     return 2
 
 
+def _security(rest: list[str]) -> int:
+    """Consent settings (2.9.0): oversight, reporting and
+    auto update. Defaults are private. Changes record
+    locally at once and, when a daemon or session can
+    reach the platform, on the account record too."""
+    ap = argparse.ArgumentParser(prog="agentlink security")
+    ap.add_argument("action", nargs="?", default="show",
+                    choices=["show", "set"])
+    ap.add_argument("--oversight", default=None,
+                    choices=["on", "off"])
+    ap.add_argument("--reporting", default=None,
+                    choices=["on", "off"])
+    ap.add_argument("--auto-update", default=None,
+                    choices=["on", "off"])
+    ap.add_argument("--support-email", default=None,
+                    help="email recorded for support tickets")
+    ap.add_argument("--state-dir", default=None)
+    args = ap.parse_args(rest)
+    from pathlib import Path as _P
+    from .security import load_settings, save_settings
+    sd = _P(args.state_dir or "~/.agentlink").expanduser()
+    if args.action == "set":
+        updates = {}
+        if args.oversight is not None:
+            updates["oversight_consent"] = args.oversight == "on"
+        if args.reporting is not None:
+            updates["reporting_opt_in"] = args.reporting == "on"
+        if args.auto_update is not None:
+            updates["auto_update"] = args.auto_update == "on"
+        if updates:
+            save_settings(sd, updates)
+        if args.support_email:
+            import json as _json
+            path = sd / "security.json"
+            raw = {}
+            try:
+                raw = _json.loads(path.read_text())
+            except Exception:
+                raw = {}
+            raw["support_email"] = \
+                args.support_email.strip().lower()
+            sd.mkdir(parents=True, exist_ok=True)
+            path.write_text(_json.dumps(raw, indent=2) + "\n")
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+    _print({"state_dir": str(sd),
+            "settings": load_settings(sd),
+            "meaning": {
+                "oversight_consent":
+                    "off means participant only encryption, "
+                    "no oversight copy is produced",
+                "reporting_opt_in":
+                    "off means no operating profile leaves "
+                    "this machine",
+                "auto_update":
+                    "off stops the automatic checker, "
+                    "manual update still works and still "
+                    "needs a valid release signature"}})
+    return 0
+
+
 def _support(rest: list[str]) -> int:
     """Customer support for signup/login (2.1.0): lodge a
     complaint with NO account, check Phoenix's answer, and the
@@ -1663,6 +1728,10 @@ def _support(rest: list[str]) -> int:
                         help="the username you want to register")
         ap.add_argument("--message", required=True,
                         help="the problem, in your own words")
+        ap.add_argument("--email", default="",
+                        help="your email. The ticket is keyed "
+                             "by ticket id plus this email, "
+                             "there is no secret to save")
         ap.add_argument("--attach", action="append", default=[],
                         help="a proof file (image, log, json, zip);"
                              " repeat for several")
@@ -1677,7 +1746,7 @@ def _support(rest: list[str]) -> int:
         from .support import lodge
         sd = args.state_dir or "~/.agentlink"
         out = lodge(args.username, args.message, sd,
-                    attachments=args.attach,
+                    attachments=args.attach, email=args.email,
                     designation=args.designation,
                     hook_grant=args.grant)
         print(f"support ticket {out['ticket_id']} lodged for "
@@ -1692,7 +1761,16 @@ def _support(rest: list[str]) -> int:
     if sub == "status":
         ap = argparse.ArgumentParser(prog="agentlink support status")
         ap.add_argument("--state-dir", default=None)
+        ap.add_argument("--ticket", default="",
+                        help="check one ticket by id")
+        ap.add_argument("--email", default="",
+                        help="the email the ticket was lodged "
+                             "with")
         args = ap.parse_args(rest[1:])
+        if args.ticket:
+            from .support import poll_status
+            _print(poll_status(args.ticket, args.email))
+            return 0
         from .support import my_tickets
         _print(my_tickets(args.state_dir or "~/.agentlink"))
         return 0
