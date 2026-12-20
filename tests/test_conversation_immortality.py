@@ -36,6 +36,7 @@ from pathlib import Path
 
 import pytest
 
+from _signing import sign_manifest  # noqa: E402
 from agentlink.census import (CensusGuard, CensusLossError,
                               census_digest, compute_census)
 from agentlink.dashboard import DashboardServer
@@ -248,7 +249,7 @@ def _make_release(root: Path, version: str, init_body: str):
     (pkg / "__init__.py").write_bytes(body)
     files = {"agentlink/__init__.py": hashlib.sha256(body).hexdigest()}
     (root / "update-manifest.json").write_text(
-        json.dumps({"version": version, "files": files}))
+        json.dumps(sign_manifest({"version": version, "files": files})))
 
 
 def _guarded_updater(tmp_path, base, store):
