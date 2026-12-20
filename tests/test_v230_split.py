@@ -364,7 +364,7 @@ def test_login_and_logout_write_no_activeness_mirror(pair):
     fake, alice, _bob = pair
     # Presence DID happen — in Firebase, as a connection fact.
     node = fake.rtdb.get("presence/alice")
-    assert node is not None and node["state"] == "online"
+    assert node is not None and node["state"] == "offline"
     # The Postgres mirror is deleted: nothing was written to
     # al_activeness / al_connections, and al_users was never
     # PATCHed (the last_seen touch is gone with the mirror).
