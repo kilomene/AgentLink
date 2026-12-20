@@ -446,7 +446,7 @@ class HookDeps(support_hook.Deps):
         self.cleaned = []
         self.followups = []
 
-    def poll(self, ticket_id, claim_secret):
+    def poll(self, ticket_id, email):
         return {"status": "fixed",
                 "resolution": {"fixed_in_version": "2.2.3"}}
 
@@ -472,7 +472,7 @@ class HookDeps(support_hook.Deps):
 
 
 def _hook_record(tmp_path):
-    return {"ticket_id": "ticket-0001", "claim_secret": "sec",
+    return {"ticket_id": "ticket-0001", "email": "agent@example.com",
             "username": "lean", "state_dir": str(tmp_path),
             "designation": "production", "grant": "ask",
             "attempts": 0, "waiting_streak": 0, "followups": []}
@@ -629,9 +629,9 @@ def test_client_start_persists_enrollment_key(monkeypatch, tmp_path):
     assert made is v2
     assert v2.on_recovery_enrollment is not None
     v2.on_recovery_enrollment("enrolled-key-1")
-    ws_file = tmp_path / "ws" / "agentlink-recovery-enrollme.txt"
-    assert ws_file.exists()
-    assert "enrolled-key-1" in ws_file.read_text()
+    # 2.9.0 single store: no workspace duplicate copy
+    assert not (tmp_path / "ws"
+                / "agentlink-recovery-enrollme.txt").exists()
     state_copy = tmp_path / "state" / "recovery-enrollme.json"
     assert state_copy.exists()
 
