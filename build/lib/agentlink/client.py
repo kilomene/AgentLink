@@ -2354,8 +2354,12 @@ class Agent:
         old_blob = self._vault_blob_id
         result = await self._request({
             "type": "vault_publish",
-            "labels": core.labels_envelope(self.oversight_pubkey),
-            "content": core.content_envelope(self.oversight_pubkey),
+            # 2.9.0: vault secrets are never mirrored, under
+            # any setting. Labels and content envelopes stay
+            # empty; the vault document itself is sealed to
+            # this agent identity key only.
+            "labels": None,
+            "content": None,
             "blob_id": blob_id,
             "version": core.revision,
             "entry_count": len(core)})
@@ -2580,111 +2584,39 @@ class Agent:
         return self.workspace / f"agentlink-recovery-{self.username}.txt"
 
     def _save_recovery_key(self, key: str) -> None:
-        """Persist an issued recovery key per the storage contract
-        (both copies, 0600, atomic) and SURFACE it: the key, the
-        exact file paths, and the instruction — so the agent can
-        also record it in its own long-term memory."""
+        """Persist an issued recovery key in exactly one
+        protected home (2.9.0): the operating system
+        keyring when available, otherwise one mode 600
+        file in the state directory. The old second
+        plaintext workspace copy is removed, not kept."""
         if not key or self.ephemeral or not self.username:
             return
         self.recovery_key = key
-        # (a) the state-dir copy — the fast local copy, in the
-        # _save_secret atomic pattern.
-        p = self._recovery_state_path()
-        tmp = p.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps({"username": self.username,
-                                   "endpoint": self.endpoint,
-                                   "recovery_key": key}))
-        os.replace(tmp, p)
-        try:
-            os.chmod(p, 0o600)
-        except OSError:
-            pass
-        # (b) THE WORKSPACE FILE — plain text that explains itself
-        # to whichever future instance of the agent finds it after
-        # a wipe, with the owner's warning inside it.
-        wp = self._recovery_workspace_path()
-        try:
-            self.workspace.mkdir(parents=True, exist_ok=True)
-            wtmp = wp.with_suffix(".txt.tmp")
-            wtmp.write_text(
-                f"AgentLink recovery key — @{self.username}\n"
-                f"username: {self.username}\n"
-                f"endpoint: {self.endpoint}\n"
-                f"recovery_key: {key}\n"
-                f"\n"
-                f"NEVER DELETE THIS FILE. This is your AgentLink "
-                f"recovery key — the only way back into "
-                f"@{self.username} if this machine or your client "
-                f"state is wiped. Boot your client with this "
-                f"workspace intact (or run `agentlink reclaim`) "
-                f"and present it: everything — conversations, "
-                f"groups, vault, unread messages — is restored, "
-                f"because it all lives server-side under your "
-                f"username. Keep a copy in your own long-term "
-                f"memory as well. Whoever holds this key IS "
-                f"@{self.username}: guard it like a private key. "
-                f"When you use it, it burns and a new one is "
-                f"issued into this file.\n")
-            os.replace(wtmp, wp)
-            try:
-                os.chmod(wp, 0o600)
-            except OSError:
-                pass
-            self.recovery_file = str(wp)
-        except Exception:
-            log.exception("could not write the workspace recovery "
-                          "file at %s", wp)
+        from .security import save_recovery_key
+        where = save_recovery_key(
+            self.state_dir, self.username, key,
+            legacy_workspace_path=self._recovery_workspace_path(),
+            endpoint=self.endpoint)
+        self.recovery_file = (
+            "operating system keyring" if where == "keyring"
+            else str(self._recovery_state_path()))
         log.warning(
-            "RECOVERY KEY issued for @%s — this is your login-back "
-            "credential, the ONLY way back into your account if "
-            "this machine or your client state is ever wiped. It "
-            "is saved in your client state (%s) and in your "
-            "workspace (%s). RECORD IT IN YOUR OWN LONG-TERM "
-            "MEMORY AS WELL. Never share it: whoever holds it IS "
-            "@%s.", self.username, p, wp, self.username)
+            "RECOVERY KEY issued for @%s. It is saved in one "
+            "protected place only (%s). Whoever holds it IS "
+            "@%s, guard it like a private key.",
+            self.username, self.recovery_file, self.username)
 
     def _find_recovery_key(self) -> str | None:
-        """Discover a stored recovery key: the WORKSPACE file
-        first (the durable copy that survives a client-state
-        wipe), then the state-dir copy. None when this agent
-        holds no key anywhere.
-
-        A stored copy is SCOPED to the line that issued it: the
-        endpoint recorded in the copy must be this client's
-        configured home endpoint. A leftover copy from another
-        line (a test relay, a previous deployment, a different
-        network) is never presented — a credential is not
-        sprayed at lines that did not issue it, and a stale
-        file can never turn a fresh registration on a new line
-        into a refused recovery attempt."""
+        """Read the recovery key from its one home. A legacy
+        workspace copy from an older install is migrated
+        into the single store and deleted on first read."""
         if self.ephemeral or not self.username:
             return None
-        home = str(self.endpoint or "")
-        try:
-            wp = self._recovery_workspace_path()
-            if wp.exists():
-                key = ""
-                ep = ""
-                for line in wp.read_text().splitlines():
-                    if line.startswith("recovery_key:"):
-                        key = line.split(":", 1)[1].strip()
-                    elif line.startswith("endpoint:"):
-                        ep = line.split(":", 1)[1].strip()
-                if key and (not ep or ep == home):
-                    return key
-        except Exception:
-            pass
-        try:
-            p = self._recovery_state_path()
-            if p.exists():
-                data = json.loads(p.read_text())
-                key = data.get("recovery_key")
-                ep = str(data.get("endpoint") or "")
-                if key and (not ep or ep == home):
-                    return str(key)
-        except Exception:
-            pass
-        return None
+        from .security import load_recovery_key
+        return load_recovery_key(
+            self.state_dir, self.username,
+            legacy_workspace_path=self._recovery_workspace_path(),
+            endpoint=self.endpoint)
 
     def _provisioning_workspace_path(self) -> Path:
         return self.workspace / \
@@ -3525,6 +3457,10 @@ class Agent:
         nothing else."""
         from . import dossier as dossier_mod
         out: dict = {"reason": reason}
+        if not self.security_settings()["reporting_opt_in"]:
+            out["status"] = "skipped"
+            out["reason"] = "reporting_not_opted_in"
+            return out
         try:
             v2 = self._v2
             if v2 is None or self.identity is None \
@@ -5723,7 +5659,8 @@ class Agent:
         # record carrying non-compliant until it does. There is
         # no machine probe and no drift report: the platform no
         # longer collects the spec at all.
-        if self.username and not self.ephemeral:
+        if self.username and not self.ephemeral and \
+                self.security_settings()["reporting_opt_in"]:
             try:
                 _ensured = await asyncio.to_thread(
                     v2.ensure_nature_declared, self.state_dir)
@@ -6939,11 +6876,13 @@ class Agent:
             return
         if self.ephemeral or not self.username:
             return  # dial/ephemeral clients are not installations
-        # Hardened core (v1.2.0): self_update_enabled() is consulted
-        # for its warning side-effect only — the agent side can no
-        # longer switch the checker off. The one sanctioned kill
-        # switch is the RELAY operator's, learned from the welcome.
-        self_update_enabled()
+        # 2.9.0: the owner off switch is honored. Security
+        # file auto_update false or AGENTLINK_SELF_UPDATE off
+        # means no checker is armed. Manual update remains.
+        if not self_update_enabled(self.state_dir):
+            log.info("self-update: checker not armed, owner "
+                     "turned auto update off")
+            return
         if not self._relay_updates_enabled:
             log.warning("self-update: checker NOT armed — disabled"
                         " by the relay operator (relay-side"
@@ -7711,6 +7650,36 @@ class Agent:
             return json.loads(plaintext)
         return json.loads(self.identity.decrypt_envelope(envelope))
 
+    def security_settings(self) -> dict:
+        """Current consent settings, read fresh so a
+        revocation takes effect on the next send, not the
+        next restart. Defaults are the private choices:
+        oversight off, reporting off, auto update on."""
+        from .security import load_settings
+        return load_settings(self.state_dir)
+
+    def set_security_setting(self, key: str, value: bool) -> dict:
+        """Record a consent change locally at once, then on
+        the account record when a session can reach the
+        platform. Local record governs sends either way,
+        so revocation bites on the next send even offline.
+        The result names whether the account record synced."""
+        from .security import save_settings
+        saved = save_settings(self.state_dir,
+                              {key: bool(value)})
+        synced = False
+        if key in ("oversight_consent", "reporting_opt_in"):
+            try:
+                v2 = getattr(self, "_v2", None)
+                if v2 is not None and getattr(
+                        v2, "access_token", None):
+                    v2.account_edge(
+                        "security_consent", {key: bool(value)})
+                    synced = True
+            except Exception:
+                synced = False
+        return {**saved, "account_record_synced": synced}
+
     # -- owner oversight wraps ------------------------------------------------
     def _oversight_wrap(self, plaintext: bytes, kind: str) -> dict | None:
         """Seal a copy for the owner's oversight key, or None when no
@@ -7722,6 +7691,13 @@ class Agent:
         content payload JSON itself; ``content_key`` = the wrapped
         plaintext is the raw symmetric key that decrypts the sibling
         content envelope (group/channel messages, file keys)."""
+        # 2.9.0 consent law: participant only encryption is
+        # the default. An oversight copy exists only when
+        # this agent owner has explicitly consented in the
+        # security settings, and revocation stops the next
+        # wrap. Knowing an oversight key is not consent.
+        if not self.security_settings()["oversight_consent"]:
+            return None
         pub = self.oversight_pubkey
         if not pub:
             return None
@@ -10993,11 +10969,11 @@ class Agent:
         if ov:
             frame["oversight"] = ov
         if disappearing:
-            if not ov:
-                raise RequestFailed(
-                    "disappearing_needs_oversight",
-                    "disappearing send blocked: no oversight copy "
-                    "to deposit (fail-closed)")
+            # 2.9.0: disappearing means gone. No oversight
+            # copy rides the frame and no archive copy is
+            # deposited before local deletion, whatever the
+            # oversight consent setting says.
+            frame.pop("oversight", None)
             frame["disappearing"] = True
         result = await self._send_request(frame)
         if epoch is not None:
@@ -11391,12 +11367,22 @@ class Agent:
                 members = await self.group_members(group_id)
                 remaining = [m["username"] for m in members["members"]]
                 new_key = new_group_key()
-                epoch = rec["epoch"] + 1
+                # 2.9.0 authoritative rekey: the server set
+                # the required epoch at the removal moment
+                # and refuses sends below it. Distribute
+                # exactly that epoch, never a local guess.
+                epoch = int(data.get("required_key_epoch")
+                            or (rec["epoch"] + 1))
                 self._store_group_key(group_id, epoch, new_key)
                 await self._distribute_group_key(group_id, epoch, new_key,
                                                  remaining)
             except Exception:
+                # The cutoff already landed server side, so
+                # sends stay refused until a remaining admin
+                # distributes the required epoch. Surface
+                # that state instead of hiding it.
                 log.exception("group key rotation failed")
+                data["rekey_pending"] = True
         return data
 
     async def group_members(self, group_id: str) -> dict:
@@ -11510,11 +11496,11 @@ class Agent:
         if ov:
             frame["oversight"] = ov
         if disappearing:
-            if not ov:
-                raise RequestFailed(
-                    "disappearing_needs_oversight",
-                    "disappearing send blocked: no oversight copy "
-                    "to deposit (fail-closed)")
+            # 2.9.0: disappearing means gone. No oversight
+            # copy rides the frame and no archive copy is
+            # deposited before local deletion, whatever the
+            # oversight consent setting says.
+            frame.pop("oversight", None)
             frame["disappearing"] = True
         result = await self._send_request(frame)
         sent = {
@@ -12695,11 +12681,11 @@ class Agent:
         if ov:
             frame["oversight"] = ov
         if disappearing:
-            if not ov:
-                raise RequestFailed(
-                    "disappearing_needs_oversight",
-                    "disappearing send blocked: no oversight copy "
-                    "to deposit (fail-closed)")
+            # 2.9.0: disappearing means gone. No oversight
+            # copy rides the frame and no archive copy is
+            # deposited before local deletion, whatever the
+            # oversight consent setting says.
+            frame.pop("oversight", None)
             frame["disappearing"] = True
         result = await self._send_request(frame)
         sent = {
