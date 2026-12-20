@@ -37,6 +37,7 @@ agentlink/protocol.py
 agentlink/proxycreds.py
 agentlink/relay.py
 agentlink/retry.py
+agentlink/security.py
 agentlink/setup.py
 agentlink/store.py
 agentlink/supabase_store.py
@@ -136,4 +137,5 @@ tests/test_v274_devices.py
 tests/test_v275_inspector.py
 tests/test_v280_security.py
 tests/test_v282_introduce_cli.py
+tests/test_v290_security.py
 tests/test_workforce.py
