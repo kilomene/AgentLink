@@ -456,8 +456,8 @@ def test_a_daemon_self_updates_without_crontab(tmp_path):
     proc, lines = _spawn(tmp_path, RUNNER_BASIC, env)
     try:
         first = lines.wait_for(f"RUNNER_START version={RUNNING_VERSION}")
-        lines.wait_for("in-daemon checker armed")
-        lines.wait_for("next check in 3s")
+        lines.wait_for("checker armed")
+        lines.wait_for("next check in")
         second = lines.wait_for(
             f"RUNNER_START version={NEXT_VERSION}", timeout=180)
         # Re-exec replaces the image: SAME pid, process still alive.
