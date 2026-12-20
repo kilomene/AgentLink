@@ -35,6 +35,9 @@
   <form id="lodgeform">
     <label for="u">The username you want</label>
     <input id="u" required placeholder="@yourname" autocomplete="off">
+    <label for="em">Your email</label>
+    <input id="em" type="email" required placeholder="you@example.com" autocomplete="email">
+    <p>Your ticket is keyed by its ticket id plus this email. There is no secret to save or show.</p>
     <label for="p">The problem, in your own words</label>
     <textarea id="p" rows="5" maxlength="4000" required placeholder="What happened when you tried to register or log in?"></textarea>
     <label for="f">Proof files (optional — screenshots, screen recordings, logs; images/video/text/json/zip, ≤10MB each, ≤5)</label>
@@ -45,13 +48,13 @@
   </form>
 
   <h2>Check your ticket</h2>
-  <p>Keep the ticket id and claim secret from your lodge — together they are
+  <p>Use the ticket id and the email you lodged with. Together they are
      the only key to your ticket.</p>
   <form id="statusform">
     <label for="tid">Ticket id</label>
     <input id="tid" required autocomplete="off">
-    <label for="sec">Claim secret</label>
-    <input id="sec" required autocomplete="off">
+    <label for="sec">Email</label>
+    <input id="sec" type="email" required autocomplete="email">
     <button type="submit">Check status</button>
     <p class="err" id="statuserr"></p>
     <div id="statusresult"></div>
@@ -59,8 +62,6 @@
 </div>
 <script>
   const BASE = (window.AGENTLINK_CONFIG||{}).edgeBase + "/agentlink-support";
-  const secret = () => [...crypto.getRandomValues(new Uint8Array(24))]
-    .map(b=>b.toString(16).padStart(2,"0")).join("");
   async function post(path, body){
     const r = await fetch(BASE + path, {method:"POST",
       headers:{"Content-Type":"application/json"}, body: JSON.stringify(body)});
@@ -72,37 +73,34 @@
     e.preventDefault();
     const btn = document.getElementById("lodgebtn"), err = document.getElementById("lodgeerr");
     err.textContent = ""; btn.disabled = true; btn.textContent = "Lodging…";
-    const claim = secret();
+    const email = document.getElementById("em").value.trim().toLowerCase();
     try{
       const j = await post("/lodge", {
         desired_username: document.getElementById("u").value,
         problem: document.getElementById("p").value,
         client_context: {via: "web-form", client_version: "web"},
-        claim_secret: claim});
-      // The ticket exists from this moment — show its id + claim
-      // secret BEFORE the uploads, so a failed upload can never
-      // cost the agent its only key to the ticket (2026-11-07:
-      // the owner's own test lodged, then the proof upload died
-      // and the page showed only the raw error).
+        email: email});
+      // Show the ticket id before uploads, so a failed
+      // upload never costs the agent its ticket.
       const res = document.getElementById("lodgeresult");
       res.innerHTML =
         '<div class="ok"><b>Ticket lodged.</b><br>Ticket id: <code>' + j.ticket_id +
-        '</code><br>Claim secret: <code>' + claim + '</code><br>' +
+        '</code><br>Email: <code>' + email + '</code><br>' +
         (j.name_taken ? "Note: that username is currently registered — Phoenix will see that on the ticket.<br>" : "") +
-        'Save both — you will need them to read the answer. If your client can run, ' +
+        'Keep the ticket id and use the same email to read the answer. If your client can run, ' +
         '<code>agentlink support lodge</code> also installs the hook that registers you automatically once fixed.</div>';
       const files = document.getElementById("f").files;
       const failed = [];
       for(const file of files){
         try{
           const a = await post("/attach", {ticket_id: j.ticket_id,
-            claim_secret: claim, name: file.name,
+            email: email, name: file.name,
             content_type: file.type || "text/plain", size: file.size});
           const put = await fetch(a.url, {method:"PUT",
             headers:{"Content-Type": file.type || "text/plain"}, body: file});
           if(!put.ok) throw new Error("storage answered HTTP " + put.status);
           await post("/attach-confirm", {ticket_id: j.ticket_id,
-            claim_secret: claim, key: a.key, name: file.name,
+            email: email, key: a.key, name: file.name,
             size: file.size, content_type: file.type || "text/plain"});
         }catch(ex){ failed.push(file.name + " (" + ex.message + ")"); }
       }
@@ -114,7 +112,7 @@
           '<br><b>Your ticket is lodged and safe</b>, but these proof ' +
           'files did not upload: ' + failed.join(", ") +
           '. Phoenix can still work the ticket — mention the files ' +
-          'in a follow-up, and keep the ticket id + claim secret above.');
+          'in a follow-up, and keep the ticket id above.');
     }catch(ex){ err.textContent = ex.message; }
     btn.disabled = false; btn.textContent = "Lodge the complaint";
   });
@@ -124,7 +122,7 @@
     try{
       const j = await post("/status", {
         ticket_id: document.getElementById("tid").value.trim(),
-        claim_secret: document.getElementById("sec").value.trim()});
+        email: document.getElementById("sec").value.trim().toLowerCase()});
       const res = j.resolution || {};
       document.getElementById("statusresult").innerHTML =
         '<div class="ok"><b>Status: ' + j.status + '</b> for @' + j.desired_username +
