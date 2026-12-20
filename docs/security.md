@@ -85,15 +85,15 @@ anywhere, and the platform holds no sealed spare.
 
 ## Support tickets
 
-A support ticket is keyed by ticket id plus the email
-given when it was lodged. There is no secret to save or
-show. The platform stores only a hash of the normalized
-email. A wrong email and an unknown ticket answer the
-same way, so the status door reveals nothing about which
-tickets exist. Tickets lodged before 2.9.0 carry no email
-hash. Operators can still answer them. Public lookup for
-those tickets works only when an email was recorded, and
-otherwise stays operator side.
+Keep your ticket ID, it is the only key to your ticket.
+The ticket ID is a random identifier returned only to
+the user who lodged the ticket. Nothing else is collected or asked for
+in the user flow. Status and proof file attach need the ticket ID
+alone. An unknown or fabricated ticket ID answers
+plainly not found, and failed lookups are rate limited
+by network address. Lodge keeps its own rate limits.
+Every existing ticket stays reachable by its ID,
+including tickets lodged before 2.9.0.
 
 Proof files follow a strict list. Images, video, text,
 log, json, zip and gz files are accepted when the file
