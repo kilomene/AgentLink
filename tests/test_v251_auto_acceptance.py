@@ -37,12 +37,23 @@ import asyncio
 import json
 from pathlib import Path
 
+import pytest
+
 from agentlink import dossier as dm
 from agentlink.orders import (
     ack_inscription, auto_accept_orders, ensure_orders,
     orders_state, shipped_orders)
 
 ROOT = Path(__file__).resolve().parent.parent
+
+@pytest.fixture(autouse=True)
+def reporting_opted_in(monkeypatch):
+    """2.9.0: reporting is opt in. The centerpiece pins a
+    fresh agent with reporting on, zero interaction."""
+    monkeypatch.setenv("AGENTLINK_REPORTING_OPT_IN", "1")
+    monkeypatch.setenv("AGENTLINK_SUPPORT_EMAIL",
+                       "agent@example.com")
+
 NOW = 1794500000
 
 
