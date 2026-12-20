@@ -139,4 +139,7 @@ tests/test_v280_security.py
 tests/test_v282_introduce_cli.py
 tests/test_v290_security.py
 tests/test_v291_support_id.py
+tests/test_v292_auto_update.py
+tests/test_v292_presence.py
+tests/test_v292_recovery.py
 tests/test_workforce.py
