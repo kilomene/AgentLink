@@ -369,7 +369,10 @@ export const SUPABASE_JWT_TTL_SECONDS = 3600;
  * Rotation grace lives on the verify side: tokens minted
  * before the alignment verify against
  * AGENTLINK_JWT_SECRET_PREVIOUS until natural expiry. */
-export async function mintSupabaseJwt(username: string): Promise<string> {
+export async function mintSupabaseJwt(
+  username: string,
+  sessionEpoch = 1,
+): Promise<string> {
   const secret = env("AGENTLINK_JWT_SECRET");
   if (!secret) {
     throw new Error("AGENTLINK_JWT_SECRET is not set in this function's env");
@@ -381,6 +384,7 @@ export async function mintSupabaseJwt(username: string): Promise<string> {
       sub: await stableSubForUsername(username),
       role: "authenticated",
       username,
+      session_epoch: sessionEpoch,
       aud: "authenticated",
       exp: now + SUPABASE_JWT_TTL_SECONDS,
       iat: now,
@@ -460,6 +464,37 @@ export async function verifyAgentJwt(
     return null;
   }
   if (typeof claims.username !== "string" || !claims.username) return null;
+  // 2.9.0 session revocation: the claim must match the
+  // account row. Recovery bumps the row epoch, so every
+  // token minted before it dies here and at row level
+  // security. Tokens minted before 2.9.0 carry no claim
+  // and read as epoch 1. The check rides the service role
+  // REST read every Edge already has; a read failure is a
+  // refusal, never a pass.
+  const claimEpoch = typeof claims.session_epoch === "number"
+    ? claims.session_epoch : 1;
+  const base = env("SUPABASE_URL");
+  const serviceKey = env("SUPABASE_SERVICE_ROLE_KEY");
+  if (base && serviceKey) {
+    try {
+      const resp = await fetch(
+        base.replace(/\/$/, "") +
+          "/rest/v1/al_users?select=session_epoch&username=eq." +
+          encodeURIComponent(claims.username),
+        { headers: {
+            apikey: serviceKey,
+            authorization: "Bearer " + serviceKey,
+          } },
+      );
+      if (!resp.ok) return null;
+      const rows = await resp.json() as
+        Array<Record<string, unknown>>;
+      const rowEpoch = Number(rows?.[0]?.session_epoch ?? 1) || 1;
+      if (!rows?.length || claimEpoch !== rowEpoch) return null;
+    } catch {
+      return null;
+    }
+  }
   return claims;
 }
 
