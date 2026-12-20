@@ -78,7 +78,7 @@ def test_login_edge_register_method_contract():
     # fragments before matching)
     flat = re.sub(r"\s+", " ",
                   re.sub(r'"\s*\+\s*"', "", src))
-    assert "challenge, verify, recovery, register, rectify or key_challenge" in flat
+    assert "challenge, verify, recovery_prepare, recovery_confirm, recovery, register, rectify or key_challenge" in flat
 
 
 def test_login_edge_register_never_stores_plaintext_key():
@@ -320,4 +320,4 @@ def test_first_contact_rectify_weather_is_connection_error(tmp_path):
 
 
 def test_version_230():
-    assert __version__ == "2.9.1"
+    assert __version__ == "2.9.2"
