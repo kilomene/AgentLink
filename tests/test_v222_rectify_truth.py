@@ -124,11 +124,12 @@ def test_a_explicit_rectify_presents_code_before_rescue(tmp_path):
     assert v2.rectify_codes == ["op-code-lean"]
     assert agent.session_ceremony == "rectified"
     assert agent._rectify_presented is True
-    # the NEW recovery key landed under BOTH contract paths
+    # 2.9.0: the NEW recovery key landed in the single
+    # protected store, no workspace duplicate
     assert "fresh-key-a" in Path(
         agent._recovery_state_path()).read_text()
-    assert "fresh-key-a" in Path(
-        agent._recovery_workspace_path()).read_text()
+    assert not Path(
+        agent._recovery_workspace_path()).exists()
     # the spent drop-in is gone
     assert not _dropin(tmp_path).exists()
 
@@ -164,7 +165,9 @@ def test_c_stranded_classic_rectify_still_works(tmp_path, intent):
         # then the code
         assert v2.calls == ["register", "login", "rectify"]
     assert "fresh-key-c" in Path(
-        agent._recovery_workspace_path()).read_text()
+        agent._recovery_state_path()).read_text()
+    assert not Path(
+        agent._recovery_workspace_path()).exists()
 
 
 # ------------------------------------------------- (d) refused
