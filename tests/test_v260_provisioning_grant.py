@@ -32,7 +32,8 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from agentlink.crypto import Identity, encrypt_to_pubkey  # noqa: E402
-from agentlink.transport_v2 import (ServerlessTransport,  # noqa: E402
+from agentlink.transport_v2 import (ServerlessConfig,
+                                    ServerlessTransport,  # noqa: E402
                                     TransportError)
 
 
@@ -42,6 +43,9 @@ def _transport(captured, reply=None, error=None):
     t._decision_link = ""
     t._decision_detail = None
     t.client_version = ""
+    t.config = ServerlessConfig(
+        login_edge_url="https://edge.test/agentlink-login",
+        nonproduction=True)
 
     def _pre(username, signer, client_version="",
              decision_link=None, decision_link_detail=None):
@@ -61,10 +65,17 @@ def _transport(captured, reply=None, error=None):
             return {"challenge_id": "ch-1", "envelope": envelope}
         if error is not None:
             raise error
+        if route == "recovery_prepare":
+            return {"ok": True, "status": "prepared",
+                    "recovery_id": payload["recovery_id"]}
+        if route == "recovery_confirm":
+            return {"ok": True, "status": "completed",
+                    "recovery_id": payload["recovery_id"],
+                    "supabase_jwt": "jwt"}
         return reply or {"ok": True}
 
     t._edge_post = _edge
-    t._adopt_tokens = lambda username, r: {"username": username}
+    t._adopt_tokens = lambda username, r, **_kw: {"username": username}
     t.start_activeness = lambda: None
     return t
 
@@ -132,10 +143,12 @@ def test_reclaim_never_carries_grant(tmp_path):
                         "the-recovery-key",
                         ident.signing_public_key_b64,
                         ident.public_key_b64, identity=ident)
-    route, payload = [c for c in cap if c[0] == "recovery"][0]
-    assert route == "recovery"
-    assert "provisioning_grant" not in payload
-    proof = _proof_of(cap, "recovery")
+    routes = [c[0] for c in cap]
+    assert "recovery_prepare" in routes
+    assert "recovery_confirm" in routes
+    assert all("provisioning_grant" not in payload
+               for _route, payload in cap)
+    proof = _proof_of(cap, "recovery_confirm")
     assert proof["challenge_id"] == "ch-1"
     assert Identity.verify_signature(
         ident.signing_public_key_b64,
