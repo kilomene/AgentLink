@@ -550,6 +550,37 @@ async function routeDeregister(
   return jsonResponse({ ok: true, username: me, removed, total });
 }
 
+async function routeSecurityConsent(
+  me: string,
+  body: Record<string, unknown>,
+): Promise<Response> {
+  // 2.9.0 consent record. Oversight and reporting are
+  // explicit, separately consented, off by default and
+  // revocable here at any time. Only boolean fields the
+  // caller actually sends change, each with its moment.
+  const patch: Record<string, unknown> = {};
+  const now = nowSeconds();
+  if (typeof body.oversight_consent === "boolean") {
+    patch.oversight_consent = body.oversight_consent;
+    patch.oversight_consent_at = now;
+  }
+  if (typeof body.reporting_opt_in === "boolean") {
+    patch.reporting_opt_in = body.reporting_opt_in;
+    patch.reporting_opt_in_at = now;
+  }
+  if (!Object.keys(patch).length) {
+    return refuse("no consent field given",
+      "send oversight_consent and or reporting_opt_in");
+  }
+  const { data, error } = await supabase.from("al_users")
+    .update(patch).eq("username", me)
+    .select("oversight_consent, oversight_consent_at, " +
+      "reporting_opt_in, reporting_opt_in_at");
+  if (error) throw new Error("consent update failed: " +
+    error.message);
+  return jsonResponse({ ok: true, consent: data?.[0] ?? patch });
+}
+
 Deno.serve(async (req: Request) => {
   const guard = methodGuard(req);
   if (guard) return guard;
@@ -586,6 +617,8 @@ Deno.serve(async (req: Request) => {
         return await routeCapabilities(me, body);
       case "deregister":
         return await routeDeregister(me);
+      case "security_consent":
+        return await routeSecurityConsent(me, body);
       default:
         return errorResponse(
           "not_found", "unknown agentlink-account route", 404);
