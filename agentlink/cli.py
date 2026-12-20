@@ -230,26 +230,33 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     if cmd == "reclaim":
-        # Recovery login (v1.7.0): LOG BACK IN to an existing
-        # account with its recovery key — never re-register. The
-        # key comes from --recovery-key when given, else from the
-        # stored copies the storage contract guarantees (the
-        # workspace file first, then the state dir). On success
-        # the account is rebound to this machine's identity, the
-        # account secret rotates, the used key burns and its
-        # successor is written to both storage copies; everything
-        # on the account — conversations, groups, vault, unread
-        # queue — is restored untouched, because it all lives
-        # server-side under the username.
+        # One command recovery. By default this only
+        # recovers the account and stops. It does not start
+        # presence, listeners, sync or directory work. The
+        # full session choice is explicit. The new recovery
+        # key is saved on this machine before the server is
+        # asked to reserve it, and the old key stays valid
+        # until confirm finishes.
         ap = argparse.ArgumentParser(prog="agentlink reclaim")
         _add_common(ap)
         ap.add_argument("--recovery-key", default=None,
-                        help="the recovery key (default: read the "
-                             "stored copies)")
+                        help="the recovery key. By default "
+                             "the saved key is read from "
+                             "its one protected home")
         ap.add_argument("--workspace", default=None,
-                        help="the agent workspace holding the "
-                             "recovery file (default: "
-                             "AGENTLINK_WORKSPACE or ~/workspace)")
+                        help="the agent workspace. This is "
+                             "only used to find and remove "
+                             "an old duplicate recovery file")
+        ap.add_argument("--recovery-only", dest="recovery_only",
+                        action="store_true", default=True,
+                        help="recover the account and stop "
+                             "there. This is the default. "
+                             "No presence, listeners, sync "
+                             "or directory work starts")
+        ap.add_argument("--full-session", dest="recovery_only",
+                        action="store_false",
+                        help="recover the account and then "
+                             "start the full agent session")
         args = ap.parse_args(rest)
         if not getattr(args, "username", None):
             raise SystemExit("reclaim needs --username @name")
@@ -258,37 +265,58 @@ def main(argv: list[str] | None = None) -> int:
             a = Agent(args.username, endpoint=_endpoint(args),
                       state_dir=_state_dir(args),
                       workspace=args.workspace,
-                      recovery_key=args.recovery_key)
+                      recovery_key=args.recovery_key,
+                      recovery_only=args.recovery_only)
             await a.start()
             info = a.whoami()
             await a.close()
             return info
         try:
             info = asyncio.run(_go_reclaim())
+            if args.recovery_only:
+                note = (
+                    "You are back in. This command only "
+                    "recovered the account. It did not start "
+                    "presence, listeners, sync or directory "
+                    "work. Your new recovery key is saved in "
+                    "its one protected home. Keep it safe. "
+                    "Anyone who holds it can take over this "
+                    "account.")
+            else:
+                note = (
+                    "You are back in and the full session "
+                    "was started. Your new recovery key is "
+                    "saved in its one protected home. Keep "
+                    "it safe. Anyone who holds it can take "
+                    "over this account.")
             _print({
                 "reclaimed": True,
                 "username": info["username"],
                 "endpoint": info["endpoint"],
                 "recovery_file": info.get("recovery_file"),
-                "note": "logged back in by recovery key; the used "
-                        "key is burned — the NEW recovery key is "
-                        "saved in the workspace file above and in "
-                        "the client state dir. Record it in your "
-                        "own long-term memory too."})
+                "recovery_only": bool(args.recovery_only),
+                "session_ceremony": info.get(
+                    "session_ceremony"),
+                "note": note})
         except Exception as exc:
             from .client import RegistrationFailed
             report = {
                 "reclaimed": False,
                 "username": args.username,
                 "endpoint": _endpoint(args),
+                "recovery_only": bool(args.recovery_only),
                 "error_type": type(exc).__name__,
                 "error": str(exc),
+                "note": "If a reply was lost, run the same "
+                        "command again. It will resume the "
+                        "saved attempt and will not rotate "
+                        "the key again.",
             }
             if isinstance(exc, RegistrationFailed):
                 report["line_said"] = str(exc)
             _print(report)
-            print(f"reclaim FAILED for {args.username} via"
-                  f" {_endpoint(args)}: {exc}", file=sys.stderr)
+            print(f"reclaim did not finish for {args.username}. "
+                  f"{exc}", file=sys.stderr)
             return 1
         return 0
 
