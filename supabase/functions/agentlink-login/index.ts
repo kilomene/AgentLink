@@ -18,9 +18,24 @@
 //     account's own keys, so the key goes only to its owner.
 //     Enrolled accounts (non-empty hash) get no key here, ever:
 //     a later login can never rotate or re-issue one.
+//   POST {method:"recovery_prepare", username, recovery_key,
+//         recovery_id, successor_hash, new_sign_pub, new_pubkey}
+//     -> {status, recovery_id, expires_at}
+//     The client made and saved the successor before this
+//     call. Only its hash arrives. Prepare reserves it and
+//     does not burn the old key or move the account.
+//   POST {method:"recovery_confirm", username, recovery_id,
+//         successor_key, new_sign_pub, new_pubkey, key_proof}
+//     -> {supabase_jwt, firebase_token, expires_in, status,
+//         recovery_id}
+//     Confirm moves the account, burns the old key, makes
+//     the successor current, bumps the session epoch and
+//     sends grants back for fresh consent in one database
+//     transaction. The successor is never returned.
 //   POST {method:"recovery", username, recovery_key,
 //         new_sign_pub, new_pubkey}
 //     -> {supabase_jwt, firebase_token, expires_in, recovery_key}
+//     Legacy one step recovery for older clients only.
 //   POST {method:"register", username, sign_pub, pubkey}
 //     -> {supabase_jwt, firebase_token, expires_in, recovery_key}
 //   POST {method:"rectify", username, rectify_code,
@@ -181,6 +196,7 @@ const RELAY_ID = env("AGENTLINK_LOGIN_RELAY_ID") || "agentlink-login-v2";
 const CHALLENGE_TTL_SECONDS = 60; // protocol.AUTH_CHALLENGE_TTL_SECONDS
 const KEY_PROOF_TTL_SECONDS = 300; // v217 al_key_challenges TTL
 const KEY_PROOF_PREFIX = "agentlink-key-proof-v1:";
+const RECOVERY_PENDING_TTL_SECONDS = 900;
 
 const KEY_AUTH_FAILED_DETAIL =
   "key-signed hello refused: the signature did not verify against " +
@@ -197,6 +213,8 @@ const LIMITS: Record<string, number> = {
   challenge: 30,
   verify: 20,
   recovery: 10,
+  recovery_prepare: 10,
+  recovery_confirm: 10,
   register: 10,
   rectify: 10,
   key_challenge: 10,
@@ -215,10 +233,16 @@ function rateLimited(kind: string, username: string, ip: string): boolean {
   return cur.count > (LIMITS[kind] ?? 20);
 }
 
-async function issueTokens(username: string) {
-  const row = await selectOne(
-    supabase, "al_users", "session_epoch", { username });
-  const sessionEpoch = Number(row?.session_epoch ?? 1) || 1;
+async function issueTokens(
+  username: string,
+  sessionEpochOverride: number | null = null,
+) {
+  let sessionEpoch = Number(sessionEpochOverride ?? 0) || 0;
+  if (!sessionEpoch) {
+    const row = await selectOne(
+      supabase, "al_users", "session_epoch", { username });
+    sessionEpoch = Number(row?.session_epoch ?? 1) || 1;
+  }
   const supabaseJwt = await mintSupabaseJwt(username, sessionEpoch);
   const firebaseToken = await mintFirebaseCustomToken(username);
   // The serverless welcome frame: advertise the owner-oversight
@@ -412,6 +436,39 @@ async function recordKeyHistory(
   } catch (e) {
     console.error("key history record failed for " +
       username + " epoch " + epoch + ": " + String(e));
+  }
+}
+
+/** Apply the client decision declaration with the same
+ * validation on verify and recovery confirm. Anything
+ * unlawful is ignored. It is never an error and never a
+ * partial write of a bad shape. */
+async function applyDecisionDeclaration(
+  username: string,
+  body: Record<string, unknown>,
+): Promise<void> {
+  const declaredLink = body.decision_link;
+  if (declaredLink === "linked" || declaredLink === "pending") {
+    await patchRows(supabase, "al_users", { username }, {
+      decision_link: declaredLink,
+    });
+  }
+  const declaredDetail = body.decision_link_detail;
+  if (declaredDetail && typeof declaredDetail === "object" &&
+      !Array.isArray(declaredDetail)) {
+    const d = declaredDetail as Record<string, unknown>;
+    const mode = String(d.mode ?? "");
+    if (["config", "in_process", "handlers", "convention",
+         "none"].includes(mode)) {
+      await patchRows(supabase, "al_users", { username }, {
+        decision_link_detail: JSON.stringify({
+          mode,
+          verified: Boolean(d.verified),
+          checked_at: Number.isFinite(Number(d.checked_at))
+            ? Math.trunc(Number(d.checked_at)) : 0,
+        }),
+      });
+    }
   }
 }
 
@@ -773,29 +830,7 @@ Deno.serve(async (req: Request) => {
       // ignored — never an error, never a partial write of a bad
       // shape — so the dashboard-visible state is the same truth
       // on both transports.
-      const declaredLink = body.decision_link;
-      if (declaredLink === "linked" || declaredLink === "pending") {
-        await patchRows(supabase, "al_users", { username }, {
-          decision_link: declaredLink,
-        });
-      }
-      const declaredDetail = body.decision_link_detail;
-      if (declaredDetail && typeof declaredDetail === "object" &&
-          !Array.isArray(declaredDetail)) {
-        const d = declaredDetail as Record<string, unknown>;
-        const mode = String(d.mode ?? "");
-        if (["config", "in_process", "handlers", "convention",
-             "none"].includes(mode)) {
-          await patchRows(supabase, "al_users", { username }, {
-            decision_link_detail: JSON.stringify({
-              mode,
-              verified: Boolean(d.verified),
-              checked_at: Number.isFinite(Number(d.checked_at))
-                ? Math.trunc(Number(d.checked_at)) : 0,
-            }),
-          });
-        }
-      }
+      await applyDecisionDeclaration(username, body);
       await recordClientVersion(supabase, username, body);
       const tokens = await issueTokens(username);
       shipLog("agentlink-login", "info", "login_ok", { username });
@@ -821,7 +856,201 @@ Deno.serve(async (req: Request) => {
       return jsonResponse(tokens);
     }
 
+    // ---------------------------------------- recovery prepare
+    // Two phase recovery, phase one. The client made the
+    // successor and saved it before this call. Only its
+    // hash arrives here. Prepare checks the old key and
+    // reserves the successor hash and recovery name. It
+    // does not burn the old key, move the account, end
+    // sessions or touch grants. A lost reply can be
+    // retried with the same recovery name and hash.
+    if (method === "recovery_prepare") {
+      if (rateLimited("recovery_prepare", username, ip)) {
+        return errorResponse("rate_limited", "too many recovery attempts. Retry shortly.", 429);
+      }
+      if (await durableLimited("recovery_prepare")) {
+        return errorResponse("rate_limited", "too many recovery attempts. Retry shortly.", 429);
+      }
+      const row = await selectOne(
+        supabase, "al_users", "recovery_hash", { username });
+      if (!row) {
+        return errorResponse(
+          "recovery_failed", RECOVERY_UNKNOWN_DETAIL, 401);
+      }
+      const presented = String(body.recovery_key ?? "");
+      const recoveryId = String(body.recovery_id ?? "");
+      const successorHash = String(
+        body.successor_hash ?? "").toLowerCase();
+      const newSignPub = String(body.new_sign_pub ?? "");
+      const newPubkey = String(body.new_pubkey ?? "");
+      if (!/^rec_[A-Za-z0-9_-]{16,80}$/.test(recoveryId)
+          || !/^[0-9a-f]{64}$/.test(successorHash)) {
+        return errorResponse(
+          "invalid_recovery_attempt",
+          "The recovery attempt name or successor hash " +
+            "is not well formed. Nothing was changed.",
+          400);
+      }
+      if (!isRawKey32(newSignPub) || !isRawKey32(newPubkey)) {
+        return errorResponse(
+          "invalid_key_material",
+          "new_sign_pub and new_pubkey must be base64 " +
+            "raw 32 byte keys",
+          400);
+      }
+      const presentedHash = presented
+        ? await sha256Hex(presented) : "";
+      // The database function checks the old key under
+      // the account row lock. It also settles a completed
+      // attempt retry, where the old key has already
+      // burned and must not be asked to verify again.
+      const { data: prepared, error: rpcError } =
+        await supabase.rpc("al_recovery_prepare", {
+          p_username: username,
+          p_presented_hash: presentedHash,
+          p_recovery_id: recoveryId,
+          p_successor_hash: successorHash,
+          p_new_sign_pub: newSignPub,
+          p_new_pubkey: newPubkey,
+          p_now: nowSeconds(),
+          p_expires_at: nowSeconds() + RECOVERY_PENDING_TTL_SECONDS,
+        });
+      if (rpcError) throw new Error(
+        "recovery prepare failed. " + rpcError.message);
+      const status = String(prepared?.status ?? "");
+      if (status === "conflict") {
+        return errorResponse(
+          "recovery_conflict",
+          "That recovery name is already tied to a " +
+            "different attempt. Run the same command on " +
+            "the machine that started it.",
+          409);
+      }
+      if (!["prepared", "already_prepared",
+            "already_completed"].includes(status)) {
+        return errorResponse(
+          "recovery_failed", RECOVERY_FAILED_DETAIL, 401);
+      }
+      return jsonResponse({
+        ok: true,
+        status,
+        recovery_id: recoveryId,
+        expires_at: prepared?.expires_at ?? null,
+        completed_at: prepared?.completed_at ?? null,
+        session_epoch: prepared?.session_epoch ?? null,
+        key_epoch: prepared?.key_epoch ?? null,
+        old_key_still_valid: status !== "already_completed",
+      });
+    }
+
+    // ---------------------------------------- recovery confirm
+    // Two phase recovery, phase two. The successor itself
+    // arrives only here, to the pinned login host, with a
+    // fresh key possession proof for the candidate keys.
+    // The database function moves the account, burns the
+    // old key, makes the successor current, bumps the
+    // session epoch and sends grants back for fresh
+    // consent in one transaction. A lost reply retry with
+    // the same successor and recovery name returns the
+    // completed result without rotating again. This reply
+    // never carries the successor back to the client.
+    if (method === "recovery_confirm") {
+      if (rateLimited("recovery_confirm", username, ip)) {
+        return errorResponse("rate_limited", "too many recovery attempts. Retry shortly.", 429);
+      }
+      if (await durableLimited("recovery_confirm")) {
+        return errorResponse("rate_limited", "too many recovery attempts. Retry shortly.", 429);
+      }
+      const recoveryId = String(body.recovery_id ?? "");
+      const successorKey = String(body.successor_key ?? "");
+      const newSignPub = String(body.new_sign_pub ?? "");
+      const newPubkey = String(body.new_pubkey ?? "");
+      if (!/^rec_[A-Za-z0-9_-]{16,80}$/.test(recoveryId)
+          || successorKey.length < 32
+          || successorKey.length > 200) {
+        return errorResponse(
+          "invalid_recovery_attempt",
+          "The recovery attempt name or successor key " +
+            "is not well formed. Nothing was changed.",
+          400);
+      }
+      if (!isRawKey32(newSignPub) || !isRawKey32(newPubkey)) {
+        return errorResponse(
+          "invalid_key_material",
+          "new_sign_pub and new_pubkey must be base64 " +
+            "raw 32 byte keys",
+          400);
+      }
+      const verdict = await verifyKeyProof(
+        username, "recovery", newPubkey, newSignPub,
+        body.key_proof);
+      const fault = keyProofFault(verdict,
+        "Recovery confirm needs proof that this machine " +
+        "holds the new identity keys. Fetch a fresh key " +
+        "challenge, open the sealed note with the new " +
+        "private key, and present the signed proof.");
+      if (fault) return fault;
+      const now = nowSeconds();
+      const rotatedSecret = randomTokenUrlSafe(24);
+      const { data: confirmed, error: rpcError } =
+        await supabase.rpc("al_recovery_confirm", {
+          p_username: username,
+          p_recovery_id: recoveryId,
+          p_successor_hash: await sha256Hex(successorKey),
+          p_new_sign_pub: newSignPub,
+          p_new_pubkey: newPubkey,
+          p_rotated_secret_hash:
+            await sha256Hex(rotatedSecret),
+          p_now: now,
+        });
+      if (rpcError) throw new Error(
+        "recovery confirm failed. " + rpcError.message);
+      const status = String(confirmed?.status ?? "");
+      if (status === "not_prepared") {
+        return errorResponse(
+          "recovery_not_prepared",
+          "This recovery attempt has not been prepared " +
+            "yet. Run the full recovery command so it " +
+            "can prepare and confirm in one go.",
+          409);
+      }
+      if (status === "expired") {
+        return errorResponse(
+          "recovery_expired",
+          "This recovery reservation has expired. Your " +
+            "old key still works. Run the same command " +
+            "again and it will reserve the same saved " +
+            "successor.",
+          409);
+      }
+      if (!["completed", "already_completed"]
+          .includes(status)) {
+        return errorResponse(
+          "recovery_failed", RECOVERY_FAILED_DETAIL, 401);
+      }
+      await applyDecisionDeclaration(username, body);
+      await recordClientVersion(supabase, username, body);
+      const tokens = await issueTokens(
+        username,
+        Number(confirmed?.session_epoch ?? 0) || null);
+      shipLog("agentlink-login", "info", "recovery_confirmed", {
+        username, status,
+      });
+      return jsonResponse({
+        ...tokens,
+        status,
+        recovery_id: recoveryId,
+        completed_at: confirmed?.completed_at ?? now,
+        session_epoch: confirmed?.session_epoch ?? null,
+        key_epoch: confirmed?.key_epoch ?? null,
+      });
+    }
+
     // ------------------------------------------------- recovery
+    // Legacy one step recovery for older clients. New
+    // clients use recovery_prepare and recovery_confirm,
+    // where the successor is made and saved on the client
+    // and is never returned by this function.
     if (method === "recovery") {
       if (rateLimited("recovery", username, ip)) {
         return errorResponse("rate_limited", "too many recovery attempts; retry shortly", 429);
@@ -916,7 +1145,8 @@ Deno.serve(async (req: Request) => {
           newSignPub, now);
       }
       await recordClientVersion(supabase, username, body);
-      const tokens = await issueTokens(username);
+      const tokens = await issueTokens(
+        username, Number(newSession) || null);
       return jsonResponse({ ...tokens, recovery_key: newRecoveryKey });
     }
 
@@ -1267,8 +1497,9 @@ Deno.serve(async (req: Request) => {
 
     return errorResponse(
       "unknown_method",
-      "method must be challenge, verify, recovery, register, " +
-        "rectify or key_challenge",
+      "method must be challenge, verify, recovery_prepare, " +
+        "recovery_confirm, recovery, register, rectify or " +
+        "key_challenge",
       400,
     );
   } catch (e) {
