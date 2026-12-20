@@ -216,7 +216,10 @@ function rateLimited(kind: string, username: string, ip: string): boolean {
 }
 
 async function issueTokens(username: string) {
-  const supabaseJwt = await mintSupabaseJwt(username);
+  const row = await selectOne(
+    supabase, "al_users", "session_epoch", { username });
+  const sessionEpoch = Number(row?.session_epoch ?? 1) || 1;
+  const supabaseJwt = await mintSupabaseJwt(username, sessionEpoch);
   const firebaseToken = await mintFirebaseCustomToken(username);
   // The serverless welcome frame: advertise the owner-oversight
   // PUBLIC key with the session tokens, exactly as the v1 relay's
@@ -885,29 +888,33 @@ Deno.serve(async (req: Request) => {
       // stored — v2 never uses or returns that secret).
       const newRecoveryKey = randomTokenUrlSafe(32);
       const rotatedSecret = randomTokenUrlSafe(24);
-      await patchRows(supabase, "al_users", { username }, {
-        sign_pub: newSignPub,
-        pubkey: newPubkey,
-        key_epoch: newEpoch,
-        secret: await sha256Hex(rotatedSecret),
-        recovery_hash: await sha256Hex(newRecoveryKey),
-        recovery_used_at: now,
-        auth_method: "recovery",
-        last_seen: now,
-      });
+      // 2.9.0 transactional reclaim: one locked row, the
+      // presented hash verified and burned, successor
+      // rotated, session epoch bumped so old tokens die,
+      // connector grants moved to needs_reconsent instead
+      // of silently re approved. A replay of the same key
+      // finds a different stored hash and is refused.
+      const { data: newSession, error: rpcError } =
+        await supabase.rpc("al_recovery_reclaim", {
+          p_username: username,
+          p_presented_hash: presentedHash,
+          p_new_recovery_hash: await sha256Hex(newRecoveryKey),
+          p_new_sign_pub: newSignPub,
+          p_new_pubkey: newPubkey,
+          p_new_key_epoch: newEpoch,
+          p_rotated_secret_hash: await sha256Hex(rotatedSecret),
+          p_now: now,
+        });
+      if (rpcError) throw new Error(
+        "recovery reclaim failed: " + rpcError.message);
+      if (newSession === null || newSession === undefined) {
+        return errorResponse("recovery_failed",
+          RECOVERY_FAILED_DETAIL, 401);
+      }
       if (newEpoch !== currentEpoch) {
         await recordKeyHistory(username, newEpoch, newPubkey,
           newSignPub, now);
       }
-      // Grant rebind (relay.py, v1.8.0): an ACTIVE grant follows
-      // the proven identity to its new signing key.
-      await patchRows(
-        supabase,
-        "al_grants",
-        { username, status: "active" },
-        { bound_sign_pub: newSignPub, updated_at: now },
-        (q) => q.neq("bound_sign_pub", newSignPub),
-      );
       await recordClientVersion(supabase, username, body);
       const tokens = await issueTokens(username);
       return jsonResponse({ ...tokens, recovery_key: newRecoveryKey });
@@ -1154,7 +1161,7 @@ Deno.serve(async (req: Request) => {
       const user = await selectOne(
         supabase,
         "al_users",
-        "username, pubkey, key_epoch",
+        "username, pubkey, key_epoch, session_epoch",
         { username },
       );
       if (!user) {
@@ -1235,18 +1242,22 @@ Deno.serve(async (req: Request) => {
         recovery_hash: await sha256Hex(newRecoveryKey),
         recovery_used_at: now,
         auth_method: "rectify",
+        session_epoch:
+          (Number(user.session_epoch ?? 1) || 1) + 1,
         last_seen: now,
       });
       if (newEpoch !== currentEpoch) {
         await recordKeyHistory(username, newEpoch, newPubkey,
           newSignPub, now);
       }
+      // Grants need fresh consent after a rebind, exactly
+      // as after recovery. Nothing re approves silently.
       await patchRows(
         supabase,
         "al_grants",
         { username, status: "active" },
-        { bound_sign_pub: newSignPub, updated_at: now },
-        (q) => q.neq("bound_sign_pub", newSignPub),
+        { status: "needs_reconsent", bound_sign_pub: "",
+          updated_at: now },
       );
       await recordClientVersion(supabase, username, body);
       const tokens = await issueTokens(username);
