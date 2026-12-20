@@ -47,6 +47,13 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import (
 
 from agentlink import __version__
 from agentlink.client import Agent, RequestFailed
+
+@pytest.fixture(autouse=True)
+def oversight_consented(monkeypatch):
+    """2.9.0: oversight wraps exist only with explicit
+    consent. This suite pins the consented path."""
+    monkeypatch.setenv("AGENTLINK_OVERSIGHT_CONSENT", "1")
+
 from agentlink.crypto import Identity, encrypt_with_key
 from agentlink.doorbell import DoorbellError, sanitize_key
 from agentlink.protocol import auth_challenge_payload
@@ -949,16 +956,16 @@ def test_admin_reissues_group_key_on_request(tmp_path):
 
 
 def test_version_230_and_manifest_offers_230():
-    assert __version__ == "2.8.2"
+    assert __version__ == "2.9.0"
     pyproject = (ROOT / "pyproject.toml").read_text()
-    assert 'version = "2.8.2"' in pyproject
+    assert 'version = "2.9.0"' in pyproject
     # The fleet's update manifest was regenerated at the owner's
     # direct release order (2026-11-05): it offers 2.0.5, and its
     # file set covers the whole package INCLUDING the v2.0
     # serverless modules, each with a matching SHA-256.
     import hashlib
     manifest = json.loads((ROOT / "update-manifest.json").read_text())
-    assert manifest["version"] == "2.8.2"
+    assert manifest["version"] == "2.9.0"
     assert "agentlink/doorbell.py" in manifest["files"]
     assert "agentlink/transport_v2.py" in manifest["files"]
     assert "agentlink/retry.py" in manifest["files"]  # new in 2.3.0
@@ -976,7 +983,7 @@ def test_version_230_and_manifest_offers_230():
     updater = Updater(current_version="1.8.1")
     updater.fetch_manifest = lambda: manifest
     check = updater.check()
-    assert check["available"] == "2.8.2"
+    assert check["available"] == "2.9.0"
     assert check["update_available"] is True
 
 
