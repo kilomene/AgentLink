@@ -330,18 +330,13 @@ def _oversight_env(tmp_path, monkeypatch):
 def test_sync_dashboard_labels_and_owner_content(tmp_path,
                                                  state_root,
                                                  monkeypatch):
-    """REDESIGNED in v1.5.0 (owner's ruling superseded the v1.4.0
-    labels-only design — this test was
-    test_sync_dashboard_labels_and_no_password): the owner's
-    dashboard now shows FULL entry content, sealed to oversight
-    and opened only inside his authenticated session. The pin's
-    shape inverts accordingly: the secret is present BYTE-EXACT
-    inside THIS agent's vault.content in the owner payload, and
-    absent everywhere else — the labels, every other user's
-    payload section, the payload composed without the oversight
-    key, the store rows, the synced blob, and the relay DB file
-    (which holds only the sealed envelopes)."""
+    """2.9.0 owner order: vault secrets are never mirrored
+    under any setting. The dashboard learns presence and
+    count only. Labels and content stay with the agent,
+    and the secret appears in no store copy, no synced
+    blob, no relay database and no dashboard payload."""
     okey = _oversight_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("AGENTLINK_OVERSIGHT_CONSENT", "1")
     db = str(tmp_path / "relay.db")
     h = RelayHandle(db, "vault-home",
                     oversight_pubkey=okey.public_key_b64)
@@ -364,83 +359,35 @@ def test_sync_dashboard_labels_and_owner_content(tmp_path,
             await b.vault.remember(
                 "Other Service", "vmallory@example.com",
                 "mallory-secret-999")
-            # The pointer landed in the store.
             meta = h.relay.store.get_vault_meta("valice")
             assert meta and meta["blob_id"]
             assert meta["entries"] == 1 and meta["version"] >= 1
-            # The stored labels are SEALED: no service, account or
-            # password plaintext in the store's copy.
-            assert "Example Mail" not in meta["labels"]
-            assert "valice@example.com" not in meta["labels"]
-            assert PASSWORD not in meta["labels"]
-            # The stored CONTENT envelope is sealed too: no
-            # plaintext secret or notes in the store's copy.
-            assert meta["content"]
-            assert PASSWORD not in meta["content"]
-            assert NOTES not in meta["content"]
-            assert "api_key" not in meta["content"]
-            # The synced blob itself is sealed end to end.
+            assert not meta.get("labels")
+            assert not meta.get("content")
             import base64 as _b64
             resp = await a._request(
                 {"type": "blob_get", "blob_id": meta["blob_id"]})
             blob = _b64.b64decode(resp["data_b64"])
             assert PASSWORD.encode() not in blob
             assert NOTES.encode() not in blob
-            assert b"Example Mail" not in blob
-            # The password is nowhere in the relay's DB file either.
             assert PASSWORD.encode() not in Path(db).read_bytes()
-            return meta
+            assert b"mallory-secret-999" not in Path(db).read_bytes()
         finally:
             await a.close()
             await b.close()
 
     run(_t())
-    # Dashboard payload (owner session, oversight key loaded):
-    # presence + count + opened labels + opened FULL content.
     dash = DashboardServer(h.relay, "127.0.0.1", 0, "test")
     data = dash._serve_data()
     users = {u["username"]: u for u in data["users"]}
     v = users["valice"]["vault"]
     assert v["present"] is True and v["entries"] == 1
-    assert v["labels"] and v["labels"][0]["service"] == "Example Mail"
-    assert v["labels"][0]["username"] == "valice@example.com"
-    assert "labels_sealed" not in v and "content_sealed" not in v
-    content = v["content"]
-    assert content and len(content) == 1
-    e = content[0]
-    assert e["service"] == "Example Mail"
-    assert e["username"] == "valice@example.com"
-    assert e["auth_type"] == "api_key"
-    assert e["password"] == PASSWORD  # byte-exact, owner session only
-    assert e["notes"] == NOTES
-    # The secret lives ONLY in valice's content: not in her labels,
-    # not anywhere in any other user's payload section.
-    assert PASSWORD not in json.dumps(v["labels"])
-    for name, u in users.items():
-        if name != "valice":
-            assert PASSWORD not in json.dumps(u), name
-            assert NOTES not in json.dumps(u), name
-    # And mallory's secret lives only in mallory's content.
-    mv = users["vmallory"]["vault"]
-    assert mv["content"][0]["password"] == "mallory-secret-999"
-    assert "mallory-secret-999" not in json.dumps(
-        {k: val for k, val in users.items() if k != "vmallory"})
+    assert not v.get("labels")
+    assert not v.get("content")
+    assert PASSWORD not in json.dumps(data)
+    assert NOTES not in json.dumps(data)
+    assert "mallory-secret-999" not in json.dumps(data)
     h.stop()
-    # Without the oversight key the content AND labels stay sealed
-    # (None) — and the secret is absent from the ENTIRE payload —
-    # while presence/count remain factual.
-    monkeypatch.delenv("AGENTLINK_OVERSIGHT_KEY_FILE")
-    h2 = RelayHandle(db, "vault-nokey")
-    h2.start()
-    dash2 = DashboardServer(h2.relay, "127.0.0.1", 0, "test")
-    data2 = dash2._serve_data()
-    v2 = {u["username"]: u for u in data2["users"]}["valice"]["vault"]
-    assert v2["present"] is True and v2["entries"] == 1
-    assert v2["labels"] is None and v2["content"] is None
-    assert PASSWORD not in json.dumps(data2)
-    assert "mallory-secret-999" not in json.dumps(data2)
-    h2.stop()
-
 
 def test_carried_vault_restores_on_new_state_dir(tmp_path, state_root):
     db = str(tmp_path / "relay.db")
@@ -757,11 +704,11 @@ def test_auth_type_roundtrip_and_legacy_default(tmp_path,
 
 def test_content_envelope_removal_converges(tmp_path, state_root,
                                             monkeypatch):
-    """v1.5.0: removing an entry cleans the owner-visible content
-    too — after the remove publishes, the store's content envelope
-    opens (under the test oversight key) to an EMPTY entry list,
-    and the dashboard composes content == [] for the agent."""
+    """2.9.0: no content envelope exists to converge. The
+    store copy stays empty before and after removal, and
+    the dashboard shows presence and count only."""
     okey = _oversight_env(tmp_path, monkeypatch)
+    monkeypatch.setenv("AGENTLINK_OVERSIGHT_CONSENT", "1")
     db = str(tmp_path / "relay.db")
     h = RelayHandle(db, "vault-conv",
                     oversight_pubkey=okey.public_key_b64)
@@ -775,16 +722,12 @@ def test_content_envelope_removal_converges(tmp_path, state_root,
         try:
             e = await a.vault.put("svc", "a@x.io", "pw-conv")
             meta = h.relay.store.get_vault_meta("vconv")
-            payload = json.loads(okey.decrypt_envelope(
-                json.loads(meta["content"])))
-            assert payload["kind"] == "vault_content"
-            assert payload["entries"][0]["password"] == "pw-conv"
+            assert not meta.get("labels")
+            assert not meta.get("content")
             await a.vault.remove(e["id"])
             meta = h.relay.store.get_vault_meta("vconv")
             assert meta["entries"] == 0
-            payload = json.loads(okey.decrypt_envelope(
-                json.loads(meta["content"])))
-            assert payload["entries"] == []
+            assert not meta.get("content")
         finally:
             await a.close()
 
@@ -793,9 +736,8 @@ def test_content_envelope_removal_converges(tmp_path, state_root,
     data = dash._serve_data()
     v = {u["username"]: u for u in data["users"]}["vconv"]["vault"]
     assert v["present"] is True and v["entries"] == 0
-    assert v["content"] == []
+    assert not v.get("content")
     h.stop()
-
 
 def test_group_vault_surface_untouched():
     for name in ("vault_put", "vault_list", "vault_pin",
