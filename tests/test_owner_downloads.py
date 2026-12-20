@@ -35,6 +35,15 @@ from agentlink.client import Agent
 from agentlink.crypto import OversightKey
 from agentlink.relay import Relay
 
+
+@pytest.fixture(autouse=True)
+def oversight_consented(monkeypatch):
+    """2.9.0: oversight wraps exist only with explicit
+    consent. This suite is about the consented path, so
+    consent is on here. Private by default is pinned in
+    test_v290_security."""
+    monkeypatch.setenv("AGENTLINK_OVERSIGHT_CONSENT", "1")
+
 HOST = "127.0.0.1"
 PASSWORD = "test-dash-pass"
 
