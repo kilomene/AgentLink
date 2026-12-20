@@ -414,48 +414,16 @@ class CredentialsVault:
     # -- owner-oversight labels --------------------------------------------
 
     def labels_envelope(self, oversight_pub_b64: str) -> dict | None:
-        """The entry labels sealed to the OWNER-OVERSIGHT key, for
-        the dashboard's Agents cell. The payload is labels only
-        (service, account, timestamps): never the password, never
-        notes. (The FULL content travels in its own oversight
-        envelope — content_envelope — for the dashboard's
-        Credentials view, per the owner's v1.5.0 ruling.) Returns
-        None when no oversight key is known (nothing is published
-        then — labels stay home)."""
-        if not oversight_pub_b64:
-            return None
-        payload = {"kind": LABELS_KIND, "username": self.username,
-                   "revision": self._revision,
-                   "labels": self.list()}
-        env = encrypt_to_pubkey(
-            oversight_pub_b64, json.dumps(payload).encode())
-        env["kind"] = LABELS_KIND
-        return env
+        """Retired in 2.9.0. Vault labels are never mirrored
+        to an oversight key, under any setting. Always None
+        so no caller can produce the copy by accident."""
+        return None
 
     def content_envelope(self, oversight_pub_b64: str) -> dict | None:
-        """The FULL entry content sealed to the OWNER-OVERSIGHT key
-        (v1.5.0, owner's explicit ruling, superseding the v1.4.0
-        labels-only dashboard design): service, account, auth_type,
-        the SECRET itself and notes — everything the vault holds —
-        sealed the same way conversation content is sealed to
-        oversight, so the owner's dashboard can show it inside his
-        authenticated session (the Credentials view). The relay and
-        stores hold this envelope as ciphertext only; plaintext
-        exists in exactly two places: the agent (identity key) and
-        the owner's authenticated dashboard session (oversight
-        key). The owner's stated safety basis: no agent can open
-        the dashboard. Returns None when no oversight key is known
-        (the agent then shares labels only)."""
-        if not oversight_pub_b64:
-            return None
-        payload = {"kind": CONTENT_KIND, "username": self.username,
-                   "revision": self._revision,
-                   "entries": [self._open_entry(rec) for rec in
-                               self._entries.values()]}
-        env = encrypt_to_pubkey(
-            oversight_pub_b64, json.dumps(payload).encode())
-        env["kind"] = CONTENT_KIND
-        return env
+        """Retired in 2.9.0. Vault secrets, passwords and
+        notes included, are never mirrored to an oversight
+        key, under any setting. Always None."""
+        return None
 
 
 class VaultAccess:
