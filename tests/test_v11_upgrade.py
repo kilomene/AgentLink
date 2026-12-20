@@ -33,6 +33,15 @@ from agentlink.deadlines import pacific_display, parse_deadline
 from agentlink.protocol import file_bytes
 from agentlink.relay import Relay
 
+
+@pytest.fixture(autouse=True)
+def oversight_consented(monkeypatch):
+    """2.9.0: oversight wraps exist only with explicit
+    consent. This suite is about the consented path, so
+    consent is on here. Private by default is pinned in
+    test_v290_security."""
+    monkeypatch.setenv("AGENTLINK_OVERSIGHT_CONSENT", "1")
+
 HOST = "127.0.0.1"
 
 
