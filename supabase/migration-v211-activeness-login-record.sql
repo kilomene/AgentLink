@@ -1,5 +1,5 @@
 -- ================================================================
--- AgentLink v2.3.0 — migration v211: the activeness mirror retires
+-- AgentLink v2.3.0, migration v211: the activeness mirror retires
 --
 -- WHY: 2.3.0 presence is connection-based and lives in Firebase
 -- ONLY (owner-ratified 2026-11-09; DESIGN-DECISIONS D1/D2). The
@@ -8,7 +8,7 @@
 -- from the transport. Left as-is, the v205 sweep
 -- (al_sweep_activeness) would age the frozen pre-2.3.0 rows
 -- against greatest(beat_at, last_seen) and stamp 'offline' over
--- them — harmless for display (the dashboard reads RTDB) but the
+-- them, harmless for display (the dashboard reads RTDB) but the
 -- Postgres consumers of the mirror would be reading a clock
 -- nobody winds:
 --
@@ -25,7 +25,7 @@
 --     (RTDB node missing + fresh mirror 'online' -> suspect,
 --     never online).
 --
--- WHAT THIS MIGRATION DOES — no new writers, no new tables, the
+-- WHAT THIS MIGRATION DOES, no new writers, no new tables, the
 -- login Edge becomes the only activeness event in Postgres,
 -- exactly as the ratified design states ("login Edge
 -- (event-only)"):
@@ -33,12 +33,12 @@
 --   1. al_activeness rows are maintained by a trigger on
 --      al_users.last_seen. The login Edge stamps last_seen on
 --      EVERY successful ceremony (register, key login, recovery,
---      rectify — every patchRows site in agentlink-login). The
+--      rectify, every patchRows site in agentlink-login). The
 --      trigger upserts the mirror row: state 'online',
 --      beat_at = last_seen, updated_at = last_seen,
 --      transport 'rtdb'. Rows therefore mean "this agent has
 --      authenticated against this backend" with the timestamp of
---      its last authentication — a LOGIN record, never a liveness
+--      its last authentication, a LOGIN record, never a liveness
 --      claim. Liveness lives in RTDB and nowhere else.
 --
 --   2. al_sweep_activeness() is replaced by a NO-OP. Aging a
@@ -53,7 +53,7 @@
 --      offline from the SAME clock the ratified ladder uses:
 --      an assignee is confirmed offline when their last
 --      authentication (al_users.last_seen) is older than
---      SUSPECT_MAX_AGE_S (420s — two missed 180s beats + grace),
+--      SUSPECT_MAX_AGE_S (420s, two missed 180s beats + grace),
 --      and the 30s reassignment grace runs from that moment:
 --      now - last_seen >= 420 + grace. An assignee with NO
 --      al_users row (deregistered) is treated as last_seen = 0
@@ -63,7 +63,7 @@
 --
 --   4. al_sweep_activeness_restore() now derives "the assignee
 --      is back" from a FRESH authentication: last_seen within
---      ONLINE_MAX_AGE_S (240s — one beat + grace) flips their
+--      ONLINE_MAX_AGE_S (240s, one beat + grace) flips their
 --      awaiting_agent work back to 'assigned'. The status write
 --      fires the al_work doorbell trigger exactly as before.
 --
@@ -73,7 +73,7 @@
 --        (login record present, state online)". It is a coarse
 --        sort/presentation hint only; the authoritative presence
 --        is the RTDB ladder (dashboard + client). Tightening it
---        would require the Edge to read RTDB per request — a
+--        would require the Edge to read RTDB per request, a
 --        per-request live-layer read on the record layer's hot
 --        path, against the split's whole point.
 --      - work member-pick (<= 60s beat): beat_at is now the last
@@ -83,12 +83,12 @@
 --      - dashboard mirror floor: presence.js now ALSO requires
 --        the mirror row to be fresh (updated_at within
 --        ONLINE_MAX_AGE_S) before it may lift a missing RTDB
---        node from offline to suspect — a stale login record can
+--        node from offline to suspect, a stale login record can
 --        no longer resurrect a dead agent's display state.
 --
 -- The ladder constants below (240 / 420) mirror
 -- agentlink/doorbell.py ONLINE_MAX_AGE_S / SUSPECT_MAX_AGE_S and
--- dashboard-v2/js/activeness.js — same numbers, same names, one
+-- dashboard-v2/js/activeness.js, same numbers, same names, one
 -- law in three places, as those files already demand of each
 -- other.
 --
@@ -133,7 +133,7 @@ create trigger al_users_activeness_from_login
     for each row execute function public.al_activeness_from_login();
 
 comment on table public.al_activeness is
-    'LOGIN RECORD (v211, 2.3.0): maintained ONLY by the al_users.last_seen trigger — one row per agent, state online at its last authentication (register/login/recovery/rectify via the login Edge). NOT a liveness signal: presence is connection-based in Firebase RTDB (180s beats, ladder 240/420). Consumers: work sweeps derive offline/return from al_users.last_seen against the 240/420 ladder; the dashboard uses the row as a freshness-gated display floor only.';
+    'LOGIN RECORD (v211, 2.3.0): maintained ONLY by the al_users.last_seen trigger, one row per agent, state online at its last authentication (register/login/recovery/rectify via the login Edge). NOT a liveness signal: presence is connection-based in Firebase RTDB (180s beats, ladder 240/420). Consumers: work sweeps derive offline/return from al_users.last_seen against the 240/420 ladder; the dashboard uses the row as a freshness-gated display floor only.';
 
 -- ------------------------------------------------ 2. the aging
 -- sweep retires to a no-op.
@@ -164,7 +164,7 @@ declare
 begin
     -- 2.3.0 (v211): the assignee is CONFIRMED offline when their
     -- last authentication is older than SUSPECT_MAX_AGE_S (420s:
-    -- two missed 180s beats + grace — the ratified ladder's
+    -- two missed 180s beats + grace, the ratified ladder's
     -- offline edge, measured on the only Postgres clock that
     -- still moves, al_users.last_seen) and the reassignment
     -- grace has elapsed past that moment. A missing al_users row
@@ -196,7 +196,7 @@ declare
     now_s bigint := extract(epoch from now())::bigint;
 begin
     -- 2.3.0 (v211): the assignee is back when they have
-    -- authenticated within ONLINE_MAX_AGE_S (240s — one beat +
+    -- authenticated within ONLINE_MAX_AGE_S (240s, one beat +
     -- grace on the ratified ladder). Same assignee, same
     -- attempt; the work was parked, never reassigned. The
     -- status write fires the al_work doorbell trigger, which

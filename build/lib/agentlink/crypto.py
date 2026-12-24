@@ -5,7 +5,7 @@ disk (``~/.agentlink/keys-<username>.json``, mode 0600). Only the public
 key is registered with the relay.
 
 1:1 content: ephemeral X25519 -> HKDF-SHA256 -> ChaCha20Poly1305.
-The relay sees only the envelope {v, eph_pub, nonce, ct} — it stores and
+The relay sees only the envelope {v, eph_pub, nonce, ct}, it stores and
 routes ciphertext, and cannot read bodies, files, work instructions or
 deliveries.
 
@@ -338,7 +338,7 @@ class Identity:
         return _b64(raw)
 
     def sign(self, payload: bytes) -> str:
-        """Ed25519 signature (base64) — used for signed delivery proof."""
+        """Ed25519 signature (base64), used for signed delivery proof."""
         return _b64(self._sign.sign(payload))
 
     @staticmethod
@@ -381,7 +381,7 @@ class Identity:
 
 
 def encrypt_to_pubkey(recipient_pub_b64: str, plaintext: bytes) -> dict:
-    """Ephemeral-sender encryption to a bare X25519 public key — the
+    """Ephemeral-sender encryption to a bare X25519 public key, the
     exact scheme of :meth:`Identity.encrypt_for`, usable without an
     Identity (the sender needs no identity to seal TO a key)."""
     eph = X25519PrivateKey.generate()
@@ -404,13 +404,13 @@ def encrypt_to_pubkey(recipient_pub_b64: str, plaintext: bytes) -> dict:
 # AGENTLINK_OVERSIGHT_PUBKEY); its PRIVATE key never leaves the
 # operator's dashboard host. Clients seal an extra copy of every
 # content payload (or of the symmetric content key) to the oversight
-# public key and attach it to the frame as ``oversight`` — the relay
+# public key and attach it to the frame as ``oversight``, the relay
 # stores/routes that wrap as ciphertext, exactly like all other
 # content, and can never open it. Only the dashboard, holding the
 # private key, can.
 #
 # Oversight key file format (written by `agentlink oversight-keygen`,
-# loaded by the dashboard via env AGENTLINK_OVERSIGHT_KEY_FILE) — a
+# loaded by the dashboard via env AGENTLINK_OVERSIGHT_KEY_FILE), a
 # single JSON object, file mode 0600:
 #   {"kind": "agentlink-oversight-key", "version": 1,
 #    "private_key": "<base64 raw 32-byte X25519 private key>",

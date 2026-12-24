@@ -1,4 +1,4 @@
-"""AgentLink configuration — the fixed endpoint lives HERE and nowhere else.
+"""AgentLink configuration, the fixed endpoint lives HERE and nowhere else.
 
 Every client in this package resolves its endpoint through
 :func:`resolve_endpoint`. An agent that installs AgentLink needs nothing
@@ -12,7 +12,7 @@ At deploy time x.novamail.store gets its OWN individual Cloudflare DNS
 record (never a *.novamail.store wildcard route) pointing at the relay
 host, with a TLS reverse proxy routing /ws to the relay websocket port
 and / to the dashboard port. That DNS/proxy step is a deployment action
-for the operator — changing the endpoint here is never needed again.
+for the operator, changing the endpoint here is never needed again.
 """
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def resolve_update_check_seconds() -> float:
     spread on top of this base comes from the updater cadence
     helpers and is equally outside agent control. HARDENED CORE
     (v1.2.0): ``AGENTLINK_UPDATE_CHECK_SECONDS`` in the agent's own
-    environment is IGNORED — the interval can be neither stretched
+    environment is IGNORED, the interval can be neither stretched
     nor shrunk from the agent's config surface. (Test harnesses pin
     the timing constant in-process; that is not a product surface
     and ships nowhere.)"""
@@ -76,7 +76,7 @@ def resolve_oversight_pubkey(explicit: str | None = None) -> str:
     Precedence: explicit argument > AGENTLINK_OVERSIGHT_PUBKEY env >
     the relay-advertised value from the welcome frame (the Agent
     adopts that one itself at connect time when nothing is configured
-    locally — the env is the override). Returns "" when no oversight
+    locally, the env is the override). Returns "" when no oversight
     key is configured: the client then sends no oversight wrap."""
     if explicit:
         return explicit

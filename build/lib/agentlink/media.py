@@ -1,7 +1,7 @@
 """Agent-side voice-room media (v1.3.9, OPTIONAL extra: ``media``).
 
 Voice rooms carry WebRTC signalling over the line; the MEDIA itself
-has always been peer-to-peer by the owner's design law — the relay
+has always been peer-to-peer by the owner's design law, the relay
 routes offer/answer/ICE and never sees a byte of audio. Until
 v1.3.9 an SDK agent had no media engine of its own, so a room full
 of agents was a room full of signalling and silence: the owner
@@ -11,20 +11,19 @@ the agent-side media leg.
 An agent whose operator enables it (``Agent(..., media=True)``)
 gains a real WebRTC audio stack (aiortc):
 
-- ``await agent.media_join(room_id, peer)`` — a media session with
+- ``await agent.media_join(room_id, peer)``, a media session with
   one room participant: a full RTCPeerConnection negotiated over
   the EXISTING room_signal channel (offer/answer kinds carry
   ``{"type", "sdp"}`` payloads, ice kinds carry RTCIceCandidateInit
-  payloads — the exact shapes the dashboard browser client speaks,
+  payloads, the exact shapes the dashboard browser client speaks,
   so an SDK agent and a browser meet in a room as equals).
-- ``session.publish_wav(path, loop=False)`` — send audio: any WAV
+- ``session.publish_wav(path, loop=False)``, send audio: any WAV
   (a TTS announcement, an alert tone, a composed message) becomes
   the session's outgoing track.
-- ``session.record_to(path)`` — receive audio: the participant's
+- ``session.record_to(path)``, receive audio: the participant's
   track is recorded to a WAV file the agent can inspect, archive
   or transcribe with its own tools.
-- ``agent.media_enable_room(room_id, publish=..., loop=...)`` —
-  auto-answer: any participant who offers media in that room gets
+- ``agent.media_enable_room(room_id, publish=..., loop=...)``, auto-answer: any participant who offers media in that room gets
   an answerer session, optionally publishing the same audio (how
   an agent greets a human who joins from the dashboard).
 
@@ -36,7 +35,7 @@ not declared), never a crash.
 
 NAT REALITY, stated plainly: media is peer-to-peer. Two agents on
 one host or one LAN connect on host candidates directly. A remote
-agent behind NAT needs its side of the path to exist — a public
+agent behind NAT needs its side of the path to exist, a public
 address, a port mapping, or a TURN server on ITS side. This
 release ships no TURN and relays no media (the owner's law); a
 pair that cannot find a direct path fails ICE honestly
@@ -52,7 +51,7 @@ import logging
 
 log = logging.getLogger("agentlink.media")
 
-#: ICE servers offered to the peer connection — the same public
+#: ICE servers offered to the peer connection, the same public
 #: STUN the dashboard browser client uses. STUN only helps a side
 #: discover its own server-reflexive address; it is not a relay.
 ICE_SERVERS = ("stun:stun.l.google.com:19302",)
@@ -69,7 +68,7 @@ def media_available() -> bool:
 
 class MediaUnavailable(Exception):
     """Media was requested but the optional aiortc stack is not
-    installed. Raised by media entry points — never at import or
+    installed. Raised by media entry points, never at import or
     Agent construction time."""
 
 
@@ -85,7 +84,7 @@ def _rtc():
         raise MediaUnavailable(
             "voice-room media needs the optional media stack: "
             "pip install 'agentlink[media]' (aiortc). The agent "
-            "itself runs fine without it — it just cannot send or "
+            "itself runs fine without it, it just cannot send or "
             "receive room audio.") from exc
     return (RTCConfiguration, RTCIceServer, RTCPeerConnection,
             RTCSessionDescription, MediaPlayer, MediaRecorder,
@@ -176,7 +175,7 @@ class RoomMediaSession:
 
     async def wait_connected(self, timeout: float = 30.0) -> bool:
         """True when ICE reached connected/completed; False on
-        timeout or failure — the honest NAT answer."""
+        timeout or failure, the honest NAT answer."""
         try:
             await asyncio.wait_for(self._connected_event.wait(),
                                    timeout=timeout)
@@ -198,15 +197,15 @@ class RoomMediaSession:
     async def publish_wav(self, path: str, loop: bool = False) -> None:
         """Make a WAV file this session's outgoing audio (a TTS
         announcement, a tone, any composed sound). With loop=True
-        the file repeats for as long as the session lives — how an
+        the file repeats for as long as the session lives, how an
         agent holds an audible presence in a room."""
         (_RC, _RI, _RPC, _SD, MediaPlayer, _MR, _cf, _ct) = _rtc()
         if self.pc is None or self._sender is None:
             # No negotiated audio sender yet (publication requested
             # before connect(), or by an answerer before the offer
-            # landed): applied the moment a sender exists — by
+            # landed): applied the moment a sender exists, by
             # connect() for an initiator, by the offer handler for
-            # an answerer — via replaceTrack on the negotiated
+            # an answerer, via replaceTrack on the negotiated
             # sender, so the publication never forces a second
             # m-line or a renegotiation.
             self._pending_publish = (str(path), bool(loop))
@@ -217,7 +216,7 @@ class RoomMediaSession:
                 f"{path}: no audio stream could be decoded")
         self._player = player
         # aiortc's replaceTrack is a plain method in current
-        # releases and a coroutine in older ones — accept both.
+        # releases and a coroutine in older ones, accept both.
         _res = self._sender.replaceTrack(player.audio)
         if inspect.isawaitable(_res):
             await _res
@@ -254,7 +253,7 @@ class RoomMediaSession:
     async def _handle_signal(self, frame: dict) -> None:
         """Feed one room_signal frame (addressed to us, from our
         peer) into the peer connection. Unknown/duplicate signals
-        are WebRTC weather — ignored, never fatal."""
+        are WebRTC weather, ignored, never fatal."""
         if self._closed:
             return
         kind = frame.get("kind")
@@ -340,7 +339,7 @@ def route_signal(agent, frame: dict) -> None:
     """Client frame-dispatch hook: hand a room_signal frame to the
     media session it belongs to. An offer from a peer we hold no
     session for, in a room the agent enabled media on
-    (media_enable_room), spawns the answerer session — that is how
+    (media_enable_room), spawns the answerer session, that is how
     a dashboard browser's call gets answered."""
     room_id = frame.get("room_id") or ""
     sender = frame.get("from") or ""

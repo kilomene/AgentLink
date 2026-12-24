@@ -1,34 +1,32 @@
 """The connector bridge (v1.8.1, owner's corrected grant model).
 
 WHAT A CONNECTOR IS (owner's words, 2026-11-04): a connector is
-constituted by OAuth — a connector exists in an agent's world
+constituted by OAuth, a connector exists in an agent's world
 because the agent's USER completed an OAuth authorization to
 that service. The agent's connector inventory is therefore its
 CONNECTOR VAULT: the set of OAuth-linked services the user has
 connected on that agent's side, each with the OAuth scopes the
 user granted to that service and its linked state. "Let's say
-the agent has like 50 connected connectors — it will connect to
+the agent has like 50 connected connectors, it will connect to
 all the connectors": the one-time admin permission (agentlink
 .grants) covers acting through those OAuth connections, all of
 them, as the owner maintains the vault.
 
 THE BRIDGE: connectors live on the AGENT'S HOST, never on the
-relay. The host registers connector objects into the client —
-the same registration pattern as the decision link's handlers —
-and the client (a) declares the inventory to the relay (hello +
+relay. The host registers connector objects into the client, the same registration pattern as the decision link's handlers, and the client (a) declares the inventory to the relay (hello +
 signed connector_update), (b) synthesises part of the agent's
 advertised capability profile from the inventory, and (c)
 executes broker-authorized actions through the registered
 objects, locally, and reports the outcome for receipting.
 
 A host exposes ANY callable as a named connector through
-``CallableConnector`` — one shared handler ``(action, params)``
+``CallableConnector``, one shared handler ``(action, params)``
 or one callable per action ``(params)``, sync or async.
 
 HARD EXCLUSION (owner's words): credit/ATM cards are never
 touched. It is enforced HERE, at the declaration boundary: an
 action class that is payment-shaped can never be declared, so
-no connector can ever carry one into the broker — see
+no connector can ever carry one into the broker, see
 ``lawful_action_class``.
 """
 
@@ -39,7 +37,7 @@ import re
 # Action classes are the per-connector action taxonomy receipts
 # and rate limits key on (v1.8.0's scope names, repurposed by the
 # corrected model: they classify ACTIONS, they no longer delimit
-# what a grant covers — the inventory does that).
+# what a grant covers, the inventory does that).
 _NAME_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,39}$")
 _ACTION_RE = re.compile(r"^[a-z0-9][a-z0-9_.-]{0,59}$")
 _CLASS_RE = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z0-9_]+)+$")
@@ -53,18 +51,18 @@ PAYMENT_SEGMENTS = frozenset({
 })
 
 # What an action class confers on the agent's advertised
-# capability profile — GRANULAR AND TRUTHFUL, never rounded up
+# capability profile, GRANULAR AND TRUTHFUL, never rounded up
 # (owner's doctrine, 2026-11-04): the derived set is a pure
 # function of the DECLARED action table, taken exactly as
 # declared. Receiving is not sending: a receive-only mailbox
 # confers email.receive and NOT email.send. Drafting is not
 # sending: mail.draft confers email.draft only. A restricted
 # class (mail.receive.business, say) has no entry here and
-# confers ITSELF, verbatim — the restriction stays in the name
+# confers ITSELF, verbatim, the restriction stays in the name
 # the profile advertises. A class with no entry confers itself
 # generally (a files.read connector advertises files.read);
 # the connector's explicit capabilities extend the set, and
-# nothing anywhere infers one capability from another — the
+# nothing anywhere infers one capability from another, the
 # synthesized profile is the agent's signification surface,
 # read as-is by work-matching.
 ACTION_CLASS_CAPABILITIES = {
@@ -85,7 +83,7 @@ def lawful_action_class(cls) -> bool:
     """An action class is lawful when it is a well-formed dotted
     name AND no segment is payment-shaped (the hard exclusion).
     Anything else can never be declared, hence never gated,
-    never executed, never receipted — there is no payment code
+    never executed, never receipted, there is no payment code
     path because there is no lawful way to name one."""
     if not isinstance(cls, str):
         return False
@@ -98,8 +96,8 @@ def lawful_action_class(cls) -> bool:
 def validate_inventory(inventory) -> list[dict] | None:
     """Normalise a declared connector inventory, or refuse it
     WHOLE (None). FAIL CLOSED, the platform's standing rule for
-    declarations: a malformed entry — or any action class that
-    is unlawful, payment classes included — refuses the entire
+    declarations: a malformed entry, or any action class that
+    is unlawful, payment classes included, refuses the entire
     inventory rather than silently trimming it, so what the
     relay stores is exactly what the agent's host declared."""
     if inventory is None:
@@ -154,7 +152,7 @@ def derived_capabilities_for(entry: dict) -> list[str]:
     """The capabilities ONE inventory entry confers: its
     explicit capabilities plus what its action classes confer
     (see ACTION_CLASS_CAPABILITIES). Pure function of the
-    declared entry — the relay computes the same set for the
+    declared entry, the relay computes the same set for the
     dashboard that the client synthesises for its profile.
     EXACTLY the declared conferrals, never rounded up:
     receiving does not imply sending, drafting does not imply
@@ -176,7 +174,7 @@ def derived_capabilities_for(entry: dict) -> list[str]:
 
 def derived_capabilities(inventory) -> list[str]:
     """The connector-derived capability set of a whole
-    inventory (linked connectors only — a disconnected
+    inventory (linked connectors only, a disconnected
     connector confers nothing)."""
     out: set[str] = set()
     for entry in inventory or []:
@@ -187,7 +185,7 @@ def derived_capabilities(inventory) -> list[str]:
 
 class ConnectorError(Exception):
     """A bridged connector could not complete an action. The
-    client reports the attempt as an error outcome — never as an
+    client reports the attempt as an error outcome, never as an
     execution."""
 
 
@@ -197,10 +195,10 @@ class Connector:
     ``actions`` maps every action name to the ONE action class
     it consumes (the taxonomy receipts and rate limits key on).
     ``oauth_scopes`` records the OAuth scopes the user granted
-    to the underlying service when they linked it — the
+    to the underlying service when they linked it, the
     substance the one-time permission acts through. ``execute``
     performs the action and returns a JSON-safe dict; failures
-    raise ConnectorError (or any exception — the client reports
+    raise ConnectorError (or any exception, the client reports
     them all as error outcomes, fail-closed).
     """
 
@@ -233,13 +231,11 @@ class Connector:
 
 
 class CallableConnector(Connector):
-    """Any callable as a named connector — the generic adapter
+    """Any callable as a named connector, the generic adapter
     contract. Two shapes:
 
-    * ``CallableConnector(name, handler, actions={...})`` —
-      ``handler(action, params)`` serves every action.
-    * ``CallableConnector(name, handlers={action: fn, ...})`` —
-      ``fn(params)`` serves one action each; the action table is
+    * ``CallableConnector(name, handler, actions={...})``, ``handler(action, params)`` serves every action.
+    * ``CallableConnector(name, handlers={action: fn, ...})``, ``fn(params)`` serves one action each; the action table is
       derived from the handlers and ``action_classes``.
 
     Handlers may be sync or async; the client's bridge runner

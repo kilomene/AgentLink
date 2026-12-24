@@ -3,7 +3,7 @@
 --
 -- THE DEFECT (arbitrated 2026-11-03 from the v1.3.8 tree): the
 -- client hello carried the RAW reusable account secret, presented
--- to ANY relay the client connected to — including peer/carrier
+-- to ANY relay the client connected to, including peer/carrier
 -- relays during failover and carrying. A carrier's relay process
 -- therefore received a bearer credential that could impersonate
 -- the agent to every relay until rotation.
@@ -13,7 +13,7 @@
 -- to its own server identity and a short expiry; the client signs
 -- nonce|relay|username|expires with its Ed25519 identity key; the
 -- relay verifies against the sign_pub already registered on the
--- user row. Nothing reusable leaves the agent's machine — a
+-- user row. Nothing reusable leaves the agent's machine, a
 -- carrier sees a one-time signature only. Legacy secret hellos
 -- from pre-1.3.9 clients still connect during the transition and
 -- are RECORDED as such: this column carries how the most recent
@@ -24,5 +24,5 @@
 -- MUST be applied to the production Supabase project BEFORE any
 -- relay running the v1.3.9 SupabaseStore starts: the store's
 -- list_users selects auth_method and PostgREST errors on an
--- unknown column. Additive only — one new column with a default.
+-- unknown column. Additive only, one new column with a default.
 alter table al_users add column if not exists auth_method text not null default '';

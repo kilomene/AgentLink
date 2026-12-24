@@ -3,7 +3,7 @@
 Before 2.3.0, retry policy lived wherever a loop happened to be:
 the outbox flushed forever, custody acks retried on the next
 signal, and one production agent retried a single poison delivery
-~7,863 times — a retry storm that burned both metered Supabase
+~7,863 times, a retry storm that burned both metered Supabase
 budgets (egress + log ingestion) and helped restrict the whole
 organization (2026-11-08). The ratified split architecture makes
 retry discipline ONE policy, applied everywhere a delivery is
@@ -11,18 +11,17 @@ retried:
 
 * **Hard cap.** A delivery gets at most ``max_attempts`` attempts
   (default 5). There is no code path that retries a delivery
-  unboundedly. (The signal-stream supervisor is not a delivery —
-  it is a connection, and it keeps its own reconnect-forever
+  unboundedly. (The signal-stream supervisor is not a delivery, it is a connection, and it keeps its own reconnect-forever
   contract with a bounded backoff cap.)
 * **Exponential backoff.** Waits double from ``base_delay_s``,
-  capped at ``max_delay_s``, with jitter — derived from the
+  capped at ``max_delay_s``, with jitter, derived from the
   attempt count, so the schedule is a pure function tests can pin.
 * **Dead-letter park.** An item that exhausts the cap is PARKED,
   never dropped and never retried again: the park writes a JSONL
   record (what, to whom, how many attempts, the last error, when)
   to the park file and keeps an in-memory list the daemon surfaces
   in diagnostics. A parked item is an operator-visible fact, not
-  a silent disappearance — custody rows in Supabase are NEVER
+  a silent disappearance, custody rows in Supabase are NEVER
   deleted by parking; the park governs the CLIENT's retrying.
 
 This module is deliberately transport-free: it knows nothing of
@@ -51,8 +50,7 @@ class RetryPolicy:
 
     ``delay_for(attempt)`` is the wait BEFORE retry number
     ``attempt + 1`` (attempt is 0-based: the first failure waits
-    ``delay_for(0)``). ``exhausted(attempts)`` is the cap test —
-    a delivery that has been attempted ``max_attempts`` times is
+    ``delay_for(0)``). ``exhausted(attempts)`` is the cap test, a delivery that has been attempted ``max_attempts`` times is
     done, forever.
     """
 
@@ -90,7 +88,7 @@ class DeadLetterPark:
     appends each record as one JSON line to the park file
     (<state_dir>/dead-letter.jsonl) so a restart never loses the
     fact that something parked. Writes are fail-soft: a park file
-    that cannot be written never crashes a delivery path — the
+    that cannot be written never crashes a delivery path, the
     in-memory record still stands.
     """
 

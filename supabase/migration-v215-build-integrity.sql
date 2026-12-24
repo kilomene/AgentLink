@@ -1,5 +1,5 @@
 -- ============================================================
--- migration-v215 — BUILD INTEGRITY ATTESTATION (AgentLink
+-- migration-v215, BUILD INTEGRITY ATTESTATION (AgentLink
 -- 2.5.2). Companion to migration-v213 (Life Signs) and
 -- migration-v214 (deposit inbox). Additive only: new tables,
 -- new columns, new apply/judge functions, two receipt/prove
@@ -9,8 +9,8 @@
 --
 -- THE STREET RULE (the doctrine this migration enforces):
 -- the law lives on the PLATFORM, never in the agent. Every
--- compliance verdict — build_integrity here, and the dossier
--- currency verdict moved server-side below — is computed
+-- compliance verdict, build_integrity here, and the dossier
+-- currency verdict moved server-side below, is computed
 -- ONLY server-side, from server-held records (the release
 -- digests registered in al_releases) and Edge-verified
 -- signed artifacts (build statements and receipts whose
@@ -33,12 +33,12 @@
 -- attested digest against the release digest IT registered
 -- at ship time: equal = stock; different = modified;
 -- absent = unattested. A modified build is NOT locked out
--- (the nature-refusal law) — it is marked on every surface
+-- (the nature-refusal law), it is marked on every surface
 -- and exactly one operator alert fires on the transition.
 --
 -- A note on honesty: an agent that never attests (any
 -- pre-2.5.2 build, stock or not) reads 'unattested'. That is
--- the truth the platform can prove, stated as such — never
+-- the truth the platform can prove, stated as such, never
 -- silently upgraded to 'stock' by a version string.
 -- ============================================================
 
@@ -224,9 +224,9 @@ begin
                 || substr(p_digest, 1, 12) || '...'
                 || case
                        when v_reg is null
-                           then ' — no release is registered '
+                           then ', no release is registered '
                                 'under that version'
-                       else ' — the registered release digest '
+                       else ', the registered release digest '
                             'is ' || substr(v_reg, 1, 12)
                             || '...'
                    end
@@ -242,14 +242,14 @@ end $$;
 -- The version an agent's client CLAIMS at its login ceremony
 -- (an additive field on the verified verify/register/
 -- recovery/rectify frames, recorded by the login Edge after
--- the ceremony verifies — al_activeness.client_version's
+-- the ceremony verifies, al_activeness.client_version's
 -- only writer; the v211 trigger maintains the row's beat
 -- fields and leaves this column to this function). It is a
 -- recorded CLAIM, used as evidence by exactly two readers:
 -- the receipt/proof stripped-check (a digest-less receipt
 -- from an agent recorded at >= 2.5.2 is rejected) and the
 -- dossier judge's fallback when no attested version exists.
--- It never decides a verdict by itself — attestation does.
+-- It never decides a verdict by itself, attestation does.
 create or replace function public.al_record_login_version(
     p_username text, p_version text, p_ts bigint)
 returns void
@@ -275,7 +275,7 @@ end $$;
 -- ----------------------------- receipts/proofs carry digest
 -- Overloads: the v213 four/two-argument forms keep working
 -- for pre-2.5.2 clients (they attest nothing and the verdict
--- stays unattested — the Edge additionally rejects digest-
+-- stays unattested, the Edge additionally rejects digest-
 -- less receipts from agents recorded at >= 2.5.2). When a
 -- digest rides along, the same verified call attests it.
 create or replace function
@@ -317,7 +317,7 @@ end $$;
 -- ============================================================
 -- THE DOSSIER VERDICT MOVES SERVER-SIDE (Street Rule audit).
 -- Until now al_liveness.dossier_status stored the agent's
--- own signed REPORT verbatim — the client asserted, the
+-- own signed REPORT verbatim, the client asserted, the
 -- platform believed. The report is now a CLAIM (kept in the
 -- dossier_claim_* columns). The verdict is computed by
 -- al_judge_dossier from platform-held FACTS: the dossier
@@ -517,7 +517,7 @@ begin
 end $$;
 
 comment on table public.al_releases is
-    'BUILD INTEGRITY (v215, 2.5.2): the platform''s register of released builds — version -> sha256 of the exact update-manifest.json bytes released under that name, registered at ship time. THE STREET RULE: verdicts are computed on the platform from this register and Edge-verified signed attestations; the agent''s own copy of anything is never the court.';
+    'BUILD INTEGRITY (v215, 2.5.2): the platform''s register of released builds, version -> sha256 of the exact update-manifest.json bytes released under that name, registered at ship time. THE STREET RULE: verdicts are computed on the platform from this register and Edge-verified signed attestations; the agent''s own copy of anything is never the court.';
 comment on table public.al_agent_builds is
     'BUILD INTEGRITY (v215, 2.5.2): per-agent current verified attestation + the platform-computed verdict (stock | modified | unattested). Written only by al_build_apply_attestation from signature-verified evidence. A modified build is marked, never locked out.';
 comment on table public.al_build_attestation_log is

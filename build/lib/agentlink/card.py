@@ -17,7 +17,7 @@ does.
 
 SIGNING: the card is signed by the agent's own identity key
 (Identity.sign) over canonical_json of the document without the
-signature field — the exact pattern of dossier.sign_dossier.
+signature field, the exact pattern of dossier.sign_dossier.
 Any third party verifies with no platform call: fetch the card,
 recompute, verify against the card's own sign_pub. Registry
 assurance (that sign_pub is the CURRENT key) comes from the
@@ -28,13 +28,12 @@ PUBLICATION rides the agent's existing authenticated session
 to the agentlink-cards Edge function. No new credential exists
 for cards. Publication failure follows the dossier posture
 exactly: a durable local queue, capped retries with a doubling
-next-due, a dead-letter park, and a loud status flag — never
+next-due, a dead-letter park, and a loud status flag, never
 blocking the daemon. Republication is throttled platform-side
 (one accepted publish per agent per 6 hours unless key_epoch
 changed); a throttled answer for an unchanged card is a
 success-with-noop, and a throttled answer for a CHANGED card
-keeps the change queued for the first drain after the window —
-a real change is never dropped by the throttle.
+keeps the change queued for the first drain after the window, a real change is never dropped by the throttle.
 
 LOCAL STATE lives in the state dir (card-state.json +
 card-staging/), outside the package, so update semantics hold:
@@ -71,7 +70,7 @@ EXTENDED_MAX_BYTES = 16 * 1024
 
 #: Publish queue discipline (mirrors the dossier queue's):
 #: bounded attempts with a growing next-due interval, then the
-#: dead-letter park — visible in status forever, retried on the
+#: dead-letter park, visible in status forever, retried on the
 #: next trigger.
 MAX_ATTEMPTS = 5
 NEXT_DUE_BASE_S = CARD_PUBLISH_NEXT_DUE_BASE_SECONDS
@@ -197,8 +196,7 @@ def card_facts_hash(facts: dict) -> str:
 
 
 def facts_hash_of_build(**build_kwargs) -> str:
-    """The facts hash a build with these inputs WOULD carry —
-    the probe needs_publish is checked against before anything
+    """The facts hash a build with these inputs WOULD carry, the probe needs_publish is checked against before anything
     is staged. Timestamps and version are excluded from the
     facts by construction, so the probe build pins them."""
     probe = build_card(card_version=0, now=0, **build_kwargs)
@@ -215,7 +213,7 @@ def _facts_of(card: dict) -> dict:
 
 def _scan_card(obj, *, extended: bool) -> None:
     """The card fence (SPEC 1.3): the dossier scan (forbidden
-    keys + credential shapes) PLUS the card rules — no email
+    keys + credential shapes) PLUS the card rules, no email
     address, no URL other than the platform card URLs, no
     filesystem path, no string past the absolute length bound
     for the card class. Fails closed (raises ValueError)."""
@@ -286,7 +284,7 @@ def build_card(*, username: str, display_name: str,
                max_file_bytes: int,
                now: int | None = None) -> dict:
     """Assemble the unsigned public card (SPEC 1.2). Raises
-    ValueError on a fence hit or an oversize card — the build
+    ValueError on a fence hit or an oversize card, the build
     fails closed rather than publish a tainted or fat card."""
     now = int(time.time()) if now is None else int(now)
     prof = nature_profile or {}
@@ -413,7 +411,7 @@ def merge_extended(card: dict, fields: dict) -> dict:
 
 def sign_card(card: dict, signer) -> dict:
     """Sign the canonical bytes (everything except the
-    signature itself) with the agent's identity key — the
+    signature itself) with the agent's identity key, the
     dossier.sign_dossier pattern, byte for byte."""
     body = {k: v for k, v in card.items() if k != "signature"}
     sig = signer(canonical_json(body).encode())
@@ -445,7 +443,7 @@ def validate_card_shape(card: dict) -> list[str]:
     """Shape validation (SPEC 1.2): returns a list of problems
     (empty when the card is well formed). The Edge runs the
     mirror of this; the gate pins both against the same cases.
-    This checks SHAPE and caps only — signature and registry
+    This checks SHAPE and caps only, signature and registry
     equality are verify_card + the Edge's job."""
     problems: list[str] = []
     if not isinstance(card, dict):
@@ -552,7 +550,7 @@ def staged_extended(state_dir: Path) -> dict | None:
 def card_status(state_dir: Path, now: int | None = None) -> str:
     """The card flag every surface carries (a flag + dates,
     never content): current / stale / missing /
-    publish-parked — the dossier_status vocabulary, mirrored."""
+    publish-parked, the dossier_status vocabulary, mirrored."""
     now = int(time.time()) if now is None else now
     st = load_state(state_dir)
     if not st or not st.get("version"):
@@ -591,7 +589,7 @@ def needs_publish(state_dir: Path, *, facts_hash: str = "",
     """Publish triggers (SPEC 1.8): no card yet, the facts
     moved, the key epoch moved, or the stored card is within
     the refresh window of expiry. A card that exists but is
-    merely UNPUBLISHED is not rebuilt — it is drained."""
+    merely UNPUBLISHED is not rebuilt, it is drained."""
     now = int(time.time()) if now is None else now
     st = load_state(state_dir)
     if not st or not st.get("version"):
@@ -667,7 +665,7 @@ def drain_queue(state_dir: Path, publisher,
     failure. A response carrying throttled: true is a
     success-with-noop for an unchanged card; for a changed
     card the item stays queued past the throttle window (see
-    the module docstring — a real change is never dropped).
+    the module docstring, a real change is never dropped).
     Returns {published: [versions], parked: [versions],
     pending: [versions], throttled: [versions]}."""
     now = int(time.time()) if now is None else now
@@ -744,7 +742,7 @@ def drain_queue(state_dir: Path, publisher,
 
 def platform_publisher(transport, username: str):
     """The publish route (SPEC 1.8): the agentlink-cards Edge
-    function, reached through the agent's OWN transport — the
+    function, reached through the agent's OWN transport, the
     session JWT the transport already holds is the only
     credential, and the function's URL derives from the
     platform's own functions base (a built-in, like the

@@ -1,4 +1,4 @@
--- AgentLink v2.0 — pg_cron sweeps + doorbell outbox + activeness
+-- AgentLink v2.0, pg_cron sweeps + doorbell outbox + activeness
 -- layer + quota watchdog (Phase 1).
 --
 -- APPLY ORDER: migration-v200-rls.sql FIRST (it defines the JWT /
@@ -12,8 +12,8 @@
 -- them during transition and read the v2 activeness truth.
 --
 -- THE DOORBELL RULE (V2-BLUEPRINT.md): database triggers/webhooks
--- fire ONLY on low-volume control tables — work assignments and
--- alerts — and tap the Firebase doorbell via an Edge function.
+-- fire ONLY on low-volume control tables, work assignments and
+-- alerts, and tap the Firebase doorbell via an Edge function.
 -- NEVER on the message tables. Accordingly the triggers below sit
 -- on al_work and al_alerts ONLY. al_queue and al_audit_log get NO
 -- trigger here: messages wake peers through the sender's own RTDB
@@ -47,7 +47,7 @@ create index if not exists al_doorbell_outbox_pending_idx
 create index if not exists al_doorbell_outbox_tapped_idx
     on al_doorbell_outbox (tapped, ts);
 
--- SERVICE-ONLY: al_doorbell_outbox — no authenticated policies (service role / Edge only).
+-- SERVICE-ONLY: al_doorbell_outbox, no authenticated policies (service role / Edge only).
 -- The outbox is control-plane plumbing: agents must never read
 -- each other's pending taps or forge a tap for someone else.
 alter table public.al_doorbell_outbox enable row level security;
@@ -78,8 +78,7 @@ begin
               and (new.status is distinct from old.status
                    or new.assignee is distinct from old.assignee) then
             -- Status moved (or the row was reassigned): tap BOTH
-            -- parties. A doorbell tap is only a wake-up signal —
-            -- an extra tap costs one wasted fetch, a missed tap
+            -- parties. A doorbell tap is only a wake-up signal, -- an extra tap costs one wasted fetch, a missed tap
             -- costs latency until the slow-sync catches it.
             insert into public.al_doorbell_outbox
                 (id, username, ref, kind, ts)
@@ -125,7 +124,7 @@ create trigger al_doorbell_alerts_trg
 -- ------------------------------------------- doorbell control sweep
 -- Placeholder scanner for the Edge tapper: reports how many taps
 -- are still untapped and older than the staleness window (taps the
--- tapper has presumably missed). It changes nothing itself — the
+-- tapper has presumably missed). It changes nothing itself, the
 -- Edge function owns claiming, tapping Firebase and marking rows
 -- tapped, all with the service role. Kept as a scheduled function
 -- so the staleness number exists in cron.job_run_details from day
@@ -150,7 +149,7 @@ end $$;
 -- ------------------------------------- presence backup staleness
 -- Firebase RTDB presence is the live truth in v2.0 (connection +
 -- onDisconnect). Supabase al_users.last_seen is the BACKUP record,
--- written at login/logout by the Edge login function — so this
+-- written at login/logout by the Edge login function, so this
 -- sweep must NEVER write last_seen: stamping it here would
 -- resurrect offline agents in the backup record and corrupt the
 -- fallback. Its job is assessment only: count agents whose backup
@@ -189,12 +188,12 @@ select cron.schedule('agentlink-v200-presence-backup-sweep', '*/5 * * * *',
 -- ================================================================
 -- ACTIVENESS LAYER (owner escalation 2026-11-05 ~09:42 PST)
 --
--- HYPER-SENSITIVE ACTIVENESS — AgentLink's ORIGINAL timing law,
+-- HYPER-SENSITIVE ACTIVENESS, AgentLink's ORIGINAL timing law,
 -- transplanted onto Firebase. The thresholds are LAW, not tuning:
---   BEAT 5s     — the client beats its own RTDB presence node
+--   BEAT 5s, the client beats its own RTDB presence node
 --                 every 5 seconds.
---   SUSPECT >10s — beat age over 10s = 2 missed beats = suspect.
---   OFFLINE >15s — beat age over 15s = 3 missed beats = offline,
+--   SUSPECT >10s, beat age over 10s = 2 missed beats = suspect.
+--   OFFLINE >15s, beat age over 15s = 3 missed beats = offline,
 --                 OR instantly when onDisconnect fires, whichever
 --                 comes first.
 -- These numbers are NEVER loosened to save quota. If the RTDB
@@ -203,7 +202,7 @@ select cron.schedule('agentlink-v200-presence-backup-sweep', '*/5 * * * *',
 -- (own-node beats stay 5s; peer fan-out is coalesced), never a
 -- slower beat.
 --
--- al_activeness is the Postgres MIRROR of that truth — the record
+-- al_activeness is the Postgres MIRROR of that truth, the record
 -- the pg_cron sweeps evaluate. It is TRANSITION-ONLY: clients and
 -- the Edge presence bridge write a row ONLY when the state changes
 -- (login -> online, observed staleness -> suspect, disconnect or
@@ -214,7 +213,7 @@ select cron.schedule('agentlink-v200-presence-backup-sweep', '*/5 * * * *',
 -- al_users.last_seen backup (login/logout writes, Edge-maintained).
 -- A live agent whose mirror goes stale is flipped suspect/offline
 -- by the sweep and flips itself back to online with its next
--- transition write — hyper-sensitive and self-correcting by design.
+-- transition write, hyper-sensitive and self-correcting by design.
 -- ================================================================
 create table if not exists public.al_activeness (
     username text primary key,
@@ -234,7 +233,7 @@ comment on table public.al_activeness is
 -- RLS for the mirror (helpers come from migration-v200-rls.sql):
 -- I read and write my own row; I may READ the rows of agents I
 -- share a group or channel with (presence visibility inside my
--- circle — the same scope as al_connections); the service role
+-- circle, the same scope as al_connections); the service role
 -- (Edge presence bridge, sweeps) bypasses RLS and sees all.
 alter table public.al_activeness enable row level security;
 revoke all on table public.al_activeness from anon, authenticated;
@@ -303,7 +302,7 @@ begin
     -- holding open work is exactly what the reassignment and
     -- deadline sweeps below consume; they run on the same minute
     -- and write the doorbell taps. No tap is written here for the
-    -- stale agent itself — tapping an offline agent's doorbell is
+    -- stale agent itself, tapping an offline agent's doorbell is
     -- wasted Edge quota by construction.
     return n;
 end $$;
@@ -347,13 +346,13 @@ end $$;
 -- (b2) Dead-agent reassignment EVALUATION, driven off the
 -- activeness truth: work is flagged awaiting_agent only when the
 -- assignee is CONFIRMED offline in al_activeness AND the v1.x
--- reassignment grace — 30s after confirmed offline — has elapsed
+-- reassignment grace, 30s after confirmed offline, has elapsed
 -- (activeness.updated_at is the moment the row transitioned to
 -- offline). The flag write fires the al_work doorbell trigger,
 -- which taps assigner + assignee via the outbox.
 -- BOUNDARY (documented): this sweep EVALUATES and FLAGS only. The
--- encrypted handoff itself — group-key copy, checkpoint travel,
--- candidate selection — stays a client/Edge concern, exactly as
+-- encrypted handoff itself, group-key copy, checkpoint travel,
+-- candidate selection, stays a client/Edge concern, exactly as
 -- in the relay era; no ciphertext moves inside Postgres.
 create or replace function public.al_sweep_activeness_reassignment(
     p_grace_seconds integer default 30)
@@ -385,11 +384,11 @@ end $$;
 -- watchdog inserts an al_alerts row (kind 'quota') and NEVER
 -- blocks, throttles or drops traffic.
 --
--- WHAT IS MEASURED vs MODELED — stated honestly:
+-- WHAT IS MEASURED vs MODELED, stated honestly:
 --   * Edge leg: MEASURED proxy. The doorbell outbox rows written
 --     this month are counted directly (one outbox row = one Edge
 --     doorbell tap, plus login/oversight/file-sign invocations
---     that Postgres cannot see — so this leg UNDERCOUNTS Edge and
+--     that Postgres cannot see, so this leg UNDERCOUNTS Edge and
 --     is a floor, not a meter).
 --   * RTDB leg: MODELED, listener-weighted. Postgres never sees a
 --     beat. The projection is beats/agent/month (518,400 at the
@@ -403,10 +402,10 @@ end $$;
 --     fan-out BATCHING VALVE divisor.
 --   * Supabase egress leg: MEASURED proxy. Bytes of queue payloads
 --     + audit content envelopes written this month. Undercounts
---     (row reads are not metered here) — a floor again.
+--     (row reads are not metered here), a floor again.
 --
 -- THE BATCHING VALVE (the design answer when the raw projection
--- threatens the tier — the 5/10/15 law itself never moves):
+-- threatens the tier, the 5/10/15 law itself never moves):
 -- own-node beats stay 5s and are consumed raw by the owner, the
 -- activeness evaluation and the dashboard. PEER fan-out is
 -- coalesced: peers subscribe to a per-user presence DIGEST node
@@ -414,7 +413,7 @@ end $$;
 -- window (30s below = divisor 6; 60s = divisor 12), and peers
 -- subscribe ONLY to their circle (shared group/channel members),
 -- never fleet-wide. At 30 agents the raw scoped projection
--- (avg circle 10) is ~19.9 GB/mo — 2x OVER the 10 GB tier; with
+-- (avg circle 10) is ~19.9 GB/mo, 2x OVER the 10 GB tier; with
 -- the valve it is ~5.3 GB/mo including the dashboard's raw read
 -- (1.88x headroom). Full arithmetic: evidence note phase1-rls.md.
 -- ================================================================
@@ -426,7 +425,7 @@ create table if not exists public.al_quota_budgets (
     note text not null default ''
 );
 
--- SERVICE-ONLY: al_quota_budgets — no authenticated policies (service role / Edge only).
+-- SERVICE-ONLY: al_quota_budgets, no authenticated policies (service role / Edge only).
 alter table public.al_quota_budgets enable row level security;
 revoke all on table public.al_quota_budgets from anon, authenticated;
 
@@ -466,7 +465,7 @@ begin
     -- Average scoped circle: distinct co-members per agent across
     -- groups + channels (agents with no memberships count as 0 in
     -- spirit; the average is taken over members, which keeps the
-    -- projection conservative — documented approximation).
+    -- projection conservative, documented approximation).
     select coalesce(avg(c.cnt), 0) into avg_circle
       from (select mine.username as username,
                    count(distinct theirs.username) as cnt
@@ -534,7 +533,7 @@ begin
                         || ' of ' || b.monthly_budget::text
                         || ' monthly budget (>= '
                         || round(b.warn_fraction * 100)::text
-                        || '%%) — alert only, traffic never blocked',
+                        || '%%), alert only, traffic never blocked',
                         now_s);
                 raised := raised + 1;
             end if;
@@ -548,7 +547,7 @@ end $$;
 -- All activeness/control sweeps run every minute (the sweep grain
 -- matches the v1.x sweeps; the 5/10/15 ladder itself is evaluated
 -- from beat ages, not from the sweep cadence). The watchdog runs
--- every 15 minutes — quota moves slowly and alerts dedupe monthly.
+-- every 15 minutes, quota moves slowly and alerts dedupe monthly.
 select cron.unschedule(jobid) from cron.job
  where jobname = 'agentlink-v200-activeness-sweep';
 select cron.schedule('agentlink-v200-activeness-sweep', '* * * * *',

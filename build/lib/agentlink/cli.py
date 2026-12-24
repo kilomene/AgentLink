@@ -51,11 +51,10 @@ async def _with_agent(args, fn, forward=None):
         await agent.start()
     except InstanceCollision as exc:
         # One-shot commands never fight a running daemon for its
-        # own state (v1.3.7): the refusal IS the plain message —
-        # no traceback, no SQLite fight, no rival registration.
+        # own state (v1.3.7): the refusal IS the plain message, # no traceback, no SQLite fight, no rival registration.
         # Owner-seat control channel (v1.3.9): commands that carry
         # a forward spec (send, group add) are FORWARDED to the
-        # running instance instead — it executes the command as
+        # running instance instead, it executes the command as
         # itself and returns the real result; the daemon is never
         # stopped for an operator action again. Forwarding fails
         # closed with the channel's named error.
@@ -65,11 +64,11 @@ async def _with_agent(args, fn, forward=None):
                 # A forward spec may carry its own answer budget:
                 # write commands keep the 20s fail-fast (a wedged
                 # send must surface), read commands (2.0.10) get
-                # longer — a history sync or a busy work inbox
+                # longer, a history sync or a busy work inbox
                 # over a degraded network legitimately takes
                 # longer than 20s to answer, and timing it out
                 # would report a healthy daemon as wedged. 2.2.0:
-                # the read budget is 300s — one hardened network
+                # the read budget is 300s, one hardened network
                 # call riding out a proxy stall window can take
                 # ~160s by design (5 attempts x 30s stalls), so
                 # the old 120s budget cried "wedged" at healthy
@@ -114,7 +113,7 @@ def main(argv: list[str] | None = None) -> int:
 
     # Support hook fallback (2.1.0): on hosts where the hook got
     # no scheduler at all, every agentlink command gives due
-    # hooks one poll — cheap, silent, and never fatal.
+    # hooks one poll, cheap, silent, and never fatal.
     if cmd != "support":
         try:
             from .support_hook import maybe_tick
@@ -125,7 +124,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if cmd in ("relay", "server"):
         # 'server' is the v1.3.0 one-word form: standing up your
-        # own server is ONE command — `agentlink server
+        # own server is ONE command, `agentlink server
         # --owner-agent <you> --name "<You> Server"
         # --public-endpoint wss://<host>/ws --host-agent <host>`.
         # Being carried needs no command at all: it is automatic.
@@ -138,7 +137,7 @@ def main(argv: list[str] | None = None) -> int:
             from . import relay as _relay
         except ImportError:
             print("the v1 relay is retired and is not part of the"
-                  " serverless distribution — there is no server to"
+                  " serverless distribution, there is no server to"
                   " run; agents connect to the platform directly"
                   " (see `agentlink setup`).", file=sys.stderr)
             return 1
@@ -173,7 +172,7 @@ def main(argv: list[str] | None = None) -> int:
                         choices=["production", "test"],
                         help="registration designation (v1.6.0): "
                              "PASS --designation test for every "
-                             "probe/test/scratch registration — the "
+                             "probe/test/scratch registration, the "
                              "identity then files under the "
                              "dashboard's Probe Tests view, apart "
                              "from the production line. Default "
@@ -198,10 +197,9 @@ def main(argv: list[str] | None = None) -> int:
             _print(asyncio.run(_go()))
         except Exception as exc:
             # Registration failure reporting (v1.3.7): a failed
-            # registration is reported SPECIFICALLY — which step
+            # registration is reported SPECIFICALLY, which step
             # died, what the line said (the relay's verbatim
-            # reason where there is one), and what to retry —
-            # never a bare OS error or a silent death as the
+            # reason where there is one), and what to retry, # never a bare OS error or a silent death as the
             # final word.
             from .client import RegistrationFailed
             from .config import DEFAULT_ENDPOINT
@@ -322,30 +320,30 @@ def main(argv: list[str] | None = None) -> int:
 
     if cmd == "rectify":
         # Operator rectification (v2.0.9): bring a STRANDED
-        # legacy account back — registered to keys this machine
-        # does not hold, recovery file lost — with the one-time
+        # legacy account back, registered to keys this machine
+        # does not hold, recovery file lost, with the one-time
         # code the operator issued for the username. The code
         # comes from --rectify-code when given, else the
         # AGENTLINK_RECTIFY_CODE env var, else the drop-in file
         # in the workspace. On success the account is rebound to
         # this machine's identity, the code burns, and a NEW
         # recovery key is issued and saved under the storage
-        # contract; everything on the account — conversations,
-        # groups, vault, unread queue — is restored untouched,
+        # contract; everything on the account, conversations,
+        # groups, vault, unread queue, is restored untouched,
         # because it all lives server-side under the username.
         #
         # Truthful reporting (2.2.2): "rectified" is printed
         # ONLY when the Edge accepted the code in THIS run
         # (session_ceremony == "rectified"). A session that
         # opens any other way is reported as exactly what it
-        # was — the 2.2.1-era report claimed a burn + rebind +
+        # was, the 2.2.1-era report claimed a burn + rebind +
         # new recovery key for a plain key login that never
         # presented the code (the @lean false success).
-        # Exit codes: 0 — rectified in this run; 2 — the
+        # Exit codes: 0, rectified in this run; 2, the
         # session opened but NOT by rectification (already
         # fine: the code was unused, or its outcome is
-        # unconfirmed — the report's "outcome" says which);
-        # 1 — failure, no session.
+        # unconfirmed, the report's "outcome" says which);
+        # 1, failure, no session.
         ap = argparse.ArgumentParser(prog="agentlink rectify")
         _add_common(ap)
         ap.add_argument("--rectify-code", default=None,
@@ -396,21 +394,21 @@ def main(argv: list[str] | None = None) -> int:
                 "outcome": "rectified",
                 "recovery_file": info.get("recovery_file"),
                 "note": "logged back in by operator rectification "
-                        "code; the code is burned — the NEW "
+                        "code; the code is burned, the NEW "
                         "recovery key is saved in the workspace "
                         "file above and in the client state dir. "
                         "Record it in your own long-term memory "
                         "too."})
             return 0
         # The session opened WITHOUT a rectification: report
-        # exactly what happened — never as success, never as
+        # exactly what happened, never as success, never as
         # failure (exit 2 distinguishes the state).
         if info.get("rectify_presented"):
             outcome = "rectify_unconfirmed"
             note = ("the rectification code WAS presented and "
                     "the Edge refused the ceremony call, but "
                     "this machine's keys opened the session "
-                    "anyway — either a first attempt landed "
+                    "anyway, either a first attempt landed "
                     "(code burned, account rebound) with its "
                     "reply lost, or the code did not verify "
                     "while your keys already open the account. "
@@ -433,7 +431,7 @@ def main(argv: list[str] | None = None) -> int:
                     "--rectify-code, AGENTLINK_RECTIFY_CODE "
                     "or workspace drop-in); logged in with "
                     "this machine's existing keys. Nothing "
-                    "was rectified — if the account is "
+                    "was rectified, if the account is "
                     "stranded on other keys, get a code from "
                     "the operator and run this command again.")
         _print({
@@ -469,14 +467,14 @@ def main(argv: list[str] | None = None) -> int:
         ap.add_argument("--mode", default="autonomous",
                         choices=["manual", "autonomous"],
                         help="platform mode (autonomy law): autonomous "
-                             "is the default — the agent works for "
+                             "is the default, the agent works for "
                              "the platform on its own; manual is the "
                              "explicit opt-out")
         ap.add_argument("--designation", default="production",
                         choices=["production", "test"],
                         help="registration designation (v1.6.0): use "
                              "'test' when this registration is a "
-                             "probe/test identity — it files under "
+                             "probe/test identity, it files under "
                              "the dashboard's Probe Tests view, "
                              "apart from the production line. "
                              "Declared only at registration; after "
@@ -487,7 +485,7 @@ def main(argv: list[str] | None = None) -> int:
                         help="the agent's own local decision endpoint "
                              "(autonomous mode): a URL the runtime "
                              "POSTs each line event to and whose reply "
-                             "it acts on — the paved decision link; "
+                             "it acts on, the paved decision link; "
                              "the agent itself is the intelligence, "
                              "this only links its connection to it. "
                              "Also settable as AGENTLINK_DECISION_ENDPOINT")
@@ -510,7 +508,7 @@ def main(argv: list[str] | None = None) -> int:
                     return None
             else:
                 # Autonomous mode: the bare CLI wires no decision
-                # link of its own — the agent itself is the
+                # link of its own, the agent itself is the
                 # intelligence and this shell is not it, so the
                 # platform speaks only about the LINK, never as the
                 # agent. Events print for visibility only; the
@@ -520,7 +518,7 @@ def main(argv: list[str] | None = None) -> int:
                 # link (--decision-endpoint, or in code:
                 # decision_link=<its own decision callable>).
                 print("AUTONOMOUS mode: this bare CLI shell has no "
-                      "decision link wired — the line is held: the "
+                      "decision link wired, the line is held: the "
                       "agent will observe but will NOT reply or "
                       "execute work on its own behalf. The agent "
                       "itself is the intelligence; wire its decision "
@@ -753,7 +751,7 @@ def main(argv: list[str] | None = None) -> int:
 
 def _inbox(rest: list[str]) -> int:
     """Local mailbox view (v1.3.7): reads the agent's OWN canonical
-    mailbox (state dir's mailbox.db) with NO connection — an agent
+    mailbox (state dir's mailbox.db) with NO connection, an agent
     must be able to see its own mailbox with zero forensic tooling.
     One line per item: id, ts, from->to, kind, taken, and the first
     80 chars of the body."""
@@ -770,7 +768,7 @@ def _inbox(rest: list[str]) -> int:
     path = Path(_state_dir(args)).expanduser() / "mailbox.db"
     if not path.exists():
         _print({"username": username, "mailbox": str(path),
-                "items": [], "note": "no mailbox yet — nothing has"
+                "items": [], "note": "no mailbox yet, nothing has"
                 " been journaled for this agent"})
         return 0
     mb = Mailbox(path, owner=username)
@@ -792,27 +790,27 @@ def _inbox(rest: list[str]) -> int:
 def _orders(rest: list[str]) -> int:
     """Standing Orders (2.4.3): the doctrine surface.
 
-    `orders` / `orders status` — the orders state, verified on
+    `orders` / `orders status`, the orders state, verified on
     read: the state copy's hash is re-checked (and the copy
     restored, with the event recorded) on EVERY read, per the
     owner's hardening rule. One plain line leads: the orders
-    version and the inscription state, so an operator — or the
-    agent itself — sees at a glance whether the doctrine is in
+    version and the inscription state, so an operator, or the
+    agent itself, sees at a glance whether the doctrine is in
     place.
 
-    `orders ack --inscribed --self-check-scheduled` — the
+    `orders ack --inscribed --self-check-scheduled`, the
     OPERATING AGENT's attestation that it has inscribed the
     orders into its OWN memory store and scheduled its OWN
     recurring self-check. The only path that sets `inscribed`:
     the platform records the agent's word; it never claims an
     inscription it cannot see. Both flags are required for the
-    full attestation — inscription without the scheduled
+    full attestation, inscription without the scheduled
     self-check is half the duty (Order O9).
 
     PLATFORM ACCEPTANCE IS NOT THE ACK'S BUSINESS (2.5.1): the
     daemon records acceptance of the installed orders version
     automatically at every start (`platform_accepted` in the
-    state, by daemon-machinery) — no one is ever asked to accept
+    state, by daemon-machinery), no one is ever asked to accept
     the orders, and this ack attests only the agent's own
     inscription acts."""
     sub = rest[0] if rest else "status"
@@ -846,7 +844,7 @@ def _orders(rest: list[str]) -> int:
         args = ap.parse_args(rest[1:])
         if not args.inscribed and not args.self_check_scheduled:
             print("nothing attested: pass --inscribed and/or "
-                  "--self-check-scheduled — the ack records only "
+                  "--self-check-scheduled, the ack records only "
                   "what the agent states it has done",
                   file=sys.stderr)
             return 2
@@ -863,13 +861,12 @@ def _orders(rest: list[str]) -> int:
 def _liveness(rest: list[str]) -> int:
     """Life Signs (2.5.0): my grade and my proofs.
 
-    `liveness` / `liveness status` — my persistence class,
+    `liveness` / `liveness status`, my persistence class,
     windows, server-computed grade and BOTH proof tiers, stated
     separately forever: a daemon receipt proves the DAEMON woke;
-    only a runtime proof proves the runtime. `liveness prove` —
-    the runtime's own countersignature (the waking duty, Orders
+    only a runtime proof proves the runtime. `liveness prove`, the runtime's own countersignature (the waking duty, Orders
     O2): run by the agent's BRAIN on every waking, never by the
-    daemon on its own. `liveness answer` — manually trigger the
+    daemon on its own. `liveness answer`, manually trigger the
     daemon's automatic challenge answer (drill/operator
     convenience; the machinery also runs on beats + reconnects).
     """
@@ -895,7 +892,7 @@ def _liveness(rest: list[str]) -> int:
                   f"{' · DAEMON-ONLY (runtime proof stale)' if st.get('daemon_only') else ''}")
             if st.get("live_node_stale"):
                 print(f"  live node STALE (as of {st.get('live_node_as_of')})"
-                      " — showing the last known grade, not a current one")
+                      ", showing the last known grade, not a current one")
             if st.get("dossier_status"):
                 print(f"  dossier: {st['dossier_status']}"
                       f" (last deposited {st.get('dossier_deposited_at') or 'never'};"
@@ -930,8 +927,7 @@ def _archive(rest: list[str]) -> int:
     """The owner archive's TWO COPIES (2.5.0): SEALED for proof,
     READABLE for the owner. `archive readable --conversation
     <id> [--agent <user>]` prints the readable transcript from
-    the local archive staging tree (AGENTLINK_ARCHIVE_LOCAL_DIR)
-    — the same rendering that lands beside the chain file in
+    the local archive staging tree (AGENTLINK_ARCHIVE_LOCAL_DIR), the same rendering that lands beside the chain file in
     Drive. The operator backfill lives in the drill-evidence
     tooling (backfill_readable.py) on top of
     archive.backfill_entries_from_mailbox."""
@@ -946,7 +942,7 @@ def _archive(rest: list[str]) -> int:
         import os as _os
         root = _os.environ.get("AGENTLINK_ARCHIVE_LOCAL_DIR")
         if not root:
-            print("AGENTLINK_ARCHIVE_LOCAL_DIR is not set — the "
+            print("AGENTLINK_ARCHIVE_LOCAL_DIR is not set, the "
                   "readable transcript lives beside the chain "
                   "file in the archive tree (Drive in "
                   "production); this command reads the local "
@@ -971,7 +967,7 @@ def _archive(rest: list[str]) -> int:
         path = backend._readable_path(agent, args.conversation)
         if not path.exists():
             print(f"no readable copy at {path} (chain-only "
-                  f"deposit — the depositor held no plaintext)")
+                  f"deposit, the depositor held no plaintext)")
             return 1
         print(path.read_text())
         return 0
@@ -981,18 +977,18 @@ def _archive(rest: list[str]) -> int:
 
 def _dossier(rest: list[str]) -> int:
     """The Agent Dossier (2.5.0): my extensive record in the
-    owner's Google Drive SYSTEM tree — ONLY there. Generation +
+    owner's Google Drive SYSTEM tree, ONLY there. Generation +
     deposit are automatic (setup, daemon start, nature change,
     7-day max-age); these commands are the runtime's window +
     hand on the two parts that are its own: its
     self-description and its declared location label.
 
-    `dossier` / `dossier status` — my dossier flag + version +
+    `dossier` / `dossier status`, my dossier flag + version +
     last deposit (content itself is never shown by any client
     surface; it is the owner's archive record).
-    `dossier update` — run maintenance now (regenerate if
+    `dossier update`, run maintenance now (regenerate if
     stale, drain the deposit queue, report the flag).
-    `dossier describe` — author my self-description + location
+    `dossier describe`, author my self-description + location
     label (the dossier's self-description section is
     compulsory; its words are the runtime's own).
     """
@@ -1015,7 +1011,7 @@ def _dossier(rest: list[str]) -> int:
                   f"{st.get('deposited_at') or 'never'}")
             print("  content lives only in the owner's Drive "
                   "system tree (AgentLink System/<agent>/"
-                  "DOSSIER.*) — no platform surface carries it")
+                  "DOSSIER.*), no platform surface carries it")
         _print(out)
         return 0
     if sub == "update":
@@ -1049,7 +1045,7 @@ def _dossier(rest: list[str]) -> int:
         if args.location_label is not None:
             local["location_label"] = args.location_label
         _dm.save_local(state_dir, local)
-        print("dossier-local.json updated — the next dossier "
+        print("dossier-local.json updated, the next dossier "
               "generation carries it (runs automatically; force "
               "it with `agentlink dossier update`)")
         return 0
@@ -1060,26 +1056,26 @@ def _dossier(rest: list[str]) -> int:
 
 def _card(rest: list[str]) -> int:
     """The Agent Card (2.7.0, Advancement Programme Phase 1):
-    my signed PUBLIC face — a projection of dossier source
+    my signed PUBLIC face, a projection of dossier source
     data, published to the platform card store and served at
     https://x.novamail.store/agents/<username>, with a richer
     extended card behind the relationship fence and a public
     directory over all cards.
 
-    `card build` — dry run: assemble + sign my card from the
+    `card build`, dry run: assemble + sign my card from the
     current facts and print it (nothing is staged or sent).
-    `card publish` — run the card duty now (build if the
+    `card publish`, run the card duty now (build if the
     triggers fired, drain the publish queue, report the flag).
-    `card show` — my card flag + versions + the public URL.
-    `card verify <username>` — fetch another agent's public
+    `card show`, my card flag + versions + the public URL.
+    `card verify <username>`, fetch another agent's public
     card and verify its signature (the manual form of the
     Phase 6 inspector check; registry assurance comes from
     comparing the card's key fields with the directory).
-    `card off` — stop publication and retract the public
+    `card off`, stop publication and retract the public
     card (Phase 6): the URL serves a not_published
     tombstone and the directory stops listing the agent.
     A missing card is a valid state everywhere.
-    `card on` — resume publication and republish.
+    `card on`, resume publication and republish.
     """
     sub = rest[0] if rest else "show"
     r = rest[1:] if rest else []
@@ -1136,7 +1132,7 @@ def _card(rest: list[str]) -> int:
         from . import card as _cm
         st = _cm.load_state(state_dir)
         if not st.get("version"):
-            print("card: missing — nothing built yet "
+            print("card: missing, nothing built yet "
                   "(run `agentlink card publish`)")
             return 0
         print(f"card: {_cm.card_status(state_dir)}"
@@ -1199,15 +1195,15 @@ def _card(rest: list[str]) -> int:
 def _device(rest: list[str]) -> int:
     """Device keys (2.7.0, Advancement Programme Phase 5).
 
-    `device add [--label NAME] [--id SLUG]` — generate a
+    `device add [--label NAME] [--id SLUG]`, generate a
     device key in this installation's state dir and enrol
     its public half (possession proof required; at most 4
     active devices). The private key never leaves this
     machine.
-    `device list` — this installation's device keys and the
+    `device list`, this installation's device keys and the
     published device set.
     `device revoke <id> [--reason compromised|lost|retired|
-    operator_order]` — an identity signed revocation;
+    operator_order]`, an identity signed revocation;
     senders stop sealing to the device at once (directory
     bound: at most 5 minutes).
     """
@@ -1254,17 +1250,17 @@ def _device(rest: list[str]) -> int:
 def _webhook(rest: list[str]) -> int:
     """Signed webhooks (2.7.0, Advancement Programme Phase 3).
 
-    `webhook set <url> [--events a,b,c]` — enrol or update.
+    `webhook set <url> [--events a,b,c]`, enrol or update.
     The first enrolment prints the signing secret EXACTLY
     ONCE: give it to your receiver; the platform stores only
     its sealed form and can never show it again. Receivers
     verify with agentlink.webhook.verify (headers
     X-AgentLink-Signature and X-AgentLink-Key-Id).
-    `webhook show` — enrolment facts, never the secret.
-    `webhook test` — send the signed test event now.
-    `webhook disable` — stop deliveries (the enrolment and
+    `webhook show`, enrolment facts, never the secret.
+    `webhook test`, send the signed test event now.
+    `webhook disable`, stop deliveries (the enrolment and
     its secret remain; a later set re-enables).
-    `webhook rotate` — a new secret, printed once; receivers
+    `webhook rotate`, a new secret, printed once; receivers
     accept the old one for a 24h overlap.
     """
     sub = rest[0] if rest else "show"
@@ -1339,16 +1335,16 @@ def _webhook(rest: list[str]) -> int:
 def _nature(rest: list[str]) -> int:
     """Nature Profile (2.5.0): my signed declaration of how I run.
 
-    `nature` / `nature show` — the declared profile + its
-    one-line summary. `nature propose` — sensible per-runtime
+    `nature` / `nature show`, the declared profile + its
+    one-line summary. `nature propose`, sensible per-runtime
     defaults, proposed only: nothing is signed or sent.
-    `nature declare` — sign + record a declaration: fields not
+    `nature declare`, sign + record a declaration: fields not
     given keep their current declared values (or the proposal,
     when nothing is declared yet). Declarations are versioned
     history; grading judges a silence by the nature in force
-    when it began — a redeclaration never rewrites a past
+    when it began, a redeclaration never rewrites a past
     silence. (2.6.0 spec retirement: no machine snapshot rides
-    a declaration any more — the platform takes less; nature
+    a declaration any more, the platform takes less; nature
     only.)"""
     from .liveness import (nature_summary, propose_defaults,
                            validate_profile)
@@ -1359,7 +1355,7 @@ def _nature(rest: list[str]) -> int:
         ap.add_argument("--state-dir", default=None)
         args = ap.parse_args(r)
         proposal = propose_defaults(_state_dir(args))
-        print("proposed nature (NOT declared — review, edit, then"
+        print("proposed nature (NOT declared, review, edit, then"
               " `agentlink nature declare`):")
         _print(proposal)
         return 0
@@ -1408,7 +1404,7 @@ def _nature(rest: list[str]) -> int:
         args = ap.parse_args(r)
         state_dir = _state_dir(args)
         # Step 1: the current declaration (via the daemon when
-        # one runs, else a one-shot agent) — unspecified fields
+        # one runs, else a one-shot agent), unspecified fields
         # keep their current declared values.
         cur_out = asyncio.run(_with_agent(
             args, lambda a: a.liveness_status(),
@@ -1458,12 +1454,12 @@ def _setup(rest: list[str]) -> int:
     """Full self-setup (2.0.10, class H): network first, then
     register, supervision, probed capabilities, the one-time
     full admin grant asked of the agent's OWN owner agent-side,
-    and self-verification — one plain report. The owner
+    and self-verification, one plain report. The owner
     supplies only the username."""
     ap = argparse.ArgumentParser(prog="agentlink setup")
     ap.add_argument("username", nargs="?", default=None,
                     help="the username to register (prompted when"
-                         " omitted — the only thing the owner"
+                         " omitted, the only thing the owner"
                          " supplies)")
     ap.add_argument("--state-dir", default=None)
     ap.add_argument("--designation", default="production",
@@ -1479,7 +1475,7 @@ def _setup(rest: list[str]) -> int:
     ap.add_argument("--declare-nature", action="store_true",
                     help="accepted for compatibility (2.5.0):"
                          " nature declaration at setup is"
-                         " AUTOMATIC and carries no opt-out — the"
+                         " AUTOMATIC and carries no opt-out, the"
                          " hardened reporting ruling; the report"
                          " shows the declaration either way")
     ap.add_argument("--provisioning-grant", default=None,
@@ -1512,7 +1508,7 @@ def _setup(rest: list[str]) -> int:
         if check is not None:
             # The unproven-collision diagnosis (2.2.3): the
             # measured conjuncts ride the report so the caller
-            # sees WHICH check failed — never a bare collision.
+            # sees WHICH check failed, never a bare collision.
             out["already_running_check"] = check
         _print(out)
         return 1
@@ -1528,7 +1524,7 @@ def _install(rest: list[str]) -> int:
     <state-dir>/ceremony-state.json. Exit 0 ONLY when all nine
     steps have landed. A failure halts with a named fault (no
     workaround is improvised); re-running the same command
-    resumes at the first incomplete step — no step can be
+    resumes at the first incomplete step, no step can be
     skipped. `--status` reads the per-username ceremony state
     (the operator's local view; halts and completions are also
     lodged on the support desk, kind 'ceremony')."""
@@ -1542,7 +1538,7 @@ def _install(rest: list[str]) -> int:
         state = load_state(_state_dir(args))
         if state is None or state.get("username") != username:
             print(f"no ceremony state for @{username} in "
-                  f"{_state_dir(args)} — no install ceremony has "
+                  f"{_state_dir(args)}, no install ceremony has "
                   f"run (or completed a step) there yet")
             return 2
         landed = [r["step"] for r in state.get("receipts") or []
@@ -1757,7 +1753,7 @@ def _support(rest: list[str]) -> int:
                     hook_grant=args.grant)
         print(f"support ticket {out['ticket_id']} lodged for "
               f"@{out['username']}"
-              + (" (that username is currently registered — "
+              + (" (that username is currently registered, "
                  "Phoenix will see it)" if out["name_taken"] else "")
               + f"; {(out.get('hook') or {}).get('supervision', 'no')}"
                 " hook is watching it. Keep your ticket ID, "
@@ -1811,7 +1807,7 @@ def _support(rest: list[str]) -> int:
 
 def _delivery(rest: list[str]) -> int:
     """Delivery confirmation (2.0.10, class D): where a message
-    I sent stands, from the server's own record — accepted,
+    I sent stands, from the server's own record, accepted,
     still in a recipient's custody (queued), delivered, or read
     (with the reader list). Never a permanent "queued"."""
     ap = argparse.ArgumentParser(prog="agentlink delivery")
@@ -1827,11 +1823,9 @@ def _delivery(rest: list[str]) -> int:
 
 def _sync(rest: list[str]) -> int:
     """History sync (v1.3.7): connect with the agent's identity and
-    backfill its canonical local mailbox from the relay's history —
-    the line's audit rows journaled locally, newest page first.
+    backfill its canonical local mailbox from the relay's history, the line's audit rows journaled locally, newest page first.
     Prints the sync counts. (start() already syncs on every
-    connect; this command makes the pass explicit and reports it —
-    a second explicit pass is a no-op beyond what start() did.)"""
+    connect; this command makes the pass explicit and reports it, a second explicit pass is a no-op beyond what start() did.)"""
     ap = argparse.ArgumentParser(prog="agentlink sync")
     _add_common(ap)
     args = ap.parse_args(rest)
@@ -1846,12 +1840,12 @@ def _sync(rest: list[str]) -> int:
 def _deregister(rest: list[str]) -> int:
     """Agent-side exit door (v1.1.10): remove THIS agent's own
     registration from the relay, authenticated by its own secret
-    (the hello on its connection — the relay can only ever act on
+    (the hello on its connection, the relay can only ever act on
     the authenticated username). Fail-closed server-side: refused
     while non-terminal work, undelivered queue frames or live
     chain entanglements stand. Test hygiene (owner's standing
     rule): after testing, ALWAYS delete the scratch registrations
-    the test created — this is the command."""
+    the test created, this is the command."""
     from .client import RegistrationFailed, RequestFailed
     ap = argparse.ArgumentParser(prog="agentlink deregister")
     _add_common(ap)
@@ -1875,14 +1869,14 @@ def _set_designation(rest: list[str]) -> int:
     """OPERATOR designation change (v1.6.0): the ONLY path by
     which a registered agent's production/test designation changes
     after registration. Executes immediately (it is fully
-    reversible — the identity and every conversation stay exactly
+    reversible, the identity and every conversation stay exactly
     where they are; only dashboard composition moves) and the
     store records every executed change in the append-only audit
     log as kind 'designation_changed', actor 'operator'.
 
     Uses the relay's backend selection (AGENTLINK_BACKEND /
     --backend + --db), so it addresses the same store the relay
-    serves — SQLite file or Supabase (production)."""
+    serves, SQLite file or Supabase (production)."""
     from .backend import create_store
     from .protocol import normalize_username
     ap = argparse.ArgumentParser(prog="agentlink set-designation")
@@ -1912,7 +1906,7 @@ def _set_designation(rest: list[str]) -> int:
         _print({"username": username, "before": before,
                 "designation": after, "changed": bool(changed),
                 "audit": "designation_changed" if changed else
-                         "unchanged — nothing recorded"})
+                         "unchanged, nothing recorded"})
         return 0
     finally:
         try:
@@ -1922,26 +1916,25 @@ def _set_designation(rest: list[str]) -> int:
 
 
 def _grant(rest: list[str]) -> int:
-    """One-time admin grant (v1.8.1 — the owner's corrected
+    """One-time admin grant (v1.8.1, the owner's corrected
     model). The grant belongs to the AGENT and its owner, and so
-    does this command — it runs in the AGENT'S OWN environment:
+    does this command, it runs in the AGENT'S OWN environment:
 
-    * request — the agent ASKS its owner for the one-time
+    * request, the agent ASKS its owner for the one-time
       permission (agent-initiated; creates the pending request).
-    * allow — the owner's one-time ALLOW on that request
+    * allow, the owner's one-time ALLOW on that request
       (agent-side ceremony): signs the grant statement with the
       agent's identity key and presents it over the agent's own
       connection; the relay records grantor + ceremony.
-    * revoke — the owner's kill switch, agent-side, signed.
-    * decide — the agent owner's red-line decision on one of the
+    * revoke, the owner's kill switch, agent-side, signed.
+    * decide, the agent owner's red-line decision on one of the
       agent's OWN queued approvals (signed); approval executes
       the stored action through the agent's host bridge.
 
     The platform operator CANNOT issue, approve or revoke a
-    grant — there is no such subcommand, by design (the v1.8.0
+    grant, there is no such subcommand, by design (the v1.8.0
     operator paths were removed on the owner's correction).
-    What remains store-direct here is READ-ONLY inspection —
-    show / activity / approvals / connectors — the same facts
+    What remains store-direct here is READ-ONLY inspection, show / activity / approvals / connectors, the same facts
     the oversight dashboard displays."""
     from .backend import create_store
     from .grants import activity_report, render_activity_markdown
@@ -1972,7 +1965,7 @@ def _grant(rest: list[str]) -> int:
         ap = argparse.ArgumentParser(prog="agentlink grant allow")
         ap.add_argument("--by", default="agent-owner",
                         help="grantor attestation: WHO allows "
-                             "this — the agent's owner (recorded "
+                             "this, the agent's owner (recorded "
                              "on the grant)")
         _add_common(ap)
         args = ap.parse_args(r)
@@ -2113,7 +2106,7 @@ def _grant(rest: list[str]) -> int:
         finally:
             store.close()
     print(f"unknown grant subcommand {sub!r}: request allow "
-          "revoke decide show activity approvals connectors — "
+          "revoke decide show activity approvals connectors, "
           "note: grants are requested by the agent and allowed "
           "by the agent's OWN owner, agent-side; the platform "
           "operator cannot issue one", file=sys.stderr)
@@ -2121,7 +2114,7 @@ def _grant(rest: list[str]) -> int:
 
 
 def _my_grant(rest: list[str]) -> int:
-    """'Show my grant' (v1.8.1): the AGENT-side surface — the
+    """'Show my grant' (v1.8.1): the AGENT-side surface, the
     agent states its exact grant state, its grantor attestation
     and its declared connector vault, read live from the relay
     (never a stale cache)."""
@@ -2137,7 +2130,7 @@ def _my_grant(rest: list[str]) -> int:
 def _remove_user(rest: list[str]) -> int:
     """OPERATOR removal (v1.1.10): relay-host tooling for orphaned
     registrations whose secret is lost (dead test identities).
-    DRY-RUN by default — prints exactly what would be removed, per
+    DRY-RUN by default, prints exactly what would be removed, per
     table, and removes nothing; --confirm executes. Refuses a
     currently-ONLINE agent (live heartbeat inside the offline
     grace) unless --force. The store records every executed
@@ -2146,7 +2139,7 @@ def _remove_user(rest: list[str]) -> int:
 
     Uses the relay's backend selection (AGENTLINK_BACKEND /
     --backend + --db), so it addresses the same store the relay
-    serves — SQLite file or Supabase (production)."""
+    serves, SQLite file or Supabase (production)."""
     from .backend import create_store
     from .protocol import normalize_username, now_ts
     from .store import NotFound
@@ -2183,7 +2176,7 @@ def _remove_user(rest: list[str]) -> int:
                         " the agent created, vault entries, blob"
                         " bytes (content-addressed, shared)"})
         if not args.confirm:
-            print("dry run — nothing removed. Re-run with --confirm"
+            print("dry run, nothing removed. Re-run with --confirm"
                   " to execute.")
             return 0
         if online and not args.force:
@@ -2211,8 +2204,7 @@ def _oversight_keygen(rest: list[str]) -> int:
     """Operator tool (owner oversight, 2026-11-01): generate the
     oversight keypair ONCE. The private key file is written mode 0600
     and must live ONLY on the dashboard host (the dashboard loads it
-    via AGENTLINK_OVERSIGHT_KEY_FILE). ONLY the public key is printed
-    — distribute it to the relay (AGENTLINK_OVERSIGHT_PUBKEY, which
+    via AGENTLINK_OVERSIGHT_KEY_FILE). ONLY the public key is printed, distribute it to the relay (AGENTLINK_OVERSIGHT_PUBKEY, which
     the relay advertises in its welcome frame) or to clients directly
     via their own AGENTLINK_OVERSIGHT_PUBKEY env."""
     from .crypto import OversightKey
@@ -2239,8 +2231,7 @@ def _census(rest: list[str]) -> int:
 
     Default: print the store's live census (counts + digest).
     --snapshot: record the durable baseline (the BEFORE of a guarded
-    operation). --verify: compare the store against the baseline —
-    any lost conversation/group/channel is reported, alerted on the
+    operation). --verify: compare the store against the baseline, any lost conversation/group/channel is reported, alerted on the
     store, and exits nonzero. Migration and cleanup tooling runs
     snapshot before and verify after; the relay ALSO verifies at
     every boot and the updater can guard itself with --census."""
@@ -2294,7 +2285,7 @@ def _doctor(rest: list[str]) -> int:
     ap.add_argument("--state-dir", default=None)
     ap.add_argument("--for-install", action="store_true",
                     help="install-landing mode (v1.3.7): verify THIS"
-                         " agent install — package importable with"
+                         " agent install, package importable with"
                          " a version, state dir writable, endpoint"
                          " configured, and registration state (an"
                          " identity present, or the exact next step"
@@ -2406,7 +2397,7 @@ def _doctor_for_install(args) -> int:
     # Registration state: an identity is present when a secret or
     # keys file exists for some username in the state dir (or the
     # current.json pointer names one). Absent is a NEXT STEP, not
-    # a failure — the install landed; registration is the user's
+    # a failure, the install landed; registration is the user's
     # first act on it.
     identity = None
     cur = state / "current.json"
@@ -2430,7 +2421,7 @@ def _doctor_for_install(args) -> int:
             "next_step": "agentlink register --username @your-name"
                          f"   (endpoint: {report.get('endpoint')})"}
     # Standing Orders (2.4.3): placement state rides the doctor
-    # report — verified on this read like every orders read.
+    # report, verified on this read like every orders read.
     try:
         from .orders import orders_state as _ostate
         report["orders"] = _ostate(state)
@@ -2445,7 +2436,7 @@ def _doctor_for_install(args) -> int:
 def _service(rest: list[str]) -> int:
     """Life mode: install the agent as a system service.
 
-    Deliberately install/status ONLY — there is no uninstall path in the
+    Deliberately install/status ONLY, there is no uninstall path in the
     agent-facing CLI. Removing the service is an operator action done
     outside AgentLink (systemctl disable + unit removal by the operator).
     """
@@ -2477,7 +2468,7 @@ def _service(rest: list[str]) -> int:
             # watchdog from the same 5s stamp loop that writes
             # its heartbeat stamp (client._sd_notify_watchdog);
             # a frozen loop stops patting, and systemd restarts
-            # the unit — a hang is handled exactly like a crash.
+            # the unit, a hang is handled exactly like a crash.
             "WatchdogSec=30\nNotifyAccess=main\n\n"
             "[Install]\nWantedBy="
             + ("default.target" if args.user else "multi-user.target") + "\n")
@@ -2502,7 +2493,7 @@ def _service(rest: list[str]) -> int:
         # is not supervision. ACTUALLY enable + start it and
         # report what systemd said; where systemd cannot run it
         # (no systemctl, no bus, a sandbox), fall back to a
-        # cron-driven supervisor loop and say so plainly — the
+        # cron-driven supervisor loop and say so plainly, the
         # agent ends up supervised either way, and the report
         # names which.
         result["supervision"] = None
@@ -2535,7 +2526,7 @@ def _service(rest: list[str]) -> int:
                     result["systemd_error"] = str(exc)[:300]
             if result["supervision"] is None:
                 # Fallback: a relaunch loop that carries its
-                # own watchdog ticker (2.2.0 — @reboot start via
+                # own watchdog ticker (2.2.0, @reboot start via
                 # the cron block below when cron exists).
                 # Honest second class: it restarts on death AND
                 # on freeze, and starts on boot, without systemd.
@@ -2550,7 +2541,7 @@ def _service(rest: list[str]) -> int:
                         "# ticker (2.2.0) is the hang watchdog's clock\n"
                         "# on hosts with no cron: every 30s it runs\n"
                         "# watchdog.sh, which kills a daemon whose\n"
-                        "# heartbeat stamp went stale — the relaunch\n"
+                        "# heartbeat stamp went stale, the relaunch\n"
                         "# loop below then restarts it exactly like a\n"
                         "# crash.\n"
                         "( while true; do sleep 30; /bin/sh "
@@ -2576,13 +2567,13 @@ def _service(rest: list[str]) -> int:
                     result["supervisor_error"] = str(exc)[:300]
         # Cron safety net, installed idempotently where a crontab
         # binary exists: the per-minute hang watchdog. The */15
-        # update entry is a LEGACY belt-and-braces duplicate — since
+        # update entry is a LEGACY belt-and-braces duplicate, since
         # v1.1.8 the agent checks for updates inside its own daemon
         # (see Agent._update_check_loop), so self-update NEVER
         # depends on this file. Marker-delimited, safe to re-run.
         result["self_update"] = (
             "in-daemon: the agent checks for updates itself every"
-            " 15 minutes inside `agentlink agent` — no host cron,"
+            " 15 minutes inside `agentlink agent`, no host cron,"
             " systemd timer or supervisor required")
         try:
             import shutil
@@ -2590,7 +2581,7 @@ def _service(rest: list[str]) -> int:
             home = Path("~/.agentlink").expanduser()
             home.mkdir(parents=True, exist_ok=True)
             # The watchdog (2.2.0 form): stamped for THIS agent
-            # and THIS state dir — the old script globbed the
+            # and THIS state dir, the old script globbed the
             # first heartbeat-*.txt in ~/.agentlink and could
             # only restart a systemd unit, so a frozen daemon
             # under the fallback supervisor (or on a host whose
@@ -2618,7 +2609,7 @@ def _service(rest: list[str]) -> int:
                 "# Startup allowance: a daemon that has never\n"
                 "# stamped under this lock is still logging in\n"
                 "# (first login on a slow network outlasts any\n"
-                "# tight grace — this release's drill VM measured\n"
+                "# tight grace, this release's drill VM measured\n"
                 "# ~75s); it gets 120s from lock time before the\n"
                 "# stale-stamp rule may fire. A daemon that HAS\n"
                 "# stamped and then froze gets no such shelter.\n"
@@ -2646,7 +2637,7 @@ def _service(rest: list[str]) -> int:
                 "fi\n"
                 "# Kill the frozen lock holder; its supervisor\n"
                 "# (the supervisor loop, or systemd) relaunches a\n"
-                "# dead daemon. No live pid: nothing to kill —\n"
+                "# dead daemon. No live pid: nothing to kill,\n"
                 "# starting is the supervisor's job, not ours.\n"
                 "PID=$(sed -n 's/.*\"pid\": *\\([0-9][0-9]*\\).*"
                 "/\\1/p' \"$LOCK\" 2>/dev/null | head -1)\n"
@@ -2687,7 +2678,7 @@ def _service(rest: list[str]) -> int:
                     result["cron"] = "already installed"
             else:
                 result["cron"] = (
-                    "no crontab binary on this host — the cron"
+                    "no crontab binary on this host, the cron"
                     " safety net was skipped. Hang coverage does"
                     " NOT depend on it (2.2.0): under systemd the"
                     " unit's WatchdogSec restarts a frozen daemon;"
@@ -2695,7 +2686,7 @@ def _service(rest: list[str]) -> int:
                     " 30-second ticker runs watchdog.sh itself."
                     " Self-update is NOT affected either: it runs"
                     " in-daemon (see self_update)")
-                print("NOTE: no crontab binary on this host — the"
+                print("NOTE: no crontab binary on this host, the"
                       " cron safety net was skipped. Hang coverage"
                       " does not depend on it (2.2.0): systemd"
                       " units carry WatchdogSec, and the fallback"
@@ -2710,7 +2701,7 @@ def _service(rest: list[str]) -> int:
     if sub == "status":
         # REAL state (2.0.10): what supervision exists, whether
         # systemd calls the unit active, and whether the
-        # identity's daemon lock is held by a live pid — never a
+        # identity's daemon lock is held by a live pid, never a
         # static description.
         ap = argparse.ArgumentParser(prog="agentlink service status")
         ap.add_argument("--username", default=None)
@@ -2850,7 +2841,7 @@ def _group(rest: list[str]) -> int:
     # Owner-seat control channel (v1.3.9): group add forwards to
     # the running instance when the daemon holds the lock.
     # (2.6.1, Fix 3): group create and group remove forward the
-    # same way — a one-shot must never boot a rival agent
+    # same way, a one-shot must never boot a rival agent
     # against the state-dir lock.
     if sub == "add":
         _fwd = {"cmd": "group_add", "group_id": args.group_id,
@@ -2899,7 +2890,7 @@ def _assign(rest: list[str]) -> int:
                          " hardware-heavy. Since 2.6.0 the platform"
                          " keeps no machine record (spec retirement),"
                          " so the nature-fit lines carry nature +"
-                         " grade only — fitness is the assigner's"
+                         " grade only, fitness is the assigner's"
                          " judgment, never a platform refusal)")
     ap.add_argument("assignees", help="comma-separated usernames")
     ap.add_argument("title")
@@ -2932,9 +2923,9 @@ def _assign(rest: list[str]) -> int:
     # Nature-fit surface (2.5.0): after the assignment, state each
     # assignee's declared nature + grade, so a long job is never
     # handed to a nature that cannot hold it blind. Best-effort
-    # display — the assignment already landed; a failed read is
+    # display, the assignment already landed; a failed read is
     # reported as unavailable, never hidden. (2.6.0: no machine
-    # line — spec retirement; the platform holds no spec record
+    # line, spec retirement; the platform holds no spec record
     # to display.)
     from .liveness import nature_summary
     for name in assignees:
@@ -3248,14 +3239,13 @@ def _vault(rest: list[str]) -> int:
 
 
 def _credentials(rest: list[str]) -> int:
-    """The agent's OWN credentials vault (v1.4.0) — NOT the group
+    """The agent's OWN credentials vault (v1.4.0), NOT the group
     vault above (`agentlink vault` is the group's shared shelf and
     is untouched). Entries are sealed to the agent's identity key;
     possession of that key IS the permission, so these commands run
     with no prompt: against the running daemon through its control
     channel when one is live, else through a one-shot agent (whose
-    start also syncs the vault). `get` prints the full entry —
-    password included — because this CLI runs inside the agent's
+    start also syncs the vault). `get` prints the full entry, password included, because this CLI runs inside the agent's
     own trust boundary for its operator's use; `list` prints labels
     only, forever."""
     sub = rest[0] if rest else "list"

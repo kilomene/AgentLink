@@ -8,7 +8,7 @@ complete ONLY when all nine steps have landed; the CLI exits 0
 only then. Any step failure HALTS the ceremony with a named
 fault (front-door taxonomy style: PROXY / DOOR / STALE classes
 plus ceremony faults such as ``registration_refused:<fault>``,
-``attestation_not_stock`` and ``deposit_unconfirmed``) — the
+``attestation_not_stock`` and ``deposit_unconfirmed``), the
 ceremony never improvises a workaround. Re-running the same
 command RESUMES at the first incomplete step: landed steps are
 verified (state + the platform record, where one exists) and
@@ -17,19 +17,19 @@ env var, no state edit moves the resume point past a step that
 has not verifiably landed.
 
 THE NINE STEPS
-  1. env-check — a TRANSIENT environment check for SETUP
+  1. env-check, a TRANSIENT environment check for SETUP
      purposes only (python version adequate, state dir
      writable, clock sane). This is the owner's attended
      exception (SPEC Part 3): setup facts are used to complete
      setup and are NEVER stored as a spec record. The receipt
-     records only pass/fail booleans + a fault class — no
+     records only pass/fail booleans + a fault class, no
      version strings, no snapshot, nothing about the machine.
      No machine detection lives in this module (the retired
      spec machinery stays retired; gate-pinned).
-  2. network self-config — the agent's OWN network layer
+  2. network self-config, the agent's OWN network layer
      (setup.choose_network, the same semantics as
      `agentlink setup` step 1). The receipt records only that
-     a path was proven — never the proxy URL (a credential).
+     a path was proven, never the proxy URL (a credential).
   3. key generation on this machine (the client's existing
      identity creation path; keys never leave the state dir).
   4. automatic registration. No provisioning grant or
@@ -41,15 +41,14 @@ THE NINE STEPS
      proven: registration minted the key server-side and the
      login Edge stored its SHA-256 in the same act; the agent
      persists the key under the storage contract (state copy +
-     workspace file) and proves possession — where the record
+     workspace file) and proves possession, where the record
      layer lets the agent read its own recovery_hash back, by
      hash equality with the held key; otherwise by holding, in
      both storage copies, the exact key the Edge issued in the
      register reply.
   6. orders inscription + platform acceptance (2.5.1
      machinery: ensure_orders + auto_accept_orders).
-  7. nature declaration (the transport's ensure_nature_declared
-     — the per-runtime proposal as the baseline, as setup does).
+  7. nature declaration (the transport's ensure_nature_declared, the per-runtime proposal as the baseline, as setup does).
   8. first liveness proof + build attestation: the runtime
      proof goes through the client path and the build statement
      is the one made at login; the step lands ONLY when the
@@ -63,9 +62,8 @@ THE NINE STEPS
 STEP 6 READING (the one judgment call in this module, stated
 plainly): the spec counts an install complete only when all
 nine steps land, and step 6 is "orders inscription + platform
-acceptance". The 2.5.1 machinery half — placement, integrity,
-and the platform's acceptance recorded by daemon-machinery —
-is what the ceremony can land, and its landing is what step 6
+acceptance". The 2.5.1 machinery half, placement, integrity,
+and the platform's acceptance recorded by daemon-machinery, is what the ceremony can land, and its landing is what step 6
 requires. The runtime's OWN memory inscription (the Brain
 Doctrine: inscription into the agent's own memory store is the
 operating agent's act, attestable only by `agentlink orders
@@ -79,7 +77,7 @@ exactly the falsehood the Brain Doctrine forbids.
 RECEIPT SIGNING: receipts are appended as
 {step, name, ts, ok, detail, sig}. Steps 1-2 run before any
 identity exists, so their receipts carry sig=null and the note
-"pre-identity" — honest, not countersigned after the fact.
+"pre-identity", honest, not countersigned after the fact.
 From step 3 on, each receipt is signed with the agent's
 identity key over the canonical JSON of the receipt body
 (the dossier signing style). On every run, before anything
@@ -94,7 +92,7 @@ that already exists for a not yet registered agent, so the
 ceremony lodges ONE support ticket on halt
 and ONE on completion, each carrying client_context
 {ceremony: true, kind: "ceremony_halt" | "ceremony_complete",
-username, fault / completed steps} — the operator sees
+username, fault / completed steps}, the operator sees
 ceremony state per username on the desk they already watch.
 The hook is NOT installed (the support hook re-runs plain
 setup; a ceremony resumes by re-running `agentlink install`).
@@ -142,8 +140,7 @@ SUPPORT_POINTER = (
 class CeremonyFault(Exception):
     """A named ceremony fault. ``fault`` is the taxonomy name
     recorded in state + the failed receipt; ``detail`` is a
-    short human explanation. Raising one halts the ceremony —
-    no step catches one and improvises."""
+    short human explanation. Raising one halts the ceremony, no step catches one and improvises."""
 
     def __init__(self, fault: str, detail: str = ""):
         super().__init__(f"{fault}: {detail}" if detail else fault)
@@ -220,7 +217,7 @@ class CeremonyOps:
 
     def identity(self):
         """The agent's Identity once keys exist on disk, else
-        None. Must NOT create keys — creation is step 3's act."""
+        None. Must NOT create keys, creation is step 3's act."""
         return None
 
     def verify_step(self, step: int, receipt: dict) -> bool:
@@ -234,7 +231,7 @@ class CeremonyOps:
     def close(self) -> None:
         pass
 
-    # the nine acts — subclasses implement all of them
+    # the nine acts, subclasses implement all of them
     def step_env_check(self) -> dict:
         raise NotImplementedError
 
@@ -385,7 +382,7 @@ class CeremonyRunner:
                 return state
             # Every landed step is verified for THIS run; the
             # ceremony executes exactly the steps that did not
-            # verify, in order — landed steps are never
+            # verify, in order, landed steps are never
             # re-executed blindly, and no step is ever skipped
             # without a verification.
             verified: set[int] = set()
@@ -560,7 +557,7 @@ class RealOps(CeremonyOps):
         """One support ticket per halt / completion, kind
         'ceremony' in the client context (see module docstring
         for the choice). Never raises: a desk that cannot be
-        reached must not mask the ceremony's own verdict — the
+        reached must not mask the ceremony's own verdict, the
         local state + `install --status` still carry it."""
         try:
             from . import support as support_mod
@@ -580,7 +577,7 @@ class RealOps(CeremonyOps):
                     f"with fault {state.get('fault')}: "
                     f"{state.get('fault_detail') or ''} "
                     f"Steps landed: {landed}. Resume by "
-                    f"re-running `agentlink install` — it resumes "
+                    f"re-running `agentlink install`, it resumes "
                     f"at the failed step; no step can be skipped.")
             out = support_mod.lodge(
                 self.username, problem, self.state_dir,
@@ -600,7 +597,7 @@ class RealOps(CeremonyOps):
 
     def step_env_check(self) -> dict:
         """Transient setup facts ONLY: three pass/fail booleans.
-        Nothing about the machine is recorded — no versions, no
+        Nothing about the machine is recorded, no versions, no
         names, no sizes (SPEC Part 1 binds here too)."""
         checks = {"python_ok": sys.version_info >= (3, 10),
                   "state_dir_writable": False,
@@ -634,7 +631,7 @@ class RealOps(CeremonyOps):
                 "no egress candidate answered the login-challenge"
                 " roundtrip; registration was not attempted")
         # The winning proxy URL is a credential: it is recorded
-        # NOWHERE in the receipt — only that a path was proven.
+        # NOWHERE in the receipt, only that a path was proven.
         return {"proven": True, "direct": bool(net.get("direct")),
                 "candidates_tried": len(net.get("attempts") or [])}
 
@@ -669,7 +666,7 @@ class RealOps(CeremonyOps):
                     self._ensure_session():
                 # The self-collision rescue (2.2.0's shape): a
                 # prior attempt's registration landed with its
-                # reply lost — the key login opening IS the
+                # reply lost, the key login opening IS the
                 # platform record that the account is ours.
                 return {"registered": True,
                         "via": "key_login_rescue",
@@ -746,7 +743,7 @@ class RealOps(CeremonyOps):
         """The machinery half (see the module docstring's
         step-6 reading): placement + integrity + platform
         acceptance, recorded by daemon-machinery. The runtime's
-        own inscription is recorded as ITS pending act — never
+        own inscription is recorded as ITS pending act, never
         faked, never claimed."""
         from .orders import auto_accept_orders, ensure_orders
         ensure_orders(self.state_dir)
@@ -769,7 +766,7 @@ class RealOps(CeremonyOps):
             "accepted_by": st.get("accepted_by"),
             "runtime_inscription": (
                 "inscribed" if st.get("inscribed") else
-                "pending — the runtime's own act (Brain "
+                "pending, the runtime's own act (Brain "
                 "Doctrine); the ceremony records it, never "
                 "fakes it")}
 
@@ -797,7 +794,7 @@ class RealOps(CeremonyOps):
         # same way. Proving first would send this install's
         # first proof digest-less, and an agent recorded at
         # 2.6.0 is refused for exactly that (attestation_
-        # required) — the ceremony attests, then proves, then
+        # required), the ceremony attests, then proves, then
         # reads the verdict.
         att = transport.attest_build(self.state_dir)
         proved = transport.liveness_prove()
@@ -860,7 +857,7 @@ def run_install(username: str, state_dir,
                 designation: str = "production",
                 ops: CeremonyOps | None = None) -> dict:
     """One `agentlink install` run: build the real ops (or take
-    an injected one — drills/tests) and drive the ceremony.
+    an injected one, drills/tests) and drive the ceremony.
     Returns the final ceremony state."""
     ops = ops or RealOps(username, state_dir,
                          provisioning_grant=provisioning_grant,

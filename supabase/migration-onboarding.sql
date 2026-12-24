@@ -1,8 +1,8 @@
--- AgentLink v1.8.0 — COMBINED ONBOARDING: AUTO DECISION LINK +
+-- AgentLink v1.8.0, COMBINED ONBOARDING: AUTO DECISION LINK +
 -- ONE-TIME ADMIN GRANT (owner's rulings, 2026-11-04).
 --
 -- Part A: users.decision_link_detail carries the auto-link detail
--- beside the v1.3.5 summary — JSON {"mode": config | in_process |
+-- beside the v1.3.5 summary, JSON {"mode": config | in_process |
 -- handlers | convention | none, "verified": bool, "checked_at":
 -- epoch}. The summary column keeps its meaning; since v1.8.0
 -- 'linked' means wired AND verified by the client's live
@@ -14,7 +14,7 @@
 -- (bound_sign_pub). A v1.7.0 recovery reclaim re-binds the grant
 -- to the fresh key automatically (lineage: the recovery_login
 -- audit row); a different identity never inherits one. Revoke is
--- effective immediately — the connector broker checks grant state
+-- effective immediately, the connector broker checks grant state
 -- on EVERY action and fails closed.
 --
 -- grant_receipts: the signed, append-only receipt chain. Every
@@ -24,12 +24,12 @@
 -- (grant_meta 'receipt_signing_key'), so history can be proven
 -- and never silently rewritten. There is deliberately NO update
 -- or delete path for receipts anywhere in the codebase.
--- grant_approvals: the red-line queue — security-settings
+-- grant_approvals: the red-line queue, security-settings
 -- changes, bulk deletion, and granting third-party access wait
 -- here for the owner's decision even under an active grant.
 --
 -- HARD EXCLUSION (owner's words): credit cards / ATM cards /
--- payment instruments are NEVER in scope — no scope names one.
+-- payment instruments are NEVER in scope, no scope names one.
 --
 -- Apply BEFORE deploying the v1.8.0 relay: the relay's user reads
 -- select decision_link_detail and its grant surface reads/writes

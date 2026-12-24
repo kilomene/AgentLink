@@ -1,8 +1,8 @@
-"""Deadlines — ONE canonical clock: Pacific Time (point 36).
+"""Deadlines, ONE canonical clock: Pacific Time (point 36).
 
 The owner's strict rule: every deadline in AgentLink is Pacific Time
 (America/Los_Angeles). A deadline given without a timezone is Pacific
-by definition — there is no other interpretation anywhere in the
+by definition, there is no other interpretation anywhere in the
 system. Storage is the exact epoch instant derived from that Pacific
 wall-clock; every envelope carries BOTH the epoch and the Pacific
 display string WITH its UTC offset (e.g. ``2026-11-05 17:00 PT
@@ -26,7 +26,7 @@ def parse_deadline(value) -> int:
     """Parse a deadline into an epoch instant.
 
     Accepts: an epoch int/float (returned as-is), a naive ISO string
-    (``2026-11-05 17:00`` — interpreted as Pacific wall-clock), or an
+    (``2026-11-05 17:00``, interpreted as Pacific wall-clock), or an
     offset-aware ISO string (converted to the same instant).
     """
     if value is None:
@@ -48,7 +48,7 @@ def parse_deadline(value) -> int:
 
 
 def pacific_display(epoch: int | None) -> str:
-    """'2026-11-05 17:00 PT (UTC-7)' — always Pacific, always with the
+    """'2026-11-05 17:00 PT (UTC-7)', always Pacific, always with the
     UTC offset, regardless of the host's local timezone."""
     if not epoch:
         return ""
@@ -68,7 +68,7 @@ def pressure_thresholds(created_at: int, deadline: int) -> dict:
     Defaults: warn at 50% of the window elapsed, and at 1 hour
     remaining. For short windows (< 2h) the '1 hour remaining' point
     scales to 75% elapsed so tests and short tasks still get both
-    warnings. All comparisons are against epoch instants — timezone
+    warnings. All comparisons are against epoch instants, timezone
     can never shift them.
     """
     window = max(1, int(deadline) - int(created_at))

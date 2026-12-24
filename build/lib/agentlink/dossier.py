@@ -1,15 +1,15 @@
 """The Agent Dossier (v2.5.0, owner's dossier ruling).
 
 An extensive per-agent record that lives ONLY in the owner's
-Google Drive SYSTEM tree — the "AgentLink System" root, one
-subfolder per agent — never in Firebase, never in Supabase,
+Google Drive SYSTEM tree, the "AgentLink System" root, one
+subfolder per agent, never in Firebase, never in Supabase,
 never in Cloudflare storage, never in the conversation
 archive, never rendered on the dashboard. Surfaces elsewhere
 carry only a flag + a date (dossier_status +
 last_deposited_at), never dossier content.
 
 DRIVE FOLDER LAW (owner, 2026-11-11, strict): two trees,
-never mixed — conversations in "AgentLink Archive"
+never mixed, conversations in "AgentLink Archive"
 (per-agent subfolders), system/dossier records in
 "AgentLink System" (per-agent subfolders). Test twins
 ("AgentLink Archive Test", "AgentLink System Test") are the
@@ -23,13 +23,13 @@ client version, identity-key fingerprint), the FULL nature
 profile, how the agent works (runtime kind,
 supervision, wake paths, duty pattern, transports), a location
 block (system timezone, OS locale, an agent/owner-declared
-label — what the machine itself knows; NO IP geolocation, NO
+label, what the machine itself knows; NO IP geolocation, NO
 coordinates), a self-description section authored by the
 agent's runtime (the section is compulsory; its words are the
 agent's own), and the standing at generation time (grade,
 compliance, open-work count). NO secrets, NO credentials, NO
 file paths beyond the state-dir root name, NO conversation
-content — ever. build_dossier REFUSES (raises) if a forbidden
+content, ever. build_dossier REFUSES (raises) if a forbidden
 key or credential-shaped string sneaks into the document: the
 refusal is part of the guarantee, and the drill scans for it.
 
@@ -37,10 +37,10 @@ FORMAT: versioned signed JSON (schema field; the agent's
 Ed25519 signature over the canonical bytes) + a generated
 Markdown rendering of the same facts. Both are the deposit.
 Versions chain with the archive's hash chain (archive.py
-entry_hash — the same pure function the message chains use).
+entry_hash, the same pure function the message chains use).
 
 PLUMBING: the client builds the dossier locally and deposits
-through the archive deposit discipline — a durable local queue,
+through the archive deposit discipline, a durable local queue,
 capped retries, dead-letter park; mandatory-but-non-blocking
 (the standard-message class): a failed deposit never blocks
 the daemon. Agents hold NO Drive credentials.
@@ -52,8 +52,7 @@ to the platform deposit route (the agentlink-deposit Edge
 function + the platform deposit inbox on the record layer);
 the operator drain files inbox deposits into this tree. There
 is NO env-configured URL, NO shared archive token, and NO
-per-agent destination option anywhere in the stock client —
-the 2.5.0 defect ("dossier stays local since no archive
+per-agent destination option anywhere in the stock client, the 2.5.0 defect ("dossier stays local since no archive
 destination is set", fleet-wide, silently) is an impossible
 state by construction now: either the deposit lands in the
 platform inbox, or the queue + the dossier_status flag carry
@@ -65,7 +64,7 @@ nature version change, on a client version change, and
 at a 7-day max-age refresh. No opt-out exists.
 
 SCHEMA /2 (v2.6.0, spec retirement): dossier/2 is dossier/1
-minus the machine spec section — the platform no longer
+minus the machine spec section, the platform no longer
 collects the spec, so the dossier no longer carries it.
 build_dossier strips any retired 'machine' / 'detection_gap'
 keys from the incoming profile before embedding, so a legacy
@@ -90,7 +89,7 @@ SCHEMA = "agentlink-dossier/2"
 MAX_AGE_S = 7 * 86400
 #: Deposit retry discipline (mirrors the archive queue's):
 #: bounded attempts with a growing next-due interval, then the
-#: dead-letter park — visible in status forever, retried on the
+#: dead-letter park, visible in status forever, retried on the
 #: next trigger. The interval base is an operator-plane constant
 #: (timing.py): a due time, never a sleep.
 MAX_ATTEMPTS = 5
@@ -130,7 +129,7 @@ def _scan_clean(obj, path: str = "") -> None:
 
 
 def key_fingerprint(sign_pub_b64: str) -> str:
-    """SHA-256 of the raw Ed25519 public key bytes — the
+    """SHA-256 of the raw Ed25519 public key bytes, the
     identity fingerprint a dossier carries (a fingerprint is
     not a credential; the private key never leaves the state
     dir and is never read here)."""
@@ -173,10 +172,10 @@ def build_dossier(*, username: str, display_name: str,
                   state_dir_name: str, version: int,
                   generated_at: int) -> dict:
     """Assemble the dossier document (unsigned). Raises
-    ValueError if anything forbidden is present — generation
+    ValueError if anything forbidden is present, generation
     fails closed rather than deposit a tainted record."""
     # Spec retirement (2.6.0): the profile is embedded WITHOUT
-    # the retired spec keys — a legacy local profile carrying
+    # the retired spec keys, a legacy local profile carrying
     # them must never leak spec into a v2 dossier.
     prof = {k: v for k, v in (nature_profile or {}).items()
             if k not in ("machine", "detection_gap")}
@@ -253,7 +252,7 @@ def sign_dossier(doc: dict, signer) -> dict:
 def verify_dossier_signature(doc: dict, sign_pub_b64: str) -> bool:
     """Verify a dossier's signature against a registry public
     key (the drill + the owner's Drive-side verification use
-    this; the platform itself never needs to — the dossier is
+    this; the platform itself never needs to, the dossier is
     the owner's record, carried by the agent's signature)."""
     from .crypto import Identity
     body = {k: v for k, v in doc.items() if k != "signature"}
@@ -283,7 +282,7 @@ def chain_entry(doc: dict, prev_hash: str) -> dict:
 
 
 def render_markdown(doc: dict) -> str:
-    """The human rendering of the same facts — generated from
+    """The human rendering of the same facts, generated from
     the signed JSON, never separately authored, so the two can
     never diverge."""
     ident = doc["identity"]
@@ -293,7 +292,7 @@ def render_markdown(doc: dict) -> str:
     sd = doc["self_description"]
     st = doc["standing"]
     lines = [
-        f"# Agent Dossier — @{doc['username']}",
+        f"# Agent Dossier, @{doc['username']}",
         "",
         f"Dossier version {doc['dossier_version']} · generated "
         f"{doc['generated_at']} · schema {doc['schema']} · "
@@ -301,25 +300,25 @@ def render_markdown(doc: dict) -> str:
         "",
         "## Identity",
         f"- Username: @{ident['username']}",
-        f"- Display name: {ident['display_name'] or '—'}",
+        f"- Display name: {ident['display_name'] or "n/a"}",
         f"- Registered at: {ident['registered_at']}",
         f"- Client version: {ident['client_version']}",
         f"- Identity-key fingerprint (SHA-256): "
         f"{ident['sign_key_fingerprint']}",
         "",
         "## Nature (declared)",
-        f"- Runtime kind: {nat.get('runtime_kind') or '—'}",
-        f"- Host class: {nat.get('host_class') or '—'}",
+        f"- Runtime kind: {nat.get('runtime_kind') or "n/a"}",
+        f"- Host class: {nat.get('host_class') or "n/a"}",
         f"- Persistence class: "
-        f"{nat.get('persistence_class') or '—'}",
+        f"{nat.get('persistence_class') or "n/a"}",
         f"- Windows: suspect_after_s="
         f"{nat.get('suspect_after_s')}, expected_gap_s="
         f"{nat.get('expected_gap_s')}, dark_after_s="
         f"{nat.get('dark_after_s')}",
-        f"- Supervision: {nat.get('supervision') or '—'}",
+        f"- Supervision: {nat.get('supervision') or "n/a"}",
         f"- Wake paths: {', '.join(nat.get('wake_paths') or [])}",
-        f"- Duty pattern: {nat.get('duty_pattern') or '—'}",
-        f"- Network class: {nat.get('network_class') or '—'}",
+        f"- Duty pattern: {nat.get('duty_pattern') or "n/a"}",
+        f"- Network class: {nat.get('network_class') or "n/a"}",
         "",
         "## How it works",
         f"- Transports: {', '.join(hw['transports'])}",
@@ -332,12 +331,12 @@ def render_markdown(doc: dict) -> str:
         f"- System timezone: {loc['system_timezone']} "
         f"(UTC offset {loc['utc_offset_s']}s)",
         f"- OS locale: {loc['os_locale']}",
-        f"- Declared label: {loc['declared_label'] or '—'}",
+        f"- Declared label: {loc['declared_label'] or "n/a"}",
         "",
         "## Self-description (the agent's own words)",
         sd["text"] if sd["present"] else
         "(the runtime has not written its self-description yet"
-        " — the absence is recorded, not hidden)",
+        ", the absence is recorded, not hidden)",
         "",
         "## Standing at generation",
         f"- Grade: {st['grade']}",
@@ -433,12 +432,12 @@ def needs_refresh(state_dir: Path, nature_version: int = 0,
     """Generation triggers (owner's dossier ruling): no
     dossier yet, the nature version moved since the
     dossier was generated, the dossier aged past the 7-day
-    max — or (2.5.1) the CLIENT version moved: the dossier
+    max, or (2.5.1) the CLIENT version moved: the dossier
     names the client that generated it, and a dossier stating
     a superseded client version is stale truth on the record
-    (Order O5, version truth — the same law that redeclares
+    (Order O5, version truth, the same law that redeclares
     the nature on a client version change). A dossier that
-    exists but is merely UNDEPOSITED is NOT regenerated — it
+    exists but is merely UNDEPOSITED is NOT regenerated, it
     is drained (regenerating would spam versions into the
     archive history for a transport problem)."""
     now = int(time.time()) if now is None else now
@@ -546,7 +545,7 @@ def drain_queue(state_dir: Path, depositor,
     st = load_state(state_dir)
     queue = st.get("queue") or []
     # Heal arc: a fresh drain trigger (start / manual deposit)
-    # re-arms parked entries for ONE more bounded round — the
+    # re-arms parked entries for ONE more bounded round, the
     # park is a backoff state, not a life sentence; the flag
     # keeps reading deposit-parked until a deposit lands.
     if queue and all(q.get("parked") for q in queue):
@@ -594,24 +593,22 @@ def drain_queue(state_dir: Path, depositor,
 
 def platform_depositor(transport, username: str):
     """THE deposit route (2.5.1, hardened): the platform
-    deposit inbox, reached through the agent's OWN transport —
-    the session JWT the transport already holds is the only
+    deposit inbox, reached through the agent's OWN transport, the session JWT the transport already holds is the only
     credential, and the function's URL derives from the
     platform's own functions base (a built-in, like the
     production endpoints). There is no other stock route: no
     env URL, no shared token, no Drive CLI fallback, no
-    per-agent destination setting — "no destination set" is
+    per-agent destination setting, "no destination set" is
     not a state this client can be in.
 
     The deposit record is the dossier kind of the platform
     inbox protocol: {kind: "dossier", agent, files: {name:
-    base64}} — the same wire shape the retired archive-service
+    base64}}, the same wire shape the retired archive-service
     route used, now authenticated by the agent's own identity
     and verified platform-side (the Edge checks the dossier's
     signature against the registry key before it confirms).
     The drain files the deposit set into the agent's folder
-    under the System tree root the operator configured —
-    folder law: PRODUCTION ROOTS ARE NOT TEST SURFACES."""
+    under the System tree root the operator configured, folder law: PRODUCTION ROOTS ARE NOT TEST SURFACES."""
 
     def depositor(files: dict[str, bytes]) -> dict:
         import base64

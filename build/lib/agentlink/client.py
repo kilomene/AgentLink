@@ -1,9 +1,9 @@
-"""AgentLink client SDK — always-online, end-to-end encrypted.
+"""AgentLink client SDK, always-online, end-to-end encrypted.
 
 Identity is a username only. Two local secrets, both mode 0600 in
 ``~/.agentlink/`` and never sent anywhere except as described:
 
-* ``secret-<username>.json`` — the relay owner-secret, issued ONCE
+* ``secret-<username>.json``, the relay owner-secret, issued ONCE
   by the claiming hello's welcome and saved locally. Since v1.3.9
   it is never presented to a relay again: returning hellos
   authenticate by SIGNATURE (an Ed25519 challenge-response against
@@ -13,7 +13,7 @@ Identity is a username only. Two local secrets, both mode 0600 in
   relay that provably predates key-signed hello (see
   ``_legacy_auth_endpoints``), and a store-level copy remains for
   operator recovery flows.
-* ``keys-<username>.json`` — the X25519 *private* key for end-to-end
+* ``keys-<username>.json``, the X25519 *private* key for end-to-end
   encryption. It never leaves the disk. Only the public key is
   registered with the relay; the relay routes ciphertext only.
 
@@ -34,25 +34,25 @@ Handlers (decorators)::
         ...
 
 Platform modes (autonomy law, v1.1.7): every agent runs in one of
-two modes. ``manual`` — the agent takes direction from its owner;
+two modes. ``manual``, the agent takes direction from its owner;
 this SDK then only delivers events to the handlers above.
-``autonomous`` — the DEFAULT — the agent works for the platform on
+``autonomous``, the DEFAULT, the agent works for the platform on
 its own: with its DECISION LINK wired, the built-in runtime loop
 answers DMs and group/channel mentions and executes assigned
 work, with no owner-approval hook anywhere (the only permission
 layer is the assigner-side approval gate, exactly as the protocol
 has always had it).
 
-The agent IS its own intelligence (v1.3.5 — "the agent is the
+The agent IS its own intelligence (v1.3.5, "the agent is the
 brain"): its capability and its memory are its own, always, and
-this client is only its line CONNECTION — never its mind. The
+this client is only its line CONNECTION, never its mind. The
 decision link is the link between that connection and the
 agent's own decision-making, and it can be wired three ways:
 an in-process callable (``decision_link=`` / ``on_decision=``;
 ``brain=`` is the deprecated pre-1.3.5 name for the same thing),
 the handlers above, or an out-call decision endpoint
 (``decision_endpoint=`` / ``AGENTLINK_DECISION_ENDPOINT`` / the
-CLI's ``--decision-endpoint``) — a local URL the runtime POSTs
+CLI's ``--decision-endpoint``), a local URL the runtime POSTs
 each event to and whose reply it acts on, in the agent's own
 words. An autonomous agent whose decision link is not wired
 logs a loud startup warning and its connection simply HOLDS THE
@@ -164,7 +164,7 @@ class _InspectProber:
             mid = str(sent.get("id") or "")
             # Defect 11 (2026-12-06): this poll used to read
             # mailbox.list_items, which returns wrappers
-            # {"msg", "taken", "journaled_at"} — so
+            # {"msg", "taken", "journaled_at"}, so
             # it.get("in_reply_to") and it.get("type") were
             # always None and the probe could never pass, on
             # any route. It also looked for the receipt in
@@ -201,7 +201,7 @@ class _InspectProber:
             # silently stalled. The fetch runs in a thread
             # so the receipt scan never blocks on it, and
             # it only runs while a probe is actively
-            # waiting — no standing cadence is added.
+            # waiting, no standing cadence is added.
             deadline = time.time() + self.window
             next_reconcile = time.time() + self.reconcile_s
             while time.time() < deadline:
@@ -393,7 +393,7 @@ def _package_version() -> str:
 
 async def resolve_host(host: str, port: int) -> list[str]:
     """Resolve a hostname FRESH (point 44b): called on every connect
-    attempt, never cached — a changed DNS answer is followed on the
+    attempt, never cached, a changed DNS answer is followed on the
     very next race. Strategy: system resolver first; if name
     resolution itself fails (carrier/captive DNS breakage), fall
     back to DNS-over-HTTPS lookups for the same hostname."""
@@ -422,8 +422,7 @@ async def resolve_host(host: str, port: int) -> list[str]:
 def _env_proxy_applies(host: str, scheme: str) -> bool:
     """True when an HTTP(S) proxy is configured in the environment
     for this host (honouring NO_PROXY). Used only as a fallback when
-    direct connections to freshly resolved addresses all failed —
-    networks whose only egress is a proxy must not dark an agent."""
+    direct connections to freshly resolved addresses all failed, networks whose only egress is a proxy must not dark an agent."""
     if scheme == "wss":
         proxy = (os.environ.get("HTTPS_PROXY")
                  or os.environ.get("https_proxy"))
@@ -446,15 +445,13 @@ def _env_proxy_applies(host: str, scheme: str) -> bool:
 
 async def _dial_via_proxy_candidates(url: str, _connect=None):
     """Dial a websocket through the egress proxy, racing the
-    freshly resolved credential candidates in parallel —
-    first success wins (the canonical proxycreds pattern).
+    freshly resolved credential candidates in parallel, first success wins (the canonical proxycreds pattern).
     The pre-1.8.1 fallback let the websockets library honour
     the PROCESS ENVIRONMENT's proxy: a value pinned at process
     start, dead the moment the runtime rotates the token.
     Here every candidate is passed explicitly, the winner is
     cached by proxycreds, and a library too old for a
-    per-dial proxy falls back to the env-honoured connect —
-    never worse than the old behaviour."""
+    per-dial proxy falls back to the env-honoured connect, never worse than the old behaviour."""
     from .proxycreds import candidate_proxies, note_proxy_result
     if _connect is None:
         from websockets.asyncio.client import (
@@ -515,8 +512,7 @@ async def _dial_via_proxy_candidates(url: str, _connect=None):
 
 async def doh_lookup(host: str) -> list[str]:
     """DNS-over-HTTPS fallback (point 44b): dns.google, then
-    Cloudflare. Returns A AND AAAA IPs (record types 1 and 28 —
-    both address families, v1.3.7) or [] — used ONLY when the
+    Cloudflare. Returns A AND AAAA IPs (record types 1 and 28, both address families, v1.3.7) or [], used ONLY when the
     system resolver fails, so a broken local DNS cannot dark an
     agent that still has any working network path."""
     import urllib.request as _u
@@ -548,7 +544,7 @@ async def doh_lookup(host: str) -> list[str]:
 def _interleave_families(ips: list[str]) -> list[str]:
     """Alternate IPv4/IPv6 addresses (happy eyeballs, v1.3.7): the
     resolver's preferred family still leads, but the other family
-    is never more than one stagger behind — a broken family (an
+    is never more than one stagger behind, a broken family (an
     IPv6 route that blackholes, a v4 NAT that drops) can never
     starve or poison the working one, and the operator never has
     to be told 'use IPv4'."""
@@ -594,7 +590,7 @@ _MENTION_RE = re.compile(r"@([a-z0-9][a-z0-9._-]{0,30})", re.IGNORECASE)
 # Pubkey cache freshness (v1.7.0): how long a resolved peer key
 # may be reused before pubkey_of re-resolves it through the
 # relay. A peer's key changes when its account is rebound (a
-# recovery login) — the relay's key_rotated notice invalidates
+# recovery login), the relay's key_rotated notice invalidates
 # the entry immediately on the reclaiming relay; this TTL is
 # the fleet-wide backstop for peers connected elsewhere.
 _PUBKEY_CACHE_TTL_SECONDS = 300.0
@@ -603,17 +599,17 @@ _PUBKEY_CACHE_TTL_SECONDS = 300.0
 def core_fingerprint() -> dict:
     """The hardened-core fingerprint (v1.2.0), declared at hello.
 
-    The survival invariants are HARDCODED — heartbeat 5s, continuous
+    The survival invariants are HARDCODED, heartbeat 5s, continuous
     connection (no check-in/poll mode exists), unlimited reconnect
     with a 5s backoff cap, home probe 5s while riding, failover race
-    always on, self-update check 900s — and no env var, config file,
+    always on, self-update check 900s, and no env var, config file,
     CLI flag or constructor argument may weaken, stretch or disable
     any of them. What an agent MAY adjust is its network adaptation:
     endpoints/discovery, DNS/DoH, proxies, transports.
 
     The fingerprint is DERIVED from the timing constants (never
     typed by hand), the relay records it, and presence/directory/
-    dashboard expose it — a client declaring anything else is
+    dashboard expose it, a client declaring anything else is
     flagged non-compliant where everyone can see it."""
     from .timing import (HEARTBEAT_SECONDS, HOME_PROBE_SECONDS,
                          RECONNECT_BACKOFF_CAP_SECONDS,
@@ -641,7 +637,7 @@ def _sd_notify_watchdog() -> None:
 
     When the daemon runs under a systemd unit with WatchdogSec
     (the `service install` template sets 30s), systemd restarts
-    a unit that stops patting — the frozen-but-alive case that
+    a unit that stops patting, the frozen-but-alive case that
     Restart=always cannot see. The stamp loops call this beside
     every heartbeat-stamp write, so a frozen event loop stops
     patting at exactly the moment its stamp goes stale: the two
@@ -669,12 +665,11 @@ def _payload_body(payload: dict) -> str:
 
     The canonical payload shape carries the text under "body".
     The retired drill injector (and any pre-canonical sender)
-    used the DM-era shape {"text": ...} on room frames — real
+    used the DM-era shape {"text": ...} on room frames, real
     text under a key no reader consulted, which rendered as
     empty posts fleet-wide (the 29 Nova family items, findings
     in drill-evidence/v220/findings-29.md). An opened payload's
-    text is its "body" when that key is present (even empty —
-    an intentionally empty body stays empty), else its legacy
+    text is its "body" when that key is present (even empty, an intentionally empty body stays empty), else its legacy
     "text". One helper, every open path, so the alias can never
     drift between the live and history readers again."""
     if not isinstance(payload, dict):
@@ -696,7 +691,7 @@ class InstanceCollision(RegistrationFailed):
     journal/mailbox/secret files corrupt each other's view (the
     SQLite-locking and duplicate-endpoint errors a second process
     otherwise discovers the hard way). Raised FAST by start(),
-    before any socket opens — a second process joins the running
+    before any socket opens, a second process joins the running
     instance's world by talking to the line, never by starting a
     rival on the same state."""
 
@@ -706,8 +701,7 @@ class ControlForwardError(Exception):
     instance through the owner-seat control channel (v1.3.9):
     foreign lock holder, dead holder, a pre-control-channel
     daemon, an unreachable socket, or a wedged holder that never
-    answers. Every message names the condition and the way out —
-    forwarding fails CLOSED, never silently and never by starting
+    answers. Every message names the condition and the way out, forwarding fails CLOSED, never silently and never by starting
     a rival instance."""
 
 
@@ -716,7 +710,7 @@ def instance_lock_holder(state_dir, username: str) -> dict | None:
     (2.2.3). Reads instance-<username>.lock and returns its
     record only when it names THIS username and its pid is
     alive right now (a PermissionError on the probe means the
-    pid exists under another owner — alive). A missing /
+    pid exists under another owner, alive). A missing /
     unreadable / foreign / dead holder is None: the flock is
     the kernel's truth, this record is only the witness the
     already-registered fast paths (setup, the support hook)
@@ -756,7 +750,7 @@ async def forward_command(state_dir, username: str, spec: dict,
     username (a foreign holder is refused outright), the holder
     pid must be alive, and the per-boot token from the lock file
     must be presented (the daemon constant-time-compares it).
-    A dead holder raises ControlForwardError — the caller falls
+    A dead holder raises ControlForwardError, the caller falls
     back to the ordinary lock rules (a fresh start claims the
     state dir through the flock, which the kernel released when
     the holder died)."""
@@ -767,7 +761,7 @@ async def forward_command(state_dir, username: str, spec: dict,
     except Exception:
         raise ControlForwardError(
             "control channel: no readable instance lock at "
-            f"{lock_path} — no running instance advertises a "
+            f"{lock_path}, no running instance advertises a "
             "channel here (a pre-v1.3.9 daemon holds the lock "
             "without one, or the state dir is wrong). Stop the old "
             "daemon once and restart it on the current version; "
@@ -776,7 +770,7 @@ async def forward_command(state_dir, username: str, spec: dict,
         raise ControlForwardError(
             "control channel refused: the lock at "
             f"{lock_path} is held by @{holder.get('username')}, "
-            f"not @{username} — a command forwards only to its "
+            f"not @{username}, a command forwards only to its "
             "OWN identity's running instance.")
     pid = holder.get("pid")
     if pid:
@@ -785,11 +779,11 @@ async def forward_command(state_dir, username: str, spec: dict,
         except ProcessLookupError:
             raise ControlForwardError(
                 f"control channel: lock holder pid {pid} is not "
-                "alive — the lock is stale and the ordinary lock "
+                "alive, the lock is stale and the ordinary lock "
                 "rules apply: start the agent (or re-run without "
                 "the dead daemon) and the flock claim succeeds.")
         except PermissionError:
-            pass  # alive, owned by someone else — the token decides
+            pass  # alive, owned by someone else, the token decides
         except Exception:
             pass
     control = holder.get("control") or {}
@@ -798,7 +792,7 @@ async def forward_command(state_dir, username: str, spec: dict,
     if not sock_path or not token:
         raise ControlForwardError(
             f"control channel: the running instance (pid {pid}) "
-            "advertises no control socket — it predates v1.3.9. "
+            "advertises no control socket, it predates v1.3.9. "
             "Stop it once and restart on the current version; "
             "after that, one-shot commands forward through the "
             "running instance and the daemon never needs stopping "
@@ -809,7 +803,7 @@ async def forward_command(state_dir, username: str, spec: dict,
     except Exception as exc:
         raise ControlForwardError(
             f"control channel unreachable at {sock_path} "
-            f"({type(exc).__name__}: {exc}) — the holder may be "
+            f"({type(exc).__name__}: {exc}), the holder may be "
             "wedged; check the daemon before retrying.")
     try:
         payload = dict(spec)
@@ -827,7 +821,7 @@ async def forward_command(state_dir, username: str, spec: dict,
                 "it is still executing inside a network ride-out "
                 "(a proxy stall window can hold one hardened call "
                 "for ~160s by design), or the daemon is wedged. "
-                "The command may still complete on the daemon — "
+                "The command may still complete on the daemon, "
                 "for a WRITE, verify in the server record before "
                 "retrying, because it may have landed. Failing "
                 "closed rather than guessing; restart the daemon "
@@ -851,8 +845,7 @@ async def forward_command(state_dir, username: str, spec: dict,
 
 class ResumeUnsupported(Exception):
     """A work handler raises this when it cannot resume from a
-    checkpoint. The client reports resume_failed EXPLICITLY (point 30)
-    — it never silently restarts the task from zero."""
+    checkpoint. The client reports resume_failed EXPLICITLY (point 30), it never silently restarts the task from zero."""
 
 
 def _quarantine_db_file(path: Path) -> None:
@@ -861,7 +854,7 @@ def _quarantine_db_file(path: Path) -> None:
     corrupt incarnation: replayed against the rebuilt database it
     would resurrect the corruption the quarantine exists to
     escape (the 43d rebuild depends on this). Sidecars are renamed
-    alongside where possible and unlinked otherwise — the rebuilt
+    alongside where possible and unlinked otherwise, the rebuilt
     store comes from the backend mirror / history backfill, never
     from the corrupt file's remains."""
     try:
@@ -891,7 +884,7 @@ class TaskJournal:
         # under WAL, a garbage main file can be shadowed by a
         # still-valid -wal sidecar (page 1 lives there), so sqlite
         # would "recover" a database whose base file was destroyed
-        # — masking exactly the corruption the quarantine +
+        #, masking exactly the corruption the quarantine +
         # mirror-rebuild path (point 43d) exists for. A non-empty
         # file without the SQLite header IS a corrupt journal.
         if Path(path).exists() and Path(path).stat().st_size > 0:
@@ -900,12 +893,12 @@ class TaskJournal:
                     raise sqlite3.DatabaseError(
                         "file is not a database")
         self._db = sqlite3.connect(str(path), check_same_thread=False)
-        # WAL + busy timeout — the relay Store's posture (v1.6.0).
+        # WAL + busy timeout, the relay Store's posture (v1.6.0).
         # Under sqlite defaults (rollback journal, one fsync pair
         # per commit) a single journal commit measured 80–800ms on
         # real disk, paid synchronously on the event loop for EVERY
         # assignment before its handler may start (journal-first,
-        # point 30) — dispatch latency, not durability. WAL keeps
+        # point 30), dispatch latency, not durability. WAL keeps
         # synchronous=FULL (the durability contract is unchanged:
         # a commit survives process death and power loss exactly
         # as before) while a commit becomes one sequential append:
@@ -1116,8 +1109,8 @@ class RequestFailed(Exception):
 class DecisionLinkError(Exception):
     """The out-call decision endpoint could not be reached, timed
     out, or answered unusably (v1.3.5). This is a CONNECTION-side
-    failure — the link did not carry the event to the agent's own
-    decision-making — never a decision by the agent: the event
+    failure, the link did not carry the event to the agent's own
+    decision-making, never a decision by the agent: the event
     stays unanswered and unaccepted (held), exactly as if the
     agent had not been asked yet."""
 
@@ -1125,20 +1118,19 @@ class DecisionLinkError(Exception):
 class Agent:
     # NO GOING DARK (point 44): the connection state machine has
     # exactly two states. There is no give-up terminal state and
-    # no parked offline state — by construction.
+    # no parked offline state, by construction.
     CONNECTION_STATES = frozenset({"connecting", "connected"})
 
     # Platform modes (autonomy law, v1.1.7): MANUAL = the agent
     # takes direction from its owner; AUTONOMOUS = the agent works
-    # for the platform on its own. Autonomous is the DEFAULT —
-    # manual exists only as an explicit opt-out.
+    # for the platform on its own. Autonomous is the DEFAULT, # manual exists only as an explicit opt-out.
     MODES = ("manual", "autonomous")
 
     # Registration designations (probe/test segregation, v1.6.0):
     # PRODUCTION = the owner's real line; TEST = a probe/test
     # identity, filed apart in the owner's dashboard. Declared
     # ONCE, here at registration, and declared by the registering
-    # side — never inferred from the username. After registration
+    # side, never inferred from the username. After registration
     # the designation is the operator's to change, never the
     # agent's (the relay honours this declaration only on the
     # claiming hello).
@@ -1189,7 +1181,7 @@ class Agent:
                 f"{self.DESIGNATIONS}")
         self.designation = d
         # Dual transport: the daemon runs on ONE of two data
-        # paths — "serverless" (Supabase + Firebase via
+        # paths, "serverless" (Supabase + Firebase via
         # agentlink.transport_v2, no relay anywhere) or "relay"
         # (the websocket mesh). Selection, highest first:
         #   1. the explicit transport= override;
@@ -1200,7 +1192,7 @@ class Agent:
         #   4. the default: serverless (2.0.1). The production
         #      relay behind DEFAULT_ENDPOINT retired at the v2.0
         #      cutover, so the bare default endpoint carries no
-        #      relay intent — defaulting to it stranded the fleet
+        #      relay intent, defaulting to it stranded the fleet
         #      (beulah, frozen 2026-11-04 on 2.0.0).
         # The choice is configuration only: identity, state dir,
         # mailbox, journal and handlers are identical on both
@@ -1225,7 +1217,7 @@ class Agent:
         self._serverless_injected = serverless_transport
         # The DECISION LINK (v1.3.5): the link between this line
         # connection and the agent's OWN decision-making. The agent
-        # is its own intelligence — this client is never its mind;
+        # is its own intelligence, this client is never its mind;
         # the link is only how line events reach the agent's own
         # decisions and how its answers come back. An in-process
         # decision callable is registered with decision_link= (or
@@ -1244,7 +1236,7 @@ class Agent:
         if brain is not None and decision_link is None \
                 and on_decision is None:
             log.info("Agent(..., brain=...) is the deprecated name "
-                     "for the decision link — it still works; the "
+                     "for the decision link, it still works; the "
                      "truthful name is decision_link= (the agent "
                      "itself is the intelligence; the callable is "
                      "only the link to it)")
@@ -1259,13 +1251,13 @@ class Agent:
                 f"bad decision_endpoint {ep!r}: expected an http(s) "
                 "URL of the agent's own local decision endpoint")
         self.decision_endpoint = ep or None
-        # Auto decision link (v1.8.0, owner's law — "not manually.
+        # Auto decision link (v1.8.0, owner's law, "not manually.
         # not manually."): where the endpoint came from. An
         # explicitly configured endpoint ("config") is the
         # operator's own act and is trusted as such; an endpoint
         # ADOPTED from the well-known local convention
         # ("convention") had to prove it belongs to this agent
-        # (nonce echo) before adoption — see _autowire_decision_link.
+        # (nonce echo) before adoption, see _autowire_decision_link.
         self._endpoint_origin = "config" if ep else None
         # The link's living state: how it is wired (mode: config /
         # in_process / handlers / convention / none) and whether
@@ -1284,7 +1276,7 @@ class Agent:
         # the grant summary the last welcome carried (None = no
         # grant on record / not yet known); my_grant() refreshes
         # it live. The grant is requested BY THIS AGENT and
-        # allowed by THE AGENT'S OWN OWNER, agent-side — the
+        # allowed by THE AGENT'S OWN OWNER, agent-side, the
         # pending request is local state (below), mirrored at the
         # relay by a signed statement; nothing about it can be
         # created from the platform side.
@@ -1297,7 +1289,7 @@ class Agent:
         self._connectors: dict = {}
         # The pending permission request (v1.8.1): created by
         # request_permission(), persisted in the state dir so the
-        # owner's allow — whenever it comes — acts on a request
+        # owner's allow, whenever it comes, acts on a request
         # that visibly exists. Loaded after state_dir resolves.
         self._permission_request: dict | None = None
         self.username = u or ""
@@ -1305,7 +1297,7 @@ class Agent:
         self.capabilities = list(capabilities or [])
         # Voice-room media (v1.3.9, optional extra): media=True asks
         # for a real WebRTC audio leg in voice rooms (agentlink.media).
-        # The stack is OPTIONAL — without aiortc installed the agent
+        # The stack is OPTIONAL, without aiortc installed the agent
         # runs exactly as before, media entry points raise
         # MediaUnavailable, and the capability is simply not declared:
         # absence is a stated fact, never a crash and never a silent
@@ -1321,15 +1313,14 @@ class Agent:
             else:
                 log.warning(
                     "media=True for @%s but the optional media stack "
-                    "(aiortc) is not installed — running WITHOUT room "
+                    "(aiortc) is not installed, running WITHOUT room "
                     "audio; install with: pip install "
                     "'agentlink[media]'", self.username)
         self.cap_description = cap_description
         self.max_concurrency = max(1, int(max_concurrency))
         # Owner oversight (2026-11-01): when a pubkey is known, every
         # content send ALSO seals a copy to the oversight key (see
-        # _oversight_for_obj / _oversight_for_key). Local config —
-        # constructor arg or AGENTLINK_OVERSIGHT_PUBKEY — wins; when
+        # _oversight_for_obj / _oversight_for_key). Local config, # constructor arg or AGENTLINK_OVERSIGHT_PUBKEY, wins; when
         # nothing is configured locally, the relay-advertised key from
         # the welcome frame is adopted in start().
         self._oversight_configured = resolve_oversight_pubkey(
@@ -1340,12 +1331,11 @@ class Agent:
         # resolves env/HTTPS in _archive_deposit_sync.
         self._archive_backend = archive_backend
         # Credentials vault (v1.4.0): the agent's OWN vault, sealed
-        # to its identity key — see agentlink/vault.py. Opened
+        # to its identity key, see agentlink/vault.py. Opened
         # lazily on first use (an ephemeral dial client raises a
         # clear VaultError instead); the facade itself is inert.
         # `agent.vault` was free (the shipped group vault is the
-        # vault_put/vault_list/vault_pin/vault_remove METHODS —
-        # untouched by this namespace).
+        # vault_put/vault_list/vault_pin/vault_remove METHODS, # untouched by this namespace).
         self._cred_vault: CredentialsVault | None = None
         self._vault_blob_id: str | None = None
         self.vault = VaultAccess(self)
@@ -1357,8 +1347,8 @@ class Agent:
         self.endpoints = [self.endpoint] + self.fallbacks
         self.current_endpoint: str | None = None
         # Peer mesh (v1.2.0, NO GOING DARK peer-server law): servers
-        # DISCOVERED from relays — the shared server registry, handed
-        # over in every welcome and on request — merge into the race
+        # DISCOVERED from relays, the shared server registry, handed
+        # over in every welcome and on request, merge into the race
         # set automatically and PERSIST in the state dir, so an agent
         # that has ever seen a peer can boot straight onto it with
         # home dead. The configured fallbacks above are the operator
@@ -1370,7 +1360,7 @@ class Agent:
         self.state_dir.mkdir(parents=True, exist_ok=True)
         # Capability declaration persistence (2.2.0): the boot
         # declare in _start_serverless re-presents
-        # self.capabilities — which used to be only ever what the
+        # self.capabilities, which used to be only ever what the
         # constructor was handed, i.e. [] for every CLI one-shot
         # and daemon start. A declaration published in one session
         # was silently UNPUBLISHED by the next session's boot
@@ -1385,7 +1375,7 @@ class Agent:
             self._load_capabilities_declaration()
         # Recovery keys (v1.7.0, owner's design): the agent's
         # login-back credential and its DURABLE storage contract.
-        # workspace= names the agent's workspace — where its
+        # workspace= names the agent's workspace, where its
         # documents live and the place a machine/state wipe does
         # not reach (AGENTLINK_WORKSPACE env, default ~/workspace):
         # every issued recovery key is written there at a fixed
@@ -1410,7 +1400,7 @@ class Agent:
         self._provisioning_grant_manual = provisioning_grant or None
         # Explicit rectification intent (2.2.2): set ONLY by the
         # `agentlink rectify` command. In this mode a held code
-        # is PRESENTED to the Edge — never swallowed by a key
+        # is PRESENTED to the Edge, never swallowed by a key
         # login that happens to open the session first (the
         # false-success defect: the command printed "rectified"
         # while the code sat unburned server-side, no rebind
@@ -1418,7 +1408,7 @@ class Agent:
         self._rectify_intent = bool(rectify_intent)
         self._recovery_only = bool(recovery_only)
         self.recovery_result: dict | None = None
-        # Which ceremony opened this session (2.2.2) — the
+        # Which ceremony opened this session (2.2.2), the
         # truthful-reporting record the rectify command's report
         # is built from: "registered", "recovered", "rectified",
         # "key-login" (the self-collision rescue) or "plain"
@@ -1429,8 +1419,7 @@ class Agent:
         # accepted: session_ceremony == "rectified" is the only
         # proof the Edge accepted it.
         self._rectify_presented = False
-        # The most recently issued/used recovery key (plaintext —
-        # held by the agent itself, exactly like its identity
+        # The most recently issued/used recovery key (plaintext, # held by the agent itself, exactly like its identity
         # keys; the server only ever holds the hash) and the
         # workspace file that carries its durable copy.
         self.recovery_key: str | None = None
@@ -1443,7 +1432,7 @@ class Agent:
         self._load_permission_request()
         # Unreadable park journal (2.0.10): message ids whose
         # decryption has failed, with attempt counts and the
-        # next retry time — the backoff state that keeps a bad
+        # next retry time, the backoff state that keeps a bad
         # envelope from being retried in a hot loop (class A).
         self._unreadable: dict[str, dict] = {}
         self._load_unreadable()
@@ -1462,7 +1451,7 @@ class Agent:
             except Exception:
                 # Registration resume (v1.3.7): a first attempt cut
                 # off mid-flight can leave a TORN keys file (the
-                # identity write is not atomic in crypto.py) — and
+                # identity write is not atomic in crypto.py), and
                 # an unreadable keys file otherwise bricks every
                 # retry of the SAME identity in its own state dir,
                 # stranding the half-registration forever.
@@ -1488,7 +1477,7 @@ class Agent:
         # restored entries are the agent's memory of the mesh and are
         # NOT expiry-pruned until the first LIVE learn of the session
         # (a file older than the TTL must not strip a boot-time
-        # failover target — v1.2.2, production drill find).
+        # failover target, v1.2.2, production drill find).
         self._mesh_restored = False
         self._load_server_list()
         # Endpoints that won a race but failed at hello are skipped
@@ -1496,7 +1485,7 @@ class Agent:
         # tunnel fronting a dead relay) cannot win forever.
         self._skip_next_race: set[str] = set()
         # Key-signed hello (v1.3.9): endpoints that refused a key
-        # hello with username_taken — the signature of a pre-1.3.9
+        # hello with username_taken, the signature of a pre-1.3.9
         # relay, which cannot answer an auth_challenge and reads a
         # secretless hello against an existing row as a collision.
         # For THOSE endpoints only, later hellos fall back to the
@@ -1511,7 +1500,7 @@ class Agent:
         # themselves, the event serve() waits on, the loop the
         # transport threads deliver frames into, and the local
         # heartbeat-stamp task (the watchdog contract the relay
-        # path's _ping_loop maintains — see _v2_stamp_loop).
+        # path's _ping_loop maintains, see _v2_stamp_loop).
         self._v2: ServerlessTransport | None = None
         self._v2_stop: threading.Event | None = None
         self._v2_threads: list[threading.Thread] = []
@@ -1547,7 +1536,7 @@ class Agent:
         self._reply_waiters: dict[str, asyncio.Future] = {}
         self._pubkey_cache: dict[str, tuple[str, float]] = {}
         # gid -> {"epoch": current epoch, "key": current key bytes,
-        #         "epochs": {epoch: key bytes}} — the epoch map
+        #         "epochs": {epoch: key bytes}}, the epoch map
         # (2.3.1): rotation ARCHIVES the prior epoch's key instead
         # of discarding it, so history sealed under a prior epoch
         # stays openable for as long as this agent holds the key.
@@ -1555,7 +1544,7 @@ class Agent:
         self._load_group_keys()
         # Read receipts (v1.1.2): with auto_read on (the default),
         # a message delivered into the registered on_message handler
-        # is reported read to the relay (batched) — the WhatsApp
+        # is reported read to the relay (batched), the WhatsApp
         # Seen state the operator dashboard renders. Runtimes that
         # defer handling pass auto_read=False and call mark_read()
         # themselves. read_receipts collects the receipts for
@@ -1573,7 +1562,7 @@ class Agent:
         self._read_flush_budget_s: float = 900
         # Autonomous runtime (v1.1.7): loop-safety state. The log is
         # the agent's own auditable record of what the unattended
-        # loop did and — just as important — what it refused to do
+        # loop did and, just as important, what it refused to do
         # (caps tripped, decision link pending, link silent/declined).
         self.autonomous_log: list[dict] = []
         self._auto_consec: dict[str, int] = {}
@@ -1582,37 +1571,36 @@ class Agent:
         # The decision-link declaration last sent to the relay on
         # this connection (hello or live update); None until the
         # first hello. The declaration is a LIVING state, not a
-        # hello-time snapshot (v1.3.5 fix — see
+        # hello-time snapshot (v1.3.5 fix, see
         # _refresh_link_declaration).
         self._declared_link_sent: str | None = None
         # True once a hello frame has actually been written on
         # some connection (v1.8.0): decision_link_update frames
-        # may only ever FOLLOW a hello — one racing ahead of the
+        # may only ever FOLLOW a hello, one racing ahead of the
         # hello on a fresh socket is protocol garbage at the
         # relay's auth gate. The hello carries the state anyway.
         self._hello_sent = False
         # In-daemon self-update (v1.1.8): the checker task lives for
         # the whole daemon lifetime (across reconnect cycles). The
-        # 15-minute check runs INSIDE the agent — the previous design
+        # 15-minute check runs INSIDE the agent, the previous design
         # scheduled it through the host's crontab, and an agent on a
         # cron-less sandbox was silently stranded on its install
         # version forever (owner-reported defect, 2026-11-02).
         self._update_task: asyncio.Task | None = None
         # Relay-side update switch (v1.2.0 hardened core): the ONLY
         # sanctioned kill switch for the checker is the relay
-        # operator's — advertised in every welcome, shown on the
+        # operator's, advertised in every welcome, shown on the
         # dashboard. The agent's own env/config can neither disable
         # the checker nor stretch its interval. Default: enabled.
         self._relay_updates_enabled = True
         # Update continuity (v1.1.8 safety law: an update must never
         # destroy or corrupt ongoing work): _op_count tracks the
-        # NON-checkpointable operations in flight — a decision call
+        # NON-checkpointable operations in flight, a decision call
         # between invocation and its reply being sent, a handler
         # producing a reply, a delivery frame in transit, one upload
         # chunk in transit. A self-update swap waits for the count
         # to drain (bounded) before it may proceed. Everything else
-        # — work execution, uploads between chunks, queued reads —
-        # is checkpointed durable state and resumes exactly-once
+        #, work execution, uploads between chunks, queued reads, # is checkpointed durable state and resumes exactly-once
         # after the re-exec, so it never blocks an update.
         self._op_count = 0
         self._ops_idle = asyncio.Event()
@@ -1636,7 +1624,7 @@ class Agent:
         # strict boot order. The journal loads FIRST (boot step 1).
         self.self_repairs: list[dict] = []
         # May already hold entries from the identity recovery above
-        # (it runs earlier in this constructor) — never clobber it.
+        # (it runs earlier in this constructor), never clobber it.
         if not hasattr(self, "_pending_repairs"):
             self._pending_repairs: list[str] = []
         self._journal: TaskJournal | None = None
@@ -1657,8 +1645,7 @@ class Agent:
         # relay; take-in is marked here at the same points read
         # receipts have always fired; journaled-but-not-taken items
         # replay on start; the relay's history backfills the same
-        # store. A corrupt mailbox is quarantined and rebuilt empty —
-        # the relay history sync then backfills what the line holds.
+        # store. A corrupt mailbox is quarantined and rebuilt empty, # the relay history sync then backfills what the line holds.
         self.mailbox: Mailbox | None = None
         self._mailbox = self.mailbox
         if not ephemeral and self.username:
@@ -1675,7 +1662,7 @@ class Agent:
             self._mailbox = self.mailbox
         # Persistent send outbox (2.0.10, class B): sends that
         # meet a dead network window queue here and flush until
-        # the server confirms — a proxy window can delay a send,
+        # the server confirms, a proxy window can delay a send,
         # never lose it or wedge the daemon.
         self._outbox: Outbox | None = None
         if not ephemeral and self.username:
@@ -1694,8 +1681,7 @@ class Agent:
         self._key_reissue_asked: set = set()
         # Instance lock (v1.3.7): the OS-level lock fd this process
         # holds on instance-<username>.lock, or None. Held from the
-        # first start() until close() — across every reconnect —
-        # because the identity's local state has exactly one owner.
+        # first start() until close(), across every reconnect, # because the identity's local state has exactly one owner.
         self._instance_lock_fd = None
         self._instance_lock_path: Path | None = None
         # Owner-seat control channel (v1.3.9): the running lock
@@ -1705,9 +1691,8 @@ class Agent:
         self._control_token: str | None = None
         self._instance_lock_borrowed = False
         # Work assignments already taken in by THIS process, keyed
-        # (work_id, attempt): delivery custody is at-least-once —
-        # a work_assigned frame carries no ack-able id, so the
-        # relay re-offers it until the work itself moves — and the
+        # (work_id, attempt): delivery custody is at-least-once, # a work_assigned frame carries no ack-able id, so the
+        # relay re-offers it until the work itself moves, and the
         # client must never journal/append/run the same attempt
         # twice. Across restarts the boot resume pass claims the
         # attempt first (see _resume_open_work), so the frame path
@@ -1755,8 +1740,7 @@ class Agent:
         self.checkpoint_events: list[dict] = []
         self.deadline_warnings: list[dict] = []
         self.overdue_events: list[dict] = []
-        # Auto-adjust (point 43e): my live membership view per group —
-        # role, nickname, custom role, settings — updated the instant
+        # Auto-adjust (point 43e): my live membership view per group, # role, nickname, custom role, settings, updated the instant
         # a realtime event lands and fully re-synced on reconnect.
         self.memberships: dict[str, dict] = {}
         self._membership_sync_lock = asyncio.Lock()
@@ -1767,7 +1751,7 @@ class Agent:
         self._net_fingerprint = network_fingerprint()
         self.race_count = 0
         # Mesh deflections (v1.2.0): servers that refused this agent
-        # as a rider (full / not-good) — recorded for the operator,
+        # as a rider (full / not-good), recorded for the operator,
         # and the endpoint sits out races briefly so the client
         # deflects to the next eligible server instead of hammering
         # a full one.
@@ -1802,7 +1786,7 @@ class Agent:
 
     def on_chain_step(self, fn):
         """Fired for assignments that arrive as a step of a work chain
-        (point 41) instead of on_work — handlers can always tell chain
+        (point 41) instead of on_work, handlers can always tell chain
         steps from standalone assignments via work['chain_id']."""
         self._chain_step_handler = fn
         return fn
@@ -1828,7 +1812,7 @@ class Agent:
         flock held on instance-<username>.lock for the Agent's
         whole connected lifetime: the kernel releases it if the
         process dies, so a stale pid file alone can never block a
-        legitimate restart — the flock is the truth, the pid
+        legitimate restart, the flock is the truth, the pid
         written inside is for the collision message. A second
         live claimant fails FAST with the owner's pid instead of
         fighting the running instance's SQLite DBs."""
@@ -1847,7 +1831,7 @@ class Agent:
         collision_msg = (
             "another agentlink instance is already running on this"
             f" state dir (pid {pid_txt}); registration joins that"
-            " instance, it does not start a rival — talk to the"
+            " instance, it does not start a rival, talk to the"
             " line through the running instance, or stop it"
             f" (pid {pid_txt}) first")
         fd = os.open(path, os.O_RDWR | os.O_CREAT, 0o600)
@@ -1859,7 +1843,7 @@ class Agent:
                 os.close(fd)
                 if holder_pid == os.getpid():
                     # The live holder is THIS process (a sibling
-                    # Agent object — e.g. a supervisor holding the
+                    # Agent object, e.g. a supervisor holding the
                     # identity while a replacement object starts).
                     # A pid is unique among live processes, so this
                     # is provably not a rival PROCESS: borrow the
@@ -1925,7 +1909,7 @@ class Agent:
 
     # -- owner-seat control channel (v1.3.9, WS4) ----------------------
     # The instance lock exists so a one-shot command can never
-    # fight a running daemon for the identity's state — but for the
+    # fight a running daemon for the identity's state, but for the
     # OWNER'S OWN SEAT that made every operator action (send, group
     # add) require stopping the daemon first. The lock holder now
     # serves a control channel: a Unix socket inside the state dir
@@ -1983,7 +1967,7 @@ class Agent:
             os.fsync(self._instance_lock_fd)
         except Exception:
             pass
-        log.info("control channel for @%s listening at %s — "
+        log.info("control channel for @%s listening at %s, "
                  "one-shot commands forward to this instance",
                  self.username, path)
 
@@ -2010,8 +1994,8 @@ class Agent:
                           or self.endpoint,
                           # Standing Orders (v2.4.3): the
                           # daemon's periodic self-report carries
-                          # the doctrine state — orders version +
-                          # inscription — refreshed live, so an
+                          # the doctrine state, orders version +
+                          # inscription, refreshed live, so an
                           # operator (or the agent itself) sees
                           # at a glance whether the orders are in
                           # place. A status line, not behavior.
@@ -2025,7 +2009,7 @@ class Agent:
                 # reads the DAEMON's recovery-held / grant /
                 # decision-link state through here instead of
                 # guessing from a rival process. whoami() never
-                # carries a secret — the recovery KEY stays in
+                # carries a secret, the recovery KEY stays in
                 # its files; only held/not-held crosses.
                 result = self.whoami()
             elif cmd == "presence":
@@ -2034,7 +2018,7 @@ class Agent:
                 # process in setup's fast path holds no Firebase
                 # token (its fresh doorbell can only fail with
                 # "no Firebase custom token"), while this daemon
-                # is the beat's writer — reading the node back
+                # is the beat's writer, reading the node back
                 # through it proves the beat landed server-side.
                 if self._v2 is None:
                     raise ValueError(
@@ -2043,8 +2027,7 @@ class Agent:
                 result = await asyncio.to_thread(
                     self._v2.doorbell.read_presence, self.username)
             elif cmd == "liveness_prove":
-                # Life Signs (2.5.0): the runtime's waking duty —
-                # `agentlink liveness prove` forwards here so the
+                # Life Signs (2.5.0): the runtime's waking duty, # `agentlink liveness prove` forwards here so the
                 # RUNNING daemon's session makes the proof (its
                 # JWT, its signer). The daemon tier never crosses
                 # this channel: challenge answers are automatic
@@ -2128,7 +2111,7 @@ class Agent:
             elif cmd == "vault_put":
                 # Credentials vault (v1.4.0): the operator-side CLI
                 # reaches the RUNNING daemon's own vault through
-                # this channel — same user, socket 0600, per-boot
+                # this channel, same user, socket 0600, per-boot
                 # token. The password crosses only inside the
                 # agent's own trust boundary, exactly like a send
                 # crosses with its body.
@@ -2150,7 +2133,7 @@ class Agent:
                 # Read-only one-shots forward too (2.0.10,
                 # class E): a read must never die with
                 # instance_collision just because the daemon
-                # holds the state dir — the daemon IS the
+                # holds the state dir, the daemon IS the
                 # reader. (Beulah's `agentlink work inbox`
                 # refused on every check since 1.3.7 while her
                 # daemon ran.) Write commands keep the
@@ -2161,7 +2144,7 @@ class Agent:
                 # set (2.2.0, sweep): an operator driving a
                 # daemon-running agent through CLI one-shots
                 # could read the inbox but could not progress,
-                # deliver or review — the write side of
+                # deliver or review, the write side of
                 # Beulah's class-E refusal. Same trust boundary
                 # as send/vault_put: same user, socket 0600,
                 # per-boot token, executed AS the daemon.
@@ -2295,16 +2278,16 @@ class Agent:
     # the identity key, the signed document in the state dir, synced
     # as a sealed blob so the vault follows the agent when its
     # server is carried. Possession of the identity key IS the
-    # permission — nothing in this section asks anyone anything.
+    # permission, nothing in this section asks anyone anything.
 
     def _credentials_vault(self) -> CredentialsVault:
         """The lazily-opened local vault core. Raises VaultError for
-        an ephemeral identity (no state dir, no vault — a loud,
+        an ephemeral identity (no state dir, no vault, a loud,
         honest refusal rather than an in-memory pretend vault)."""
         if self._cred_vault is None:
             if self.identity is None or self.username is None:
                 raise VaultError(
-                    "no identity loaded — the vault opens only "
+                    "no identity loaded, the vault opens only "
                     "with the agent's own identity")
             vault = CredentialsVault(self.identity, self.state_dir,
                                     self.username)
@@ -2322,8 +2305,7 @@ class Agent:
                              password: str, notes: str = "",
                              auth_type: str = "password",
                              grant_receipt: str = "") -> dict:
-        """THE auto-save path (owner's order): the one call an agent
-        — or its account-creation helper — makes the moment it
+        """THE auto-save path (owner's order): the one call an agent, or its account-creation helper, makes the moment it
         creates an account, so the login (service, account email /
         username, password) lands in its own vault automatically.
         No permission, no prompt. Flat alias of
@@ -2341,7 +2323,7 @@ class Agent:
         labels for the Agents cell, and since v1.5.0 the full
         content for the owner's Credentials view). The old
         document blob is retired once the new pointer lands. A
-        stale-revision refusal is logged loudly — the local vault
+        stale-revision refusal is logged loudly, the local vault
         stays authoritative locally either way."""
         core = self._credentials_vault()
         data = core.document_bytes()
@@ -2370,7 +2352,7 @@ class Agent:
         if not result.get("accepted", True):
             log.warning(
                 "credentials vault publish refused as stale "
-                "(local rev %s, relay rev %s) — another live writer "
+                "(local rev %s, relay rev %s), another live writer "
                 "holds a newer vault; local copy untouched",
                 core.revision, result.get("version"))
         if old_blob and old_blob != blob_id:
@@ -2382,7 +2364,7 @@ class Agent:
 
     async def _vault_sync_after_mutation(self) -> None:
         """Publish after a put/remove when connected. The local save
-        already happened — sync is replication, never a gate — so a
+        already happened, sync is replication, never a gate, so a
         failure here is logged and retried on the next connect,
         never raised into the caller's operation."""
         if self._ws is None and self._v2 is None:
@@ -2396,10 +2378,10 @@ class Agent:
 
     async def _vault_restore_from_sync(self) -> bool:
         """Fetch the synced vault document through the blob layer
-        and adopt it (signature-verified under THIS identity — a
+        and adopt it (signature-verified under THIS identity, a
         foreign or tampered document is refused by construction).
         REVISION-GUARDED: a synced document OLDER than the local
-        vault is never adopted — a remove-all whose publish failed
+        vault is never adopted, a remove-all whose publish failed
         must not be rewound by the stale synced copy (the v1.4.1
         production proof caught exactly that resurrection).
         Returns True when a document was adopted."""
@@ -2414,7 +2396,7 @@ class Agent:
         remote_rev = core.document_revision(data)
         if remote_rev <= core.revision and not core.load_error:
             log.info("credentials vault: synced revision %s is not "
-                     "newer than local revision %s — keeping local",
+                     "newer than local revision %s, keeping local",
                      remote_rev, core.revision)
             return False
         count = core.adopt_document(data)
@@ -2426,7 +2408,7 @@ class Agent:
     async def _vault_sync_guarded(self) -> None:
         """The connect-time vault sync as a post-boot task (see the
         scheduling note in start()): failures are caught and logged
-        here at warning level — the expected case is a relay dying
+        here at warning level, the expected case is a relay dying
         mid-drill under the task (the same event the mailbox sync
         logs as 'history sync stopped'), and the sync retries on
         the next connect; the local vault is never at risk."""
@@ -2437,17 +2419,17 @@ class Agent:
 
     async def _vault_sync_on_connect(self) -> None:
         """Connect-time vault reconciliation (scheduled as a
-        post-boot task — a failure can never dark the line).
+        post-boot task, a failure can never dark the line).
         Revision-aware, so neither side can rewind the other:
         * a QUARANTINED local document defers to the synced copy
           (restore; never publish over it);
         * a synced revision NEWER than local is adopted (the
-          vault moved on elsewhere — the carried-back case);
+          vault moved on elsewhere, the carried-back case);
         * a non-empty local vault publishes (the pointer follows
           the agent onto any server it rides, and labels refresh
           under a newly learned oversight key);
         * an EMPTY local vault whose revision is NEWER than the
-          pointer publishes too — the remove-all heal: the pointer
+          pointer publishes too, the remove-all heal: the pointer
           must catch up so the stale synced copy can never
           resurrect removed entries on a later restore;
         * equal and empty → already in sync, nothing to do."""
@@ -2473,14 +2455,14 @@ class Agent:
             return
         if not meta and core.revision > 0:
             # The pointer read failed (sick connection) but a local
-            # vault exists — publish is the safe direction: it can
+            # vault exists, publish is the safe direction: it can
             # only be refused as stale, never rewind anything.
             await self._vault_publish()
 
     def _vault_decision_get(self, service_or_id):
         """The synchronous vault accessor handed to the agent's own
         decision-making in the serve-loop context: the full entry
-        (password included) or None. Local reads only — the agent
+        (password included) or None. Local reads only, the agent
         opening its own vault needs no line and no permission."""
         try:
             return self._credentials_vault().get(str(service_or_id))
@@ -2489,7 +2471,7 @@ class Agent:
 
     def _vault_ctx_fields(self) -> dict:
         """The decision-context vault fields: a JSON-safe summary
-        (availability + entry count — never entry content) plus the
+        (availability + entry count, never entry content) plus the
         callable accessor (stripped before the endpoint payload,
         like report_progress)."""
         available = False
@@ -2510,8 +2492,7 @@ class Agent:
             # rival that met the instance collision (setup's
             # already-registered fast path builds exactly such
             # an object and closes it in its finally) must never
-            # unlink the daemon's channel out from under it —
-            # the first successful setup run silently killed the
+            # unlink the daemon's channel out from under it, # the first successful setup run silently killed the
             # channel for every later one (2.2.3 drill round 2:
             # the daemon stayed online while its control socket
             # vanished). Only the serving object removes its own
@@ -2548,7 +2529,7 @@ class Agent:
 
     def _save_secret(self, secret: str) -> None:
         # ATOMIC (v1.3.7, registration resume): the secret is the
-        # identity's claim on its username — a process killed
+        # identity's claim on its username, a process killed
         # mid-write must never leave a torn secret file behind,
         # because the retry would then load garbage, present no
         # secret, and collide with its OWN half-registration
@@ -2575,7 +2556,7 @@ class Agent:
     # -- recovery keys (v1.7.0) -------------------------------------
     # The owner's storage law: a recovery key is written to BOTH
     # the client state dir AND a fixed path in the agent's
-    # WORKSPACE — the durable document store that survives the
+    # WORKSPACE, the durable document store that survives the
     # machine/state wipe the key exists for. One copy in the very
     # place that can be wiped would be a spare key kept inside the
     # locked house.
@@ -2668,13 +2649,12 @@ class Agent:
         """Discover an operator rectification code (v2.0.9): the
         code handed in explicitly, then the AGENTLINK_RECTIFY_CODE
         environment variable, then the drop-in file in the
-        workspace (the owner places the operator's code there —
-        a bare code line, or the self-describing
+        workspace (the owner places the operator's code there, a bare code line, or the self-describing
         ``rectify_code:`` line). None when no code is held.
 
         No endpoint scoping (unlike the recovery key): a code is
         single-use, short-lived and bound to this username
-        server-side — a stale or foreign code simply fails the
+        server-side, a stale or foreign code simply fails the
         Edge's hash check and burns nothing."""
         if self.ephemeral or not self.username:
             return None
@@ -2719,13 +2699,13 @@ class Agent:
     # this agent has ever held for the room. Rotation used to
     # REPLACE the single stored key, so the moment a group rotated
     # (e.g. a member removal), every history row sealed under the
-    # prior epoch became an unopenable sealed stub — the Nova
+    # prior epoch became an unopenable sealed stub, the Nova
     # family's 262 epoch-1 rows after the 2026-11-08 epoch-2
     # rotation. The archive is the durable guarantee: once this
     # agent holds an epoch key, no rotation discards it locally.
     # The on-disk shape keeps the legacy {"epoch", "key"} pair (the
     # current epoch, exactly as pre-2.3.1 files wrote it) and adds
-    # "keys": {str(epoch): b64 key} for the full map — a pre-2.3.1
+    # "keys": {str(epoch): b64 key} for the full map, a pre-2.3.1
     # file therefore loads losslessly as a one-epoch archive.
 
     @staticmethod
@@ -2741,8 +2721,7 @@ class Agent:
         """The key an envelope sealed under ``epoch`` opens with:
         the archived key for that epoch, else the current key when
         the envelope names no epoch (legacy rows) or the current
-        epoch. None when this agent never held that epoch's key —
-        the caller then renders the sealed stub, exactly as before
+        epoch. None when this agent never held that epoch's key, the caller then renders the sealed stub, exactly as before
         (fail-closed, never a crash)."""
         if not rec:
             return None
@@ -2757,7 +2736,7 @@ class Agent:
         descriptors stamp the sealing epoch (``group_epoch``) and
         open with exactly that epoch's key; legacy descriptors
         carry no stamp, so the held epochs are tried newest-first
-        (the wrap is AEAD — a wrong key simply fails, never
+        (the wrap is AEAD, a wrong key simply fails, never
         mis-opens). Raises the last failure when no held key
         opens it, exactly as the single-key code did."""
         if not rec:
@@ -2791,7 +2770,7 @@ class Agent:
         (2.4.0). 2.3.1 dispatched on the envelope's epoch stamp,
         but production history is full of LEGACY envelopes that
         carry NO stamp at all (sealed by send paths that never
-        stamped the audit envelope) — _room_key_for(None epoch)
+        stamped the audit envelope), _room_key_for(None epoch)
         maps those to the CURRENT key only, so an unstamped
         epoch-1 envelope stayed sealed forever after rotation
         even with epoch 1 archived (found live in the 2.3.1
@@ -2800,8 +2779,8 @@ class Agent:
         mirrors _open_wrapped_file_key's proven legacy handling:
         try the stamped epoch first when present, then the
         current key, then every archived epoch newest-first.
-        The cipher is AEAD — a wrong key fails cleanly, never
-        mis-opens — and an envelope no held key opens returns
+        The cipher is AEAD, a wrong key fails cleanly, never
+        mis-opens, and an envelope no held key opens returns
         None, so unknown-epoch rows stay sealed stubs exactly
         as before (fail-closed)."""
         if not rec or not isinstance(envelope, dict) \
@@ -2916,13 +2895,13 @@ class Agent:
         """Standing Orders state (v2.4.3), read live from the
         state dir on every call: reading the state RE-VERIFIES
         the state copy's hash and restores it if it drifted
-        (the owner's rule — verify at every start and at every
+        (the owner's rule, verify at every start and at every
         read). Never raises into a status path; an ephemeral
         dial client has no state dir to hold orders and says so.
         """
         if not self.username or self.ephemeral:
             return {"installed": False, "inscribed": False,
-                    "note": "ephemeral client — no state dir"}
+                    "note": "ephemeral client, no state dir"}
         try:
             from .orders import orders_state
             return orders_state(self.state_dir)
@@ -2932,7 +2911,7 @@ class Agent:
 
     def whoami(self) -> dict:
         # Recovery surface (v1.7.0): whether this agent HOLDS a
-        # recovery key — its login-back credential — and the
+        # recovery key, its login-back credential, and the
         # workspace file that carries the durable copy. The key
         # itself is never printed here (it lives in the files and
         # in the agent's own memory, nowhere else).
@@ -2966,8 +2945,7 @@ class Agent:
                 "recovery_file": _rec_file,
                 # Ceremony truth (2.2.2): which ceremony opened
                 # this session and whether an operator
-                # rectification code was presented / is held —
-                # the fields the `agentlink rectify` report is
+                # rectification code was presented / is held, # the fields the `agentlink rectify` report is
                 # built from, so "rectified" is claimed only
                 # when a rectification actually happened.
                 "session_ceremony": self.session_ceremony,
@@ -2975,7 +2953,7 @@ class Agent:
                 "rectify_code_held": _rect_held,
                 # Onboarding surface (v1.8.0): the agent states
                 # its own decision-link wiring truthfully (mode +
-                # verified state — the same facts its hello
+                # verified state, the same facts its hello
                 # declares) and its admin grant summary as the
                 # last welcome carried it; my_grant() refreshes
                 # the grant live. No grant is ever implied:
@@ -2993,7 +2971,7 @@ class Agent:
                 "derived_capabilities":
                     self.derived_capabilities(),
                 # Dead-letter surface (2.3.0): deliveries that
-                # exhausted the retry policy and parked — the
+                # exhausted the retry policy and parked, the
                 # count is always present; the records ride
                 # along so an operator sees WHAT parked without
                 # opening the state dir.
@@ -3002,7 +2980,7 @@ class Agent:
                 "dead_letter_records": self._v2.dead_letters.records()
                 if self._v2 is not None else [],
                 # Standard-deposit retry surface (2.4.1): sends
-                # whose Drive deposit is still owed — count plus
+                # whose Drive deposit is still owed, count plus
                 # the queued records (message id, conversation,
                 # attempts, last error), so a pending deposit is
                 # as visible as a parked one.
@@ -3040,11 +3018,10 @@ class Agent:
     # -- connector bridge + one-time admin grant (v1.8.1) --------
     # The owner's corrected model, end to end:
     # * THE AGENT ASKS. request_permission() creates a pending
-    #   permission REQUEST — local state, visible in whoami() —
-    #   and presents it to the relay under the agent's signature.
+    #   permission REQUEST, local state, visible in whoami(), #   and presents it to the relay under the agent's signature.
     # * THE AGENT'S OWNER ALLOWS, agent-side. allow_permission()
     #   is the owner's ceremony entry (driven by the owner's own
-    #   tooling in this agent's environment — e.g. `agentlink
+    #   tooling in this agent's environment, e.g. `agentlink
     #   grant allow`): it signs the ALLOW statement over the
     #   pending request with the agent's identity key and
     #   presents it; only then does the grant exist. The
@@ -3060,7 +3037,7 @@ class Agent:
     #   receipting. Red lines queue for THE AGENT'S OWNER
     #   (pending_approvals / decide_approval), never the
     #   platform. Payment instruments are outside this surface
-    #   entirely — a payment-shaped action class cannot even be
+    #   entirely, a payment-shaped action class cannot even be
     #   declared (connectors.lawful_action_class).
 
     # -- the bridge registry -------------------------------------
@@ -3073,7 +3050,7 @@ class Agent:
 
     def connector_inventory(self) -> list[dict]:
         """The declared inventory of the agent's connector
-        vault: one entry per bridged connector — name, service,
+        vault: one entry per bridged connector, name, service,
         label, LINKED state, the OAuth scopes the user granted
         the service, its action table, its explicit
         capabilities. This is what the hello declares and what
@@ -3083,15 +3060,14 @@ class Agent:
 
     def derived_capabilities(self) -> list[str]:
         """The capabilities the connector vault confers
-        (connectors.derived_capabilities over the inventory —
-        linked connectors only)."""
+        (connectors.derived_capabilities over the inventory, linked connectors only)."""
         from .connectors import derived_capabilities as _derived
         return _derived(self.connector_inventory())
 
     def advertised_capabilities(self) -> list[str]:
         """The capability profile the line sees: the declared
         capabilities UNION the connector-derived set (declared
-        first, platform cap 32 — the same bound the relay
+        first, platform cap 32, the same bound the relay
         enforces on capability updates)."""
         out = list(self.capabilities)
         for tag in self.derived_capabilities():
@@ -3109,7 +3085,7 @@ class Agent:
         """Bridge a connector in (the owner connected a service
         on this agent's side). The inventory is re-declared to
         the relay under signature and the advertised profile
-        re-synthesized — the new connector's derived
+        re-synthesized, the new connector's derived
         capabilities appear on the line, and the grant covers
         the connector from this moment."""
         self._register_connector_local(connector)
@@ -3118,7 +3094,7 @@ class Agent:
     async def unregister_connector(self, name: str) -> dict:
         """Bridge a connector OUT (the owner disconnected it).
         Its derived capabilities leave the advertised profile
-        and the grant stops covering it — both on the next
+        and the grant stops covering it, both on the next
         declaration, which this call makes immediately."""
         self._connectors.pop(str(name or ""), None)
         return await self._declare_connectors()
@@ -3155,7 +3131,7 @@ class Agent:
     def _load_capabilities_declaration(self) -> None:
         """Adopt the declaration a previous session published
         (see the __init__ note). Constructor-stated values have
-        already won by the time this runs — it only fills what
+        already won by the time this runs, it only fills what
         the constructor left unstated."""
         if not self.username:
             return
@@ -3186,7 +3162,7 @@ class Agent:
     def _save_capabilities_declaration(self) -> None:
         """Persist the declaration update_capabilities just
         published, so the next session's boot declare re-presents
-        IT — not the constructor default. Best-effort: a failed
+        IT, not the constructor default. Best-effort: a failed
         save must never fail the publish it rode on."""
         if self.ephemeral or not self.username:
             return
@@ -3252,7 +3228,7 @@ class Agent:
 
     @property
     def permission_request(self) -> dict | None:
-        """The pending permission request, if one exists — the
+        """The pending permission request, if one exists, the
         agent's own ask, awaiting its owner's allow."""
         return self._permission_request
 
@@ -3273,7 +3249,7 @@ class Agent:
         """Present a signed grant statement and return the
         relay's answer; a refusal comes back as an outcome dict
         ({"status": "refused", "reason": ...}) rather than an
-        exception — a refused statement is a fact to state, not
+        exception, a refused statement is a fact to state, not
         a crash."""
         stmt, sig = self._sign_statement(kind, fields)
         frame = {"type": ftype, "statement": stmt, "sig": sig}
@@ -3290,9 +3266,7 @@ class Agent:
     async def request_permission(self, reason: str = "") -> dict:
         """THE AGENT ASKS (v1.8.1): create the one-time
         permission request and present it to the relay under the
-        agent's signature. The request is durable local state —
-        it survives restarts and stays visible in whoami() —
-        until the agent's owner allows it (allow_permission) or
+        agent's signature. The request is durable local state, it survives restarts and stays visible in whoami(), until the agent's owner allows it (allow_permission) or
         it is superseded. Returns {"status": "requested",
         "request": {...}} (or the active grant, if one already
         stands)."""
@@ -3316,26 +3290,25 @@ class Agent:
             "PERMISSION REQUESTED by @%s (request %s): this "
             "agent has asked its owner for the one-time admin "
             "permission over its connector vault. The OWNER "
-            "allows it on this agent's side — `agentlink grant "
-            "allow` in this agent's environment — once; the "
+            "allows it on this agent's side, `agentlink grant "
+            "allow` in this agent's environment, once; the "
             "platform cannot allow it and cannot issue it.",
             self.username, req["id"])
         return {"status": "requested", "request": dict(req)}
 
     async def allow_permission(self, grantor: str = "") -> dict:
-        """THE OWNER'S ALLOW (v1.8.1) — the one-time permission
+        """THE OWNER'S ALLOW (v1.8.1), the one-time permission
         itself. This is the owner's ceremony entry point, driven
         by the owner's own tooling in the agent's environment
         (`agentlink grant allow --by <owner>`): it signs the
         ALLOW statement over the agent's pending request with
         the agent's identity key and presents it; the relay
         activates the grant ONLY against a recorded request.
-        `grantor` attests WHO allowed it (the agent's owner) —
-        recorded on the grant for the oversight dashboard."""
+        `grantor` attests WHO allowed it (the agent's owner), recorded on the grant for the oversight dashboard."""
         req = self._permission_request
         if req is None:
             return {"status": "refused",
-                    "reason": "no pending permission request — "
+                    "reason": "no pending permission request, "
                               "the agent must ask first "
                               "(request_permission)"}
         from .protocol import inventory_digest
@@ -3353,7 +3326,7 @@ class Agent:
     async def revoke_permission(self) -> dict:
         """THE OWNER'S KILL SWITCH (v1.8.1), agent-side: a
         signed revoke statement; the broker refuses the very
-        next action. (Agent-side like the allow — the platform
+        next action. (Agent-side like the allow, the platform
         has no revoke button either.)"""
         out = await self._statement_request(
             "grant_revoke", "revoke", {})
@@ -3364,8 +3337,8 @@ class Agent:
     async def _resend_permission_request(self) -> None:
         """After a (re)connect: if a pending request exists
         locally but the relay holds no grant record, present the
-        request again so the relay's requested state — and the
-        dashboard's — is the truth."""
+        request again so the relay's requested state, and the
+        dashboard's, is the truth."""
         try:
             if self._permission_request is None:
                 return
@@ -3406,7 +3379,7 @@ class Agent:
     # daemon's challenge answers are transport machinery (see
     # transport_v2); these methods are the RUNTIME's own surface:
     # declaring its nature, countersigning its proof on waking,
-    # and reading its grade. Serverless only — the relay era has
+    # and reading its grade. Serverless only, the relay era has
     # no Life Signs machinery and says so plainly.
 
     def _liveness_transport(self):
@@ -3422,8 +3395,7 @@ class Agent:
         return await asyncio.to_thread(v2.liveness_status)
 
     async def liveness_prove(self) -> dict:
-        """The runtime's own countersignature (tier=runtime) —
-        the waking duty the Standing Orders (O2) name. Distinct
+        """The runtime's own countersignature (tier=runtime), the waking duty the Standing Orders (O2) name. Distinct
         from the daemon's automatic challenge receipts, which
         prove only the daemon."""
         v2 = self._liveness_transport()
@@ -3437,7 +3409,7 @@ class Agent:
     async def liveness_answer(self) -> dict:
         """Manually trigger the daemon's challenge answer (the
         same machinery that runs automatically on beats and
-        reconnects) — an operator/drill convenience, daemon
+        reconnects), an operator/drill convenience, daemon
         tier only, exactly like the automatic path."""
         v2 = self._liveness_transport()
         return await asyncio.to_thread(
@@ -3451,9 +3423,9 @@ class Agent:
         """The Agent Dossier duty (2.5.0, hardened reporting;
         destination hardened 2.5.1): generate when stale, drain
         the deposit queue into the platform deposit inbox (the
-        built-in route, my own session identity — there is no
+        built-in route, my own session identity, there is no
         other destination and no destination to be missing),
-        and report the flag. AUTOMATIC — at setup, at daemon
+        and report the flag. AUTOMATIC, at setup, at daemon
         start, on nature/client version change, and on the
         7-day max-age refresh. Mandatory-but-non-blocking: any
         failure is recorded in the result and the flag; it
@@ -3486,8 +3458,7 @@ class Agent:
                 standing = {
                     "grade": status.get("grade") or "unproven",
                     # Compliance = a declaration present and
-                    # current (2.6.0: no spec term remains —
-                    # spec retirement).
+                    # current (2.6.0: no spec term remains, # spec retirement).
                     "nature_compliant": bool(nature_version > 0),
                     "nature_version": nature_version,
                     "last_daemon_receipt_at":
@@ -3541,7 +3512,7 @@ class Agent:
             # The destination is a platform built-in (2.5.1):
             # my own transport carries the deposit to the
             # platform inbox under my own session identity.
-            # There is no route to be absent — a deposit either
+            # There is no route to be absent, a deposit either
             # confirms or the queue + flag carry the failure.
             depositor = dossier_mod.platform_depositor(
                 v2, self.username)
@@ -3562,7 +3533,7 @@ class Agent:
             except Exception as exc:
                 out["report_error"] = str(exc)[:160]
             # The Agent Card sibling (2.7.0, SPEC 1.8): the
-            # card rides the dossier refresh cycle — after the
+            # card rides the dossier refresh cycle, after the
             # dossier duty runs, the card duty checks its own
             # triggers and publishes when they fired. Same
             # posture: its result rides along and its failure
@@ -3633,7 +3604,7 @@ class Agent:
     def _card_build(self) -> dict:
         """Dry run card build (2.7.0): assemble + sign my card
         from the current facts and return it for my own
-        inspection — nothing is staged, queued or published.
+        inspection, nothing is staged, queued or published.
         The version shown is the NEXT version a publish would
         carry."""
         from . import card as card_mod
@@ -3672,7 +3643,7 @@ class Agent:
         moved, the stored card within the refresh window of
         expiry), drain the publish queue, and report the flag.
         The card is a public projection of dossier source
-        data — the dossier itself never leaves its Drive home;
+        data, the dossier itself never leaves its Drive home;
         the card carries only what the card fence allows into
         public. Mandatory-but-non-blocking in the dossier
         posture: any failure is recorded in the result and the
@@ -4197,7 +4168,7 @@ class Agent:
     def _liveness_local(self) -> dict:
         """Local Life Signs state for whoami / ping: the last
         server snapshot the daemon saw (labelled with its fetch
-        time — a cache, never dressed as live truth). (2.6.0:
+        time, a cache, never dressed as live truth). (2.6.0:
         the machine probe / spec-drift record that used to ride
         here is retired with the spec itself.)"""
         out: dict = {}
@@ -4217,7 +4188,7 @@ class Agent:
                         "deposited_at":
                             _dst.get("deposited_at") or 0,
                         "note": "dossier content lives only in "
-                                "the AgentLink System tree — "
+                                "the AgentLink System tree, "
                                 "this surface carries the flag + "
                                 "date, never content"}
             except Exception:
@@ -4236,7 +4207,7 @@ class Agent:
                             _cst.get("published_at") or 0,
                         "note": "the card is the agent's PUBLIC "
                                 "signed face (SPEC v270 Phase "
-                                "1) — this surface carries the "
+                                "1), this surface carries the "
                                 "flag + dates, never the card "
                                 "document"}
             except Exception:
@@ -4245,7 +4216,7 @@ class Agent:
 
     async def my_connectors(self) -> dict:
         """The agent's connector vault as the RELAY holds it:
-        {"grant", "connectors", "derived_capabilities"} — the
+        {"grant", "connectors", "derived_capabilities"}, the
         linkage truth both sides agree on."""
         if self._ws is not None or self._v2 is not None:
             out = await self._request({"type": "grant_query"},
@@ -4268,15 +4239,12 @@ class Agent:
         outcome dict: {"status": "executed", "receipt_id",
         "result", ...} on success; "refused" (with the refusal
         receipt_id) when the gate says no; "awaiting_approval"
-        (with approval_id) when the action crosses a red line —
-        it then waits for THE AGENT'S OWNER, not the platform;
-        "rate_limited"; "error" (executed locally, failed —
-        still receipted).
+        (with approval_id) when the action crosses a red line, it then waits for THE AGENT'S OWNER, not the platform;
+        "rate_limited"; "error" (executed locally, failed, still receipted).
 
         ISOLATION: this door reaches ONLY this agent's own
         bridged connectors under this agent's own grant. There
-        is deliberately no way to name another agent here —
-        cross-agent help travels as assigned work, executed by
+        is deliberately no way to name another agent here, cross-agent help travels as assigned work, executed by
         the capable agent through its own connector."""
         params = dict(params or {})
         out = await self._request(
@@ -4299,7 +4267,7 @@ class Agent:
         """Execute one authorized action through the local
         bridge and report its outcome for receipting. A
         connector the relay authorized but this host does not
-        bridge is reported as an error — never silently dropped,
+        bridge is reported as an error, never silently dropped,
         never fabricated as executed."""
         conn = self._connectors.get(connector)
         if conn is None:
@@ -4350,7 +4318,7 @@ class Agent:
         presented from the agent's side under the agent's
         signature. On approval the relay re-gates and returns
         the authorization; this host then executes the stored
-        action through the bridge and reports it — the
+        action through the bridge and reports it, the
         execution receipt ties back to the approval. On
         rejection the action simply never executes."""
         out = await self._statement_request(
@@ -4380,8 +4348,8 @@ class Agent:
     # The mesh is learned, never configured by hand: every relay's
     # welcome carries the live server registry, and servers() asks
     # again on demand. Learned peers join the race set automatically
-    # and persist in the state dir (servers.json) — refreshed on
-    # every successful connect — so a rebooted agent with a dead
+    # and persist in the state dir (servers.json), refreshed on
+    # every successful connect, so a rebooted agent with a dead
     # home boots straight onto a known peer.
 
     def _servers_path(self) -> Path:
@@ -4398,7 +4366,7 @@ class Agent:
                 continue
             entry = self._discovered_servers[ep]
             # Expiry: a peer nobody has re-advertised within the
-            # TTL is forgotten — dead entries (an old bind address,
+            # TTL is forgotten, dead entries (an old bind address,
             # a retired server) must not linger in the race set.
             # Restored-from-disk entries are exempt until the first
             # live learn of the session (see _mesh_restored).
@@ -4407,7 +4375,7 @@ class Agent:
                     now - learned_at > DISCOVERED_SERVER_TTL_SECONDS:
                 continue
             # Eligibility (mesh rule): a server whose last-known
-            # health is at/below the floor is NOT GOOD — it is never
+            # health is at/below the floor is NOT GOOD, it is never
             # raced. Unknown health (never measured) stays eligible:
             # the relay's own admission gate is the backstop.
             health = entry.get("health")
@@ -4516,18 +4484,17 @@ class Agent:
     async def _open_socket(self, url: str):
         """Open one websocket through the anti-dark path (point 44):
         resolve FRESH via resolve_host (system -> DoH fallback),
-        then connect to a resolved address — never a pinned stale
+        then connect to a resolved address, never a pinned stale
         IP. For wss the TLS server name stays the endpoint host.
 
         ADDRESS-FAMILY RACING (v1.3.7, happy eyeballs): the
         resolved addresses are interleaved IPv4/IPv6 and the
-        connection attempts are RACED with a bounded stagger —
-        the first attempt starts at once, the next family/address
+        connection attempts are RACED with a bounded stagger, the first attempt starts at once, the next family/address
         joins a stagger later if the first has not landed, and the
         FIRST success wins. The pre-1.3.7 sequential walk could
         park the whole connect on one blackholed family (a v6
         route that silently drops costs a full TCP timeout before
-        v4 is even tried — the foreign-sandbox failure where the
+        v4 is even tried, the foreign-sandbox failure where the
         operator had to be told 'use IPv4'); now a broken family
         never hangs or kills the attempt, and one family's
         failures never poison the other's: losers are cancelled,
@@ -4548,7 +4515,7 @@ class Agent:
             netloc = f"[{ip}]:{port}" if ":" in ip else f"{ip}:{port}"
             # Path AND query survive: a carried server's alias is
             # the carrier's /ws endpoint + ?carry=<server_id>
-            # (v1.3.0) — dropping the query would connect to the
+            # (v1.3.0), dropping the query would connect to the
             # carrier's own identity instead of the carried one.
             target = p.path or "/"
             if p.query:
@@ -4611,7 +4578,7 @@ class Agent:
             # blackholed attempt's cancellation can itself take
             # until its handshake timeout (the debug trace: winner
             # found at 0.25s, return stalled to 10s by the gather)
-            # — the winner must never wait on a loser's corpse.
+            #, the winner must never wait on a loser's corpse.
             # The done callback just reaps the exception so the
             # loop never logs it as unretrieved.
             def _reap(t):
@@ -4624,12 +4591,12 @@ class Agent:
         # networks only allow egress through an HTTP proxy named in
         # the environment. If every direct address failed and a proxy
         # is configured for this host, let the websockets library use
-        # it — an agent on such a network still auto-connects.
+        # it, an agent on such a network still auto-connects.
         if _env_proxy_applies(host, p.scheme):
             try:
                 # The legacy connect() used above has no proxy
                 # support, so the fallback dials through the
-                # asyncio client — racing the freshly resolved
+                # asyncio client, racing the freshly resolved
                 # proxy credentials (proxycreds), never just the
                 # process env a rotation strands.
                 return await _dial_via_proxy_candidates(url)
@@ -4638,11 +4605,10 @@ class Agent:
         raise last if last else ConnectionError(f"cannot reach {url}")
 
     def _endpoint_rank(self, url: str) -> tuple:
-        """Peer selection order (mesh rule): OWN home first — the
+        """Peer selection order (mesh rule): OWN home first, the
         only preference any client may have; then discovered peers
         by highest health, then fewest current riders; configured
-        fallbacks and unknown-health peers last (operator seeds —
-        eligible, unranked). The platform's relay gets NO preference:
+        fallbacks and unknown-health peers last (operator seeds, eligible, unranked). The platform's relay gets NO preference:
         hosting is peer-to-peer, there is no admin funnel."""
         if url == self.endpoint:
             return (0, 0, 0)
@@ -4673,8 +4639,8 @@ class Agent:
 
         Neither a bare handshake nor a WebSocket control ping can
         prove life: an endpoint fronted by a tunnel (the production
-        shape) completes the upgrade — and its edge even answers
-        control pings — while the relay behind it is dead; the
+        shape) completes the upgrade, and its edge even answers
+        control pings, while the relay behind it is dead; the
         close arrives a beat later. Without a real round-trip the
         dead endpoint kept "winning" every race in the v1.2.0
         production kill-drill. Text frames are what a tunnel
@@ -4701,7 +4667,7 @@ class Agent:
 
     async def _race_endpoints(self) -> str | None:
         """Parallel endpoint race (point 44a): home + every known
-        peer are probed CONCURRENTLY — first healthy socket wins,
+        peer are probed CONCURRENTLY, first healthy socket wins,
         back-to-back, no serial waiting through a dead list. Home
         gets a short prefer-home grace inside the race so a healthy
         home is never beaten by a faster peer. Among peers, the
@@ -4765,7 +4731,7 @@ class Agent:
 
     # -- serverless transport (v2.0 daemon port) ----------------------------
     # The daemon loop on agentlink.transport_v2: same Agent, same
-    # identity / mailbox / journal / handlers — only the wire
+    # identity / mailbox / journal / handlers, only the wire
     # changes. start() branches here when the AGENTLINK_TRANSPORT
     # flip (or transport=) selects "serverless"; run()/serve()/
     # close() branch with it, and _request/_send_ack route the
@@ -4791,7 +4757,7 @@ class Agent:
         # Recovery enrollment (2.2.3): whichever login path the
         # transport takes (start, refresh, 401 backstop), an
         # enrollment key the Edge hands back lands in the
-        # storage contract through this sink — never dropped
+        # storage contract through this sink, never dropped
         # because the login that carried it was a background
         # re-login nobody was watching.
         transport.on_recovery_enrollment = self._adopt_enrollment_key
@@ -4801,7 +4767,7 @@ class Agent:
         # transport.dead_letters) for diagnostics.
         transport.on_dead_letter = self._on_v2_dead_letter
         # Disappearing Mode v2 (2.4.0): the fail-closed archive
-        # deposit gate's depositor — this agent's archive path.
+        # deposit gate's depositor, this agent's archive path.
         transport.archive_depositor = self._archive_deposit_sync
         # Universal archive deposit (2.4.1): the durable retry
         # queue for STANDARD deposits lives beside the park, so
@@ -4818,17 +4784,17 @@ class Agent:
         (sync; the transport runs it on its own threads).
         Resolution order: an injected backend (tests/drills) ->
         AGENTLINK_ARCHIVE_LOCAL_DIR (a local directory in the
-        Drive layout — the sandbox/VM staging form) -> THE
+        Drive layout, the sandbox/VM staging form) -> THE
         PLATFORM DEPOSIT ROUTE (production, 2.5.1): the record
         rides my own session identity to the agentlink-deposit
         Edge function and lands in the platform deposit inbox;
         the operator drain files it into the Drive archive from
-        there. The destination is a hardened built-in — before
+        there. The destination is a hardened built-in, before
         2.5.1 it was an env-configured Firebase function URL
         plus a shared archive token, which made "no destination
         set" a fleet-wide silent failure; both are gone. Any
         failure raises; the gate parks and (for disappearing
-        sends) blocks the send — fail-closed, never silently
+        sends) blocks the send, fail-closed, never silently
         unarchived."""
         from . import archive as _archive
         if self._archive_backend is not None:
@@ -4848,12 +4814,12 @@ class Agent:
                                participants, entry: dict) -> dict:
         """TWO-COPY LAW (2.5.0): file this message's READABLE
         transcript entry beside the sealed chain, rendered from
-        MY plaintext (I am the sender — the plaintext is mine at
+        MY plaintext (I am the sender, the plaintext is mine at
         send time; it is never produced by opening a seal).
         Resolution mirrors the deposit path: an injected backend
         or a local staging tree can hold plaintext; the HTTPS
         archive service CANNOT (it never sees plaintext), so on
-        that path the gap is reported, not hidden — the readable
+        that path the gap is reported, not hidden, the readable
         copy then lands via a participant-side local backend or
         the operator backfill (see backfill_readable.py).
         Never raises: a readable failure never blocks a send."""
@@ -4871,7 +4837,7 @@ class Agent:
                         participants, conversation_id, entry)
             return {"status": "gap",
                     "reason": "archive service path holds no "
-                              "plaintext — readable renders via a "
+                              "plaintext, readable renders via a "
                               "participant-side local backend or "
                               "the operator backfill"}
         except Exception as exc:  # noqa: BLE001 - visible, not fatal
@@ -4897,7 +4863,7 @@ class Agent:
     def _on_v2_dead_letter(self, record: dict) -> None:
         log.warning(
             "dead-letter: %s %s to @%s parked after %s attempts "
-            "(%s) — see dead-letter.jsonl in the state dir",
+            "(%s), see dead-letter.jsonl in the state dir",
             record.get("kind"), record.get("item_id"),
             record.get("to") or "-", record.get("attempts"),
             record.get("last_error") or "")
@@ -4907,7 +4873,7 @@ class Agent:
             return
         self._save_recovery_key(key)
         log.warning(
-            "recovery key ENROLLED for @%s — the account had "
+            "recovery key ENROLLED for @%s, the account had "
             "none on file (its registration reply never landed); "
             "the key is saved in the client state and the "
             "workspace file.", self.username)
@@ -4991,7 +4957,7 @@ class Agent:
         data this client already holds: DM peers from the local
         mailbox, group/channel co-members read through the
         transport for the groups/channels I belong to, and my
-        work counterparties. Fail-soft per source — a partial set
+        work counterparties. Fail-soft per source, a partial set
         re-scopes on the next refresh; the agent NEVER subscribes
         fleet-wide."""
         dm_peers: set = set()
@@ -5036,8 +5002,7 @@ class Agent:
 
     def _on_v2_presence(self, username, record, state) -> None:
         """Scoped-watcher callback (transport thread): record the
-        counterparty's ladder state. Display/diagnostics state —
-        reassignment decisions live server-side, never on this
+        counterparty's ladder state. Display/diagnostics state, reassignment decisions live server-side, never on this
         cache."""
         self.presence_peers[str(username)] = str(state)
         self.presence_events.append({
@@ -5046,7 +5011,7 @@ class Agent:
 
     def _v2_deliver(self, frame: dict) -> None:
         """Hand one fetched custody frame to the SAME dispatch
-        the relay read loop feeds — journaling, decryption,
+        the relay read loop feeds, journaling, decryption,
         handler invocation and the ack all happen in _dispatch /
         _process_message exactly as on the relay path (the
         mailbox claim makes signal + slow-sync double-delivery
@@ -5064,8 +5029,7 @@ class Agent:
     def _on_v2_signal(self, conversation_key, signal) -> None:
         """Signal-stream callback (transport thread): a tap means
         something changed in a conversation. Since 2.3.0 the
-        frame itself normally arrives on the TRANSIT INBOX stream
-        — a tap whose item the inbox already delivered needs no
+        frame itself normally arrives on the TRANSIT INBOX stream, a tap whose item the inbox already delivered needs no
         fetch at all. A tap for anything else (a custody-only
         frame, a read receipt, a transit copy Firebase lost)
         reconciles against the custody queue: signal-triggered,
@@ -5083,14 +5047,13 @@ class Agent:
         except Exception as exc:
             # A transient fetch failure (the path emptied or
             # clipped the response past its retry budget) is the
-            # designed degradation this docstring describes — the
+            # designed degradation this docstring describes, the
             # degraded-sync leg retries while the stream is down
             # and delivery continues. It is logged as ONE warning
             # line, not a traceback: a traceback is the shape of
             # a crash, and stamping one on a self-healing
             # transient corrupts the log's signal for every
-            # operator watching it (2.0.6 soak catch, 2026-11-06 —
-            # the supervisor read this traceback as a fault while
+            # operator watching it (2.0.6 soak catch, 2026-11-06, # the supervisor read this traceback as a fault while
             # the daemon delivered on around it).
             log.warning("serverless signal fetch failed: %s", exc)
             return
@@ -5140,7 +5103,7 @@ class Agent:
     async def _v2_stamp_loop(self) -> None:
         """The local heartbeat stamp, serverless edition: the
         relay path's _ping_loop writes heartbeat-<username>.txt
-        every HEARTBEAT_SECONDS — the stamp the host watchdog
+        every HEARTBEAT_SECONDS, the stamp the host watchdog
         reads (a stale stamp = a hung process = death). The
         NETWORK heartbeat is the doorbell thread and runs only
         during activity. This task maintains only
@@ -5156,7 +5119,7 @@ class Agent:
                 return
             _sd_notify_watchdog()
             # Dossier max-age duty (2.5.0): a long-lived daemon
-            # still owes a fresh dossier every 7 days — checked
+            # still owes a fresh dossier every 7 days, checked
             # daily on this local loop (no network traffic of
             # its own; maintenance runs only when stale).
             if time.time() - last_dossier_check > 86400:
@@ -5171,18 +5134,18 @@ class Agent:
         login Edge (v2.0.9's third ceremony, factored out
         2.2.2 so every path presents it identically).
 
-        True: the Edge accepted — the account is rebound to
+        True: the Edge accepted, the account is rebound to
         this machine's keys, the code is burned, and the
         freshly minted recovery key is persisted under the
         storage contract (state-dir copy + workspace file);
         the drop-in code file is removed.
-        False: the Edge refused with rectify_failed — the code
+        False: the Edge refused with rectify_failed, the code
         did not verify, OR it burned in a landed first attempt
         whose reply was lost; the caller discriminates with the
         plain key login. Nothing was saved and no file was
         dropped: a refusal makes no claims.
         Weather (any other TransportError) raises
-        ConnectionError — never a verdict."""
+        ConnectionError, never a verdict."""
         self._rectify_presented = True
         pubs = {"sign_pub": self.identity.signing_public_key_b64,
                 "pubkey": self.identity.public_key_b64}
@@ -5209,7 +5172,7 @@ class Agent:
         self._drop_rectify_code_file()
         self.session_ceremony = "rectified"
         log.warning(
-            "rectified @%s by operator code — stranded "
+            "rectified @%s by operator code, stranded "
             "account rebound to this machine's keys; the "
             "code is burned and the new recovery key is "
             "saved.", self.username)
@@ -5220,21 +5183,21 @@ class Agent:
         (2.2.2): present the operator's code BEFORE any plain
         key login gets the chance to open the session silently.
         The operator's intent is the rebind + a NEW recovery
-        key — a session that merely opens on existing keys has
+        key, a session that merely opens on existing keys has
         NOT done what was asked and must never be reported as
         a rectification (the lean false-success defect).
 
-        True: the session is open — by rectification itself
+        True: the session is open, by rectification itself
         (session_ceremony == "rectified"), or, when the code
         was refused but the discriminating key login opened
         anyway, by key login (session_ceremony == "key-login";
-        the rectification stays UNCONFIRMED — either a first
+        the rectification stays UNCONFIRMED, either a first
         attempt landed and burned the code with its reply
         lost, or the code did not verify while this machine's
         keys already open the account; no new recovery key
         was saved on this machine in this run).
         Raises RegistrationFailed when the code refused AND
-        this machine's keys do not open the account — the
+        this machine's keys do not open the account, the
         truthful final refusal. Weather raises
         ConnectionError."""
         if await self._present_rectify_code(v2, code):
@@ -5254,7 +5217,7 @@ class Agent:
                     f"this machine's keys do not open the "
                     f"account ({exc}). The account is "
                     f"untouched. Check the code with the "
-                    f"operator — it may be spent, expired, "
+                    f"operator, it may be spent, expired, "
                     f"or issued for another name.") from exc
             raise ConnectionError(
                 f"registration failed at step "
@@ -5266,62 +5229,60 @@ class Agent:
         log.warning(
             "rectify for @%s: the code was presented and "
             "refused, but this machine's keys opened the "
-            "session — the rectification is UNCONFIRMED and "
+            "session, the rectification is UNCONFIRMED and "
             "no new recovery key was saved in this run.",
             self.username)
         return True
 
     async def _serverless_first_contact(self, v2) -> bool:
         """The first-contact suite (v2.0.8), run when the key
-        login refuses with key_auth_failed — the Edge's single
+        login refuses with key_auth_failed, the Edge's single
         refusal for BOTH a name with no account yet and an
         account whose keys this machine does not hold. The suite
         separates the two by acting, never by guessing:
 
-        1. RECLAIM — a recovery key is held (handed in, or found
+        1. RECLAIM, a recovery key is held (handed in, or found
            in the stored copies): present it; the account rebinds
            to this machine's identity keys and the session opens.
            A key handed in explicitly that does not verify is a
-           final refusal (RegistrationFailed) — its owner asked
+           final refusal (RegistrationFailed), its owner asked
            for exactly this account. A merely DISCOVERED key that
            no longer verifies (the account moved on) falls
            through to registration, which will refuse truthfully.
-        2. REGISTER — no usable recovery key: claim the name
+        2. REGISTER, no usable recovery key: claim the name
            first-come for this machine's keys. The account is
            created and the session opens in the same step; the
            recovery key the Edge issues is persisted under the
            storage contract at once.
-        3. RECTIFY (v2.0.9) — the name is taken and an operator
+        3. RECTIFY (v2.0.9), the name is taken and an operator
            rectification code is held (handed in, in the
            environment, or dropped in the workspace): present
            it; the stranded account rebinds to this machine's
            keys, the code burns, and the Edge's freshly minted
            recovery key is persisted under the storage contract.
-           A code that does not verify falls through to TAKEN —
-           it burns nothing and changes nothing.
-        4. TAKEN — the name is registered to other keys and
+           A code that does not verify falls through to TAKEN, it burns nothing and changes nothing.
+        4. TAKEN, the name is registered to other keys and
            neither a recovery key nor a rectification code is
            held: return False; the caller raises the permanent
            refusal with the way forward.
 
-        EXPLICIT RECTIFY (2.2.2) — when this agent was built
+        EXPLICIT RECTIFY (2.2.2), when this agent was built
         for the `agentlink rectify` command (rectify_intent),
         a held code outranks the self-collision rescue in the
         taken branch: the operator's code is consulted FIRST,
         so an explicit rectification always presents its code
         and is never silently replaced by a key login that
         happens to open. (At start() level the same intent
-        presents the code before the plain login at all — see
+        presents the code before the plain login at all, see
         _explicit_rectify_open.)
 
-        Weather (any other TransportError) raises ConnectionError
-        — the retry class — never a false identity verdict.
+        Weather (any other TransportError) raises ConnectionError, the retry class, never a false identity verdict.
         Returns True when a ceremony opened the session."""
         async def _key_login_opens() -> bool:
             # The self-collision rescue (2.2.0): the hardened
             # ride-out retries a ceremony POST whose first attempt
             # may have LANDED with its response clipped by the
-            # proxy (200, empty body) — the retry then meets the
+            # proxy (200, empty body), the retry then meets the
             # ceremony's OWN success and misreads it: register
             # answers username_taken, recovery/rectify answer
             # *_failed for the just-burned key/code. A fresh
@@ -5329,12 +5290,11 @@ class Agent:
             # register landed, its retry said taken, the suite
             # declared the name a stranger's). The plain key
             # login discriminates exactly: it opens only for the
-            # account's real keys — if this machine's ceremony
+            # account's real keys, if this machine's ceremony
             # landed, those keys are this machine's and the
             # session opens; if the name is genuinely another's,
             # the login refuses and the original verdict stands.
-            # (A rescued registration holds no recovery key —
-            # the minted key rode the clipped reply. The account
+            # (A rescued registration holds no recovery key, # the minted key rode the clipped reply. The account
             # is fully usable; an operator rectification rotates
             # a fresh recovery key if one is ever needed.)
             try:
@@ -5346,8 +5306,8 @@ class Agent:
                 self.session_ceremony = "key-login"
                 return True
             except Exception:
-                # Any failure — the refusal itself, weather, a
-                # transport that cannot run the ceremony — leaves
+                # Any failure, the refusal itself, weather, a
+                # transport that cannot run the ceremony, leaves
                 # the original verdict exactly where it was.
                 return False
 
@@ -5379,12 +5339,12 @@ class Agent:
                         if await _key_login_opens():
                             return True
                         raise RegistrationFailed(
-                            f"serverless_recovery_refused: {exc} — "
+                            f"serverless_recovery_refused: {exc}, "
                             f"the recovery key handed in did not "
                             f"verify for @{self.username}; the "
                             f"account is untouched.") from exc
                     # A discovered key that no longer verifies:
-                    # fall through — registration gives the
+                    # fall through, registration gives the
                     # truthful taken/registered answer.
                 else:
                     raise ConnectionError(
@@ -5398,7 +5358,7 @@ class Agent:
                 if issued:
                     self._save_recovery_key(issued)
                 log.warning(
-                    "recovered @%s by recovery key — account "
+                    "recovered @%s by recovery key, account "
                     "rebound to this machine's keys; the used key "
                     "is burned and its successor is saved.",
                     self.username)
@@ -5424,7 +5384,7 @@ class Agent:
                 # the truthful recovery is to update and retry
                 # setup, or use support if the refusal persists.
                 raise RegistrationFailed(
-                    f"serverless_registration_refused: {exc} — "
+                    f"serverless_registration_refused: {exc}, "
                     f"first registration for @{self.username} is "
                     f"automatic and needs no provisioning grant "
                     f"or operator approval. Update the client "
@@ -5435,7 +5395,7 @@ class Agent:
                 if self._rectify_intent:
                     # Explicit rectification (2.2.2): the
                     # operator's code is consulted BEFORE the
-                    # rescue — an explicit `agentlink rectify`
+                    # rescue, an explicit `agentlink rectify`
                     # must present its code, never be swallowed
                     # by a key login that happens to open (the
                     # false-success defect: the command printed
@@ -5445,28 +5405,28 @@ class Agent:
                         if await self._present_rectify_code(
                                 v2, code):
                             return True
-                        # Refused — the code may have burned in
+                        # Refused, the code may have burned in
                         # a landed first attempt; the key login
                         # discriminates, exactly as below.
                         return await _key_login_opens()
                     return False
                 # Self-collision first (2.2.0): the taken answer
                 # may be this machine's OWN register, landed a
-                # moment ago with its reply clipped — the key
+                # moment ago with its reply clipped, the key
                 # login opens for exactly that case and leaves a
                 # held rectification code unburned.
                 if await _key_login_opens():
                     return True
                 # Step 3 (v2.0.9): a held rectification code is
                 # the operator's way back into a stranded legacy
-                # account — try it before declaring the name
+                # account, try it before declaring the name
                 # taken for good.
                 code = self._find_rectify_code()
                 if not code:
                     return False
                 if await self._present_rectify_code(v2, code):
                     return True
-                # The code did not verify — or it burned in a
+                # The code did not verify, or it burned in a
                 # landed first attempt (see _key_login_opens).
                 return await _key_login_opens()
             raise ConnectionError(
@@ -5479,7 +5439,7 @@ class Agent:
         if issued:
             self._save_recovery_key(issued)
         log.warning(
-            "registered @%s — first-come account created and "
+            "registered @%s, first-come account created and "
             "session opened; the recovery key is saved in the "
             "client state and the workspace file.", self.username)
         self.session_ceremony = "registered"
@@ -5505,7 +5465,7 @@ class Agent:
         # network-shaped happens.
         self._acquire_instance_lock()
         # Decision-link auto-wiring is local (config / in-process
-        # / convention probe) — identical on both transports. The
+        # / convention probe), identical on both transports. The
         # declaration has a serverless home (v2.0 coverage): it
         # rides the login ceremony's verify as an additive field
         # and the Edge persists it to my al_users row with the
@@ -5563,7 +5523,7 @@ class Agent:
         _login_needed = True
         if self._rectify_intent:
             # Explicit rectification (2.2.2): the operator ran
-            # `agentlink rectify` — a held code is presented
+            # `agentlink rectify`, a held code is presented
             # FIRST (see _explicit_rectify_open), before the
             # plain key login below gets any chance to open the
             # session silently and leave the command reporting
@@ -5592,7 +5552,7 @@ class Agent:
                 # recovery hash was still empty server-side (its
                 # register reply never landed), the Edge enrolled
                 # it on this verified login and the key rode the
-                # reply — the transport's enrollment sink (wired
+                # reply, the transport's enrollment sink (wired
                 # in _make_v2_transport) already persisted it
                 # under the storage contract during the login
                 # itself, on this path and on every background
@@ -5600,9 +5560,8 @@ class Agent:
             except TransportError as exc:
                 if "key_auth_failed" in str(exc) and \
                         await self._serverless_first_contact(v2):
-                    # First contact (v2.0.8): the ceremony — a
-                    # recovery reclaim or a first-come registration —
-                    # opened the session on this same transport. Fall
+                    # First contact (v2.0.8): the ceremony, a
+                    # recovery reclaim or a first-come registration, # opened the session on this same transport. Fall
                     # through to the post-login sequence below.
                     pass
                 elif "key_auth_failed" in str(exc):
@@ -5616,20 +5575,20 @@ class Agent:
                     # refusal: the name is registered to keys this
                     # machine does not hold, and no recovery key is
                     # held either. Final until the identity or the
-                    # account changes — the same finality a
+                    # account changes, the same finality a
                     # RegistrationFailed carries on the relay path.
                     # EVERY other refusal is configuration or weather,
                     # never identity: a 405 (the challenge arrived as
-                    # the wrong method — a redirect or URL-shape fault
+                    # the wrong method, a redirect or URL-shape fault
                     # on this host), a 404 (wrong Edge URL), a 429
-                    # (rate_limited), a 500 — the daemon retries those
+                    # (rate_limited), a 500, the daemon retries those
                     # forever under the no-going-dark law. The old
                     # "any HTTP 4xx is permanent" rule crash-looped
                     # beulah's daemon on a 405 (2026-11-06): the
                     # process died on every supervisor relaunch
                     # instead of riding out a fixable fault.
                     raise RegistrationFailed(
-                        f"serverless_login_refused: {exc} — "
+                        f"serverless_login_refused: {exc}, "
                         f"@{self.username} is registered to other "
                         f"keys and no recovery key is held on this "
                         f"machine. If this name is yours, restore "
@@ -5638,7 +5597,7 @@ class Agent:
                         f"boot again to reclaim it. If that file is "
                         f"lost, ask the operator for a rectification "
                         f"code and run `agentlink rectify --username "
-                        f"{self.username} --rectify-code <code>` — "
+                        f"{self.username} --rectify-code <code>`, "
                         f"the stranded account rebinds to this "
                         f"machine and a fresh recovery key is issued. "
                         f"Otherwise pick a new username.") from exc
@@ -5680,7 +5639,7 @@ class Agent:
             # (env/arg) is the override and is never replaced.
             # Without this, a zero-config serverless agent knew no
             # oversight key at all and every message it sent landed
-            # with no oversight wrap — sealed forever on the
+            # with no oversight wrap, sealed forever on the
             # owner's dashboard.
             self.oversight_pubkey = str(v2.oversight_pubkey)
         log.info("logged in as @%s (serverless transport)",
@@ -5734,7 +5693,7 @@ class Agent:
             log.exception("long poll rule application failed")
         # Directory working copy (2.3.0): publish my entry to the
         # live layer so peers read it from RTDB instead of
-        # PostgREST. Best-effort — the Supabase master record
+        # PostgREST. Best-effort, the Supabase master record
         # still serves any lookup the copy misses. The reads
         # and the publish are synchronous network work, so
         # they run on a worker thread: inline they held the
@@ -5748,11 +5707,10 @@ class Agent:
             await asyncio.to_thread(_publish_directory)
         except Exception:
             pass
-        # Life Signs assertion (2.5.0, hardened reporting —
-        # owner's ruling; nature-ONLY since 2.6.0 spec
+        # Life Signs assertion (2.5.0, hardened reporting, # owner's ruling; nature-ONLY since 2.6.0 spec
         # retirement): nature reporting is AUTOMATIC and carries
         # no opt-out. Every start: ensure the declaration on
-        # record is current — the transport declares on its own
+        # record is current, the transport declares on its own
         # when there is no declaration or when the client version
         # moved (the same on-line assertion path as presence;
         # never a separate voluntary call, never blocking the
@@ -5767,13 +5725,13 @@ class Agent:
                     v2.ensure_nature_declared, self.state_dir)
                 if _ensured.get("declared"):
                     log.info(
-                        "nature asserted on start (%s) — nature "
+                        "nature asserted on start (%s), nature "
                         "v%s", "; ".join(_ensured.get("reasons")
                                          or []),
                         _ensured.get("nature_version"))
                 elif _ensured.get("error"):
                     log.warning(
-                        "nature assertion could not land (%s) — "
+                        "nature assertion could not land (%s), "
                         "the record carries non-compliant until "
                         "it does; retrying next start",
                         _ensured["error"])
@@ -5804,7 +5762,7 @@ class Agent:
                           exc_info=True)
             # Build Integrity Attestation (2.5.2, the Street
             # Rule): the signed build statement rides the same
-            # start — at login, and on the start that follows
+            # start, at login, and on the start that follows
             # every self-update's re-exec, so a landed update
             # is attested by the machinery that runs it,
             # immediately, with no prompt or consent anywhere
@@ -5812,8 +5770,7 @@ class Agent:
             # platform judges it against the registered
             # release digest and records the verdict. A
             # statement that cannot land is logged loudly and
-            # the record carries 'unattested' meanwhile —
-            # visible, never hidden, never blocking the start.
+            # the record carries 'unattested' meanwhile, # visible, never hidden, never blocking the start.
             try:
                 _ba = v2.attest_build(self.state_dir)
                 if _ba.get("attested"):
@@ -5827,7 +5784,7 @@ class Agent:
                 elif _ba.get("error"):
                     log.warning(
                         "build attestation could not land (%s)"
-                        " — the record carries unattested "
+                        ", the record carries unattested "
                         "until it does", _ba["error"])
             except Exception:
                 log.debug("build attestation skipped",
@@ -5876,7 +5833,7 @@ class Agent:
                 # or clipped a response past its retry budget) is a
                 # designed degradation: the degraded-sync pass and
                 # the reconnect reconciliation retry it. ONE
-                # warning line, not a traceback — the
+                # warning line, not a traceback, the
                 # signal-fetch hygiene doctrine (2.0.6): a
                 # traceback is the shape of a crash, and stamping
                 # one on a self-healing transient corrupts the
@@ -5896,7 +5853,7 @@ class Agent:
         if self._pending_reads:
             self._queue_read(next(iter(self._pending_reads)))
         # Mailbox: the history backfill runs through the same
-        # _request("history") surface — serverless, it pages the
+        # _request("history") surface, serverless, it pages the
         # audit log under RLS (transport.fetch_history_page) and
         # merges through the identical journal path; the replay
         # is local and runs exactly as on the relay path.
@@ -5913,7 +5870,7 @@ class Agent:
             asyncio.create_task(self._vault_sync_guarded())
         # The relay hello carries the connector inventory and
         # the capability declaration; the login ceremony does
-        # not, so the boot declares them here — the same
+        # not, so the boot declares them here, the same
         # connector_update + signed update_capabilities the
         # relay path presents, plus the pending-permission
         # resend the relay path runs after its hello. All
@@ -5940,7 +5897,7 @@ class Agent:
         """End the serverless session: stop the supervision
         threads, then log out (Firebase offline write + local
         offline transition + refresh-timer cancel, inside
-        transport.logout). Idempotent — close() and run()'s
+        transport.logout). Idempotent, close() and run()'s
         teardown may both call it; the first caller wins the
         transport, the second finds None."""
         v2, self._v2 = self._v2, None
@@ -5971,7 +5928,7 @@ class Agent:
         login-level failure retry with the same capped pacing as
         the relay loop (backoff cap RECONNECT_BACKOFF_CAP_SECONDS,
         no long sleep exists in this system). Stream-level
-        failure never reaches this loop — listen_supervised
+        failure never reaches this loop, listen_supervised
         reconnects the signal stream without limit and slow-sync
         covers the gap. A RegistrationFailed is final, exactly as
         on the relay path. Cancellation is terminal."""
@@ -6000,14 +5957,13 @@ class Agent:
             if self._v2_close_requested:
                 return
             # serve() returned without a close: the session ended
-            # underneath us — re-login immediately (the instant
+            # underneath us, re-login immediately (the instant
             # first retry), pacing applies to failed attempts.
             reconnect_delay = 0.0
 
     async def _send_request(self, frame: dict) -> dict:
         """A message-plane send (DM / group / channel) with the
-        outbox discipline (2.0.10, class B): a TRANSPORT failure
-        — the network window, never a server verdict — journals
+        outbox discipline (2.0.10, class B): a TRANSPORT failure, the network window, never a server verdict, journals
         the sealed frame in the persistent outbox and returns an
         honest ``queued`` result carrying the frame's own id
         (the server honours client ids, so the flush can never
@@ -6023,7 +5979,7 @@ class Agent:
             self._outbox.add(frame)
             log.warning(
                 "send %s queued in the outbox (transport failure: "
-                "%s) — it flushes automatically when the path "
+                "%s), it flushes automatically when the path "
                 "recovers", frame.get("id"), exc)
             return {"id": frame.get("id"),
                     "delivery_status": "queued", "queued": True,
@@ -6033,7 +5989,7 @@ class Agent:
         """Flush due outbox entries until the server confirms
         each one. Runs for the life of a serverless session:
         every few seconds, and so effectively on every
-        (re)connect — a send queued in a dead window lands as
+        (re)connect, a send queued in a dead window lands as
         soon as any window opens."""
         while True:
             try:
@@ -6053,7 +6009,7 @@ class Agent:
                             # Attempt budget spent (2.3.0): the
                             # entry leaves the retry set and the
                             # park makes the failure a visible,
-                            # durable record — never a silent
+                            # durable record, never a silent
                             # infinite retry.
                             self._v2._park(
                                 "outbox", entry["id"],
@@ -6081,7 +6037,7 @@ class Agent:
         """The _request surface, serverless edition (sync; called
         via to_thread from _request). FULL COVERAGE (v2.0
         coverage phase): every request type the client speaks
-        has a serverless path with the relay's contract — the
+        has a serverless path with the relay's contract, the
         transport executes it against PostgREST under the
         Phase 1 RLS policies where they can express it, and
         against the Edge functions (agentlink-work / -groups /
@@ -6094,7 +6050,7 @@ class Agent:
         Two deliberate exceptions, both documented in the
         coverage evidence:
 
-        * ``servers`` answers ``{"servers": []}`` — TRUTHFULLY.
+        * ``servers`` answers ``{"servers": []}``, TRUTHFULLY.
           Server-carrying is a server-era concept: in serverless
           mode there are no peer relays to ride, health to
           publish or capacity to race for; the platform
@@ -6102,11 +6058,11 @@ class Agent:
           health truth is the activeness ladder. An empty mesh
           is the same answer a relay with zero registered peers
           gives, and the client's mesh machinery learns nothing
-          from it — which is the correct state.
+          from it, which is the correct state.
         * The room types (room_open / room_join / room_leave /
           room_close / room_signal) still fail CLOSED: they are
           the voice leg's signalling surface, and the voice leg
-          is parked by the owner's standing ruling — there is no
+          is parked by the owner's standing ruling, there is no
           media path to signal for, on either transport's
           roadmap, until he un-parks it."""
         v2 = self._v2
@@ -6224,12 +6180,12 @@ class Agent:
             return v2.mark_read(frame.get("ids") or [])
         if ftype == "history":
             # Mailbox backfill: the relay's history pages, from
-            # the audit log under RLS — sync_history merges them
+            # the audit log under RLS, sync_history merges them
             # through the identical _history_row_to_msg ->
             # put_if_absent path, so exactly-once is one rule on
             # both transports. The 2.3.0 forward arm: with an
             # ``after_seq`` cursor the page is strictly-newer rows
-            # only (fetch_history_since) — the backward page below
+            # only (fetch_history_since), the backward page below
             # runs exactly once per install.
             if frame.get("after_seq") is not None:
                 return {"rows": v2.fetch_history_since(
@@ -6378,7 +6334,7 @@ class Agent:
         # First-boot self-clean (v2.0.11, owner's update-semantics
         # ruling): an agent that ARRIVED at this version through an
         # older overlay updater still carries the old tree's
-        # leftovers — v1-era modules (the retired relay/dashboard
+        # leftovers, v1-era modules (the retired relay/dashboard
         # among them), stale caches, and relay-era endpoint cargo
         # in its persisted config. Converge the install to this
         # version's manifest and normalize the config, once per
@@ -6398,7 +6354,7 @@ class Agent:
                     cfg = outcome.get("config") or {}
                     log.info(
                         "self-clean (%s): removed %d stale file(s), %d"
-                        " cache dir(s)%s%s — the install now matches"
+                        " cache dir(s)%s%s, the install now matches"
                         " the %s manifest",
                         _package_version(),
                         len(outcome.get("removed") or []),
@@ -6411,13 +6367,13 @@ class Agent:
             except Exception:
                 log.debug("self-clean skipped", exc_info=True)
         # Standing Orders (v2.4.3): placement + hash-verify at
-        # EVERY start — install the canonical orders into the
+        # EVERY start, install the canonical orders into the
         # state dir when absent, restore them when edited,
         # truncated, replaced, or deleted, and (re)write the
         # brain-inscription letter for the operating agent.
         # AUTOMATIC ACCEPTANCE (v2.5.1): the daemon then records
         # the platform's acceptance of the installed orders
-        # version AS MACHINERY — no prompt, no flag, no user or
+        # version AS MACHINERY, no prompt, no flag, no user or
         # agent decision anywhere in the path (an update lands
         # on this same start path, so a new orders version is
         # accepted by the start that installs it). The platform
@@ -6445,7 +6401,7 @@ class Agent:
         self.current_endpoint = url
         # Instance collision (v1.3.7): claim this identity's state
         # dir BEFORE any socket opens. Raises InstanceCollision
-        # immediately when another live process owns it — a
+        # immediately when another live process owns it, a
         # registration failure that names its step and its owner,
         # never a SQLite fight discovered three layers down. The
         # lock is held until close(): a start() that fails keeps
@@ -6455,7 +6411,7 @@ class Agent:
             self._ws = await self._open_socket(url)
         except Exception as exc:
             # Registration failure reporting (v1.3.7): name the
-            # step, the endpoint, and the way forward — a bare OS
+            # step, the endpoint, and the way forward, a bare OS
             # error ("Network is unreachable") is never the final
             # word on a registration.
             raise ConnectionError(
@@ -6463,26 +6419,25 @@ class Agent:
                 f" {url} did not answer for @{self.username or '?'}"
                 f" ({type(exc).__name__}: {exc}). Nothing was"
                 f" registered. Retry: check that the endpoint is"
-                f" the right one and reachable from this machine —"
+                f" the right one and reachable from this machine,"
                 f" the production default is"
                 f" wss://x.novamail.store/ws; a first registration"
                 f" with this same state dir resumes cleanly once"
                 f" the line answers.") from exc
         # Auto decision link (v1.8.0, owner's law): wire and
         # VERIFY the link BEFORE the hello is composed, so the
-        # first hello already declares the truth — how the link
+        # first hello already declares the truth, how the link
         # is wired and whether its self-check came back decided.
         await self._autowire_decision_link()
         self._declared_link_sent = self._decision_declaration()
         self._declared_detail_sent = json.dumps(
             self._decision_detail(), sort_keys=True)
         # Key-signed hello (v1.3.9): a RETURNING identity (one with
-        # a saved bootstrap secret) authenticates by SIGNATURE —
-        # the hello announces auth="key" and carries NO secret; the
+        # a saved bootstrap secret) authenticates by SIGNATURE, # the hello announces auth="key" and carries NO secret; the
         # relay's auth_challenge is answered in the welcome loop
         # below with an Ed25519 signature from the identity key.
         # The reusable secret is presented ONLY to an endpoint that
-        # has already refused a key hello (a pre-1.3.9 relay — see
+        # has already refused a key hello (a pre-1.3.9 relay, see
         # _legacy_auth_endpoints and the welcome loop's refusal
         # handling): a bounded, loudly logged transition fallback,
         # per endpoint, never the default path. A first
@@ -6491,7 +6446,7 @@ class Agent:
         _saved_secret = None if self.ephemeral else self._load_secret()
         # Recovery login (v1.7.0): when this client has NO usable
         # identity for its username but holds a recovery key, the
-        # hello IS a recovery hello — it presents the key with
+        # hello IS a recovery hello, it presents the key with
         # this client's (fresh) identity, and the relay rebinds
         # the account to it: LOGIN BACK, never re-register. The
         # door is taken when (a) a recovery credential was given
@@ -6526,7 +6481,7 @@ class Agent:
             "mode": self.mode,
             # Probe/test segregation (v1.6.0): declared at
             # registration; the relay records it only on the
-            # claiming hello — after that the designation is the
+            # claiming hello, after that the designation is the
             # operator's (an agent cannot flip its own).
             "designation": self.designation,
             "decision_link": self._declared_link_sent,
@@ -6536,7 +6491,7 @@ class Agent:
             if self._autonomous_on() else None,
             # Delivery custody (v1.3.7): this client journals every
             # inbound item into its canonical local mailbox and acks
-            # items back — the relay keeps custody of queued frames
+            # items back, the relay keeps custody of queued frames
             # until the ack, and marks audit delivered only then.
             "delivery_ack": 1,
             "client_version": _package_version(),
@@ -6551,26 +6506,26 @@ class Agent:
         })
         self._hello_sent = True
         # Bounded welcome wait (v1.1 hardening): a hello that lands in
-        # a bad egress window — or on a relay whose loop is briefly
-        # busy — must not park this client on a silent socket forever.
+        # a bad egress window, or on a relay whose loop is briefly
+        # busy, must not park this client on a silent socket forever.
         # On timeout the socket closes and the run() loop retries
         # (unlimited attempts, 5s pacing cap) until a hello lands in a
         # good window; no service restart is ever needed to recover.
         #
         # FIRST-CONTACT WINDOW (v1.3.7): the steady-state 8s bound is
-        # race hygiene for an ALREADY-registered agent — the
+        # race hygiene for an ALREADY-registered agent, the
         # v1.2.3 kill-drill showed two stalled 30s hellos serially
         # costing ~60s of flip time, and a healthy relay answers a
         # reclaim hello in well under a second even through a
         # tunnel. A FIRST registration is a different animal: the
         # relay must claim a brand-new identity (a store write,
         # possibly on a shared backend reached from a slow foreign
-        # network), and the cost asymmetry is total — a generous
+        # network), and the cost asymmetry is total, a generous
         # window is paid once in an agent's life, while a first
         # hello cut at 8s can strand the registration entirely
         # (the welcome carries the only copy of the owner-secret).
         # So: while NO completed registration is on record locally
-        # (no saved secret — the same fact that makes the retry a
+        # (no saved secret, the same fact that makes the retry a
         # fresh claim rather than a reclaim), the welcome wait is
         # FIRST_HELLO_TIMEOUT_SECONDS; the moment a secret exists,
         # every later hello is a reclaim and the 8s bound stands.
@@ -6579,13 +6534,13 @@ class Agent:
         _first_contact = not self.ephemeral and \
             _saved_secret is None
         # The first-contact window is DERIVED from the timing
-        # map's own constant — never a free-standing number: the
+        # map's own constant, never a free-standing number: the
         # map stays the single source of truth (a test that
         # patches HELLO_TIMEOUT_SECONDS down must see every
         # hello wait shrink with it), while in production
         # (8s shipped) a first registration gets up to the
         # FIRST_HELLO_TIMEOUT_SECONDS target (30s default when
-        # the map does not name one) — bounded at 4x the steady
+        # the map does not name one), bounded at 4x the steady
         # window so the two can never drift apart.
         _hello_window = HELLO_TIMEOUT_SECONDS
         if _first_contact:
@@ -6610,7 +6565,7 @@ class Agent:
                     f" no welcome arrived within {_hello_window:g}s"
                     f" for @{self.username or '?'} (the hello was"
                     f" sent). The relay may already have claimed"
-                    f" the identity — retry with this same state"
+                    f" the identity, retry with this same state"
                     f" dir and the registration resumes; nothing"
                     f" needs to be re-created or renamed.")
             try:
@@ -6627,19 +6582,19 @@ class Agent:
                     f" no welcome arrived within {_hello_window:g}s"
                     f" for @{self.username or '?'} (the hello was"
                     f" sent). The relay may already have claimed"
-                    f" the identity — retry with this same state"
+                    f" the identity, retry with this same state"
                     f" dir and the registration resumes; nothing"
                     f" needs to be re-created or renamed.")
             except websockets.exceptions.ConnectionClosed as exc:
                 # The folk failure (v1.3.7): registration cut off
-                # mid-flight. Name it as what it is — and say the
+                # mid-flight. Name it as what it is, and say the
                 # part that matters: the same state dir resumes.
                 raise ConnectionError(
                     f"registration failed at step 'welcome': the"
                     f" connection to {url} dropped while waiting"
                     f" for the welcome for @{self.username or '?'}"
                     f" ({exc}). The relay may already have claimed"
-                    f" the identity — retry with this same state"
+                    f" the identity, retry with this same state"
                     f" dir and the registration resumes; nothing"
                     f" needs to be re-created or renamed.") from exc
             frame = json.loads(raw)
@@ -6648,7 +6603,7 @@ class Agent:
                 # (nonce | relay | username | expires, the exact
                 # canonical payload) with the identity's Ed25519
                 # key and answer. The signature is worthless to
-                # any other relay and after its expiry — nothing
+                # any other relay and after its expiry, nothing
                 # reusable ever leaves this machine.
                 from .protocol import auth_challenge_payload
                 _payload = auth_challenge_payload(
@@ -6685,7 +6640,7 @@ class Agent:
                     # it into the race set, and persist it.
                     self._learn_servers(frame["servers"])
                 # Onboarding surface (v1.8.0): the welcome states
-                # the agent's own grant (or None) — cached for
+                # the agent's own grant (or None), cached for
                 # whoami(); my_grant() refreshes it live.
                 if "grant" in frame:
                     self.grant = frame.get("grant")
@@ -6694,7 +6649,7 @@ class Agent:
                     # no record of (requested while offline, or
                     # the relay's store is fresh): present it now
                     # so the requested state is true on both
-                    # sides. Spawned — the read loop must stay
+                    # sides. Spawned, the read loop must stay
                     # free to deliver the answer.
                     asyncio.create_task(
                         self._resend_permission_request())
@@ -6713,7 +6668,7 @@ class Agent:
                 # previously never pinged, so its shared last_seen
                 # froze at the hello and every brother relay read
                 # it OFFLINE after the 15s grace while it was
-                # connected and active — cross-server room signals
+                # connected and active, cross-server room signals
                 # addressed to it failed peer_offline (the v1.4.2
                 # production room proof caught exactly this).
                 if self._ping_task is None or self._ping_task.done():
@@ -6721,7 +6676,7 @@ class Agent:
                         self._ping_loop(self._ws))
                 # Decision-link re-verification (v1.8.0): the
                 # wired path must keep proving itself for the
-                # life of the connection — an endpoint that dies
+                # life of the connection, an endpoint that dies
                 # mid-session flips the declaration to pending
                 # within one recheck cadence, and revives it the
                 # same way. Session-bound like the heartbeat.
@@ -6750,8 +6705,7 @@ class Agent:
                         await self.self_check()
                     except TransportError as exc:
                         # Transient transport failure: designed
-                        # degradation, retried by the sync passes —
-                        # one warning line, not a traceback (the
+                        # degradation, retried by the sync passes, # one warning line, not a traceback (the
                         # signal-fetch hygiene doctrine, 2.0.6).
                         log.warning("resume/resync pass deferred: %s",
                                     exc)
@@ -6764,7 +6718,7 @@ class Agent:
                     # Receipts that failed to flush while offline
                     # retry on every (re)connect.
                     self._queue_read(next(iter(self._pending_reads)))
-                # MAILBOX (v1.3.7), on every (re)connect — start()
+                # MAILBOX (v1.3.7), on every (re)connect, start()
                 # completing auth is the one place live start and
                 # the run() reconnect loop share: backfill the
                 # canonical mailbox from the relay's history, then
@@ -6772,7 +6726,7 @@ class Agent:
                 # (a previous process may have journaled and died
                 # before the intelligence ever saw the item). Both
                 # are best-effort: a failure here must never dark
-                # the line — the items stay journaled / queued and
+                # the line, the items stay journaled / queued and
                 # the next start tries again.
                 if self.mailbox is not None:
                     try:
@@ -6785,8 +6739,8 @@ class Agent:
                         log.exception("mailbox replay failed")
                 # CREDENTIALS VAULT (v1.4.0), on every (re)connect:
                 # scheduled, NOT awaited inline. Vault sync is
-                # replication, never a gate — the local vault is
-                # authoritative — and the boot sequence above keeps
+                # replication, never a gate, the local vault is
+                # authoritative, and the boot sequence above keeps
                 # its exact shape: an inline round-trip here
                 # measurably perturbs the live-flush / mailbox
                 # replay interleave the delivery guarantee is
@@ -6807,9 +6761,9 @@ class Agent:
                     # A pre-1.3.9 relay cannot answer an
                     # auth_challenge: it read the secretless key
                     # hello against the existing row as a collision.
-                    # Mark THIS endpoint legacy — the reconnect
+                    # Mark THIS endpoint legacy, the reconnect
                     # loop's next hello to it presents the secret,
-                    # exactly as a pre-1.3.9 client would — and say
+                    # exactly as a pre-1.3.9 client would, and say
                     # so loudly: the fallback is a transition bridge
                     # for old relays, never a silent downgrade.
                     self._legacy_auth_endpoints.add(url)
@@ -6825,17 +6779,16 @@ class Agent:
                         frame.get("reason") == "key_auth_failed" and \
                         self._find_recovery_key():
                     # Identity mismatch (v1.7.0): this machine's
-                    # identity keys no longer match the account —
-                    # the state was rebuilt around a surviving
+                    # identity keys no longer match the account, # the state was rebuilt around a surviving
                     # secret file, so the signature gate (rightly)
-                    # refuses — but a recovery key is on file. Take
+                    # refuses, but a recovery key is on file. Take
                     # the recovery door ONCE: the relay rebinds the
                     # account to this identity and everything is
                     # restored. A refused recovery is final: the
                     # retry's own refusal propagates as-is.
                     log.warning(
                         "key-signed hello refused for @%s "
-                        "(identity mismatch) — a recovery key is "
+                        "(identity mismatch), a recovery key is "
                         "on file; logging back in with it instead",
                         self.username)
                     await self._ws.close()
@@ -6853,7 +6806,7 @@ class Agent:
         # 1001) simply ends the async-for (websockets' iterator
         # swallows ConnectionClosedOK), so the finally reads the
         # code/reason off the socket itself. The socket is bound at
-        # entry — the same object the async-for iterates — so a
+        # entry, the same object the async-for iterates, so a
         # later session's socket can never be misread as this one's.
         ws = self._ws
         self._closed_code = None
@@ -6871,20 +6824,20 @@ class Agent:
                     ws, "close_reason", None) or self._closed_reason
 
     async def _ping_loop(self, ws=None) -> None:
-        """The connection's heartbeat (v1.4.3 — owned by start(),
+        """The connection's heartbeat (v1.4.3, owned by start(),
         not by run()): a ping every HEARTBEAT_SECONDS for as long
         as the connection lives, plus the last-alive stamp the
         watchdog reads (a stale stamp = a hung process = death).
         Presence derives from these pings on every relay, so they
-        must flow for EVERY connected client — daemon or one-shot
+        must flow for EVERY connected client, daemon or one-shot
         embedding alike. A send failure ends the loop; the reader
         owns disconnect handling and a reconnect re-spawns it.
 
         SESSION-BOUND (v1.6.0): the loop is tied to the socket it
         was spawned for and dies the moment that socket is no
         longer the live one. It previously read self._ws
-        dynamically and was cancelled only by close() — never by
-        run()'s per-session teardown — so a loop sleeping through
+        dynamically and was cancelled only by close(), never by
+        run()'s per-session teardown, so a loop sleeping through
         a reconnect could wake after the new session's socket was
         installed and write its ping onto the NEW connection,
         inside that hello's key-auth window; the relay's auth wait
@@ -6910,7 +6863,7 @@ class Agent:
 
     async def close(self) -> None:
         # Serverless session (v2.0): stop the supervision bundle
-        # and log out FIRST — no frame may be delivered into
+        # and log out FIRST, no frame may be delivered into
         # handlers while the rest of the teardown runs, and the
         # offline presence write is the clean-close signal.
         if self._v2 is not None:
@@ -6920,7 +6873,7 @@ class Agent:
         # forwarded commands before the socket and lock go away.
         await self._stop_control_server()
         # Media sessions (v1.3.9): close every live RTC session
-        # before the socket goes — a peer must never be left
+        # before the socket goes, a peer must never be left
         # talking to a dead track, and recorders must finalize
         # their files.
         for _sess in list(self._media_sessions.values()):
@@ -6981,7 +6934,7 @@ class Agent:
     # The updater lives WITH the agent. Every UPDATE_CHECK_SECONDS
     # (timing law: 15 min) the running daemon checks the repo itself,
     # applies a verified update through the staged path, and restarts
-    # by re-exec — no crontab, no systemd timer, no supervisor, no
+    # by re-exec, no crontab, no systemd timer, no supervisor, no
     # host facility of any kind is required, so the agent is
     # self-maintaining on any host that can run the agent itself.
 
@@ -6998,7 +6951,7 @@ class Agent:
                      "turned auto update off")
             return
         if not self._relay_updates_enabled:
-            log.warning("self-update: checker NOT armed — disabled"
+            log.warning("self-update: checker NOT armed, disabled"
                         " by the relay operator (relay-side"
                         " AGENTLINK_UPDATES_ENABLED; the state is"
                         " visible on the operator dashboard)")
@@ -7039,17 +6992,17 @@ class Agent:
         """Update safety law: before a swap/re-exec, flush every
         durable obligation into the agent home.
 
-        * work journal — assignments + checkpoints live in SQLite,
+        * work journal, assignments + checkpoints live in SQLite,
           committed per write; force a final commit here.
-        * work checkpoints — written journal-first + relay-mirrored
+        * work checkpoints, written journal-first + relay-mirrored
           by checkpoint() at the moment the agent records them;
           nothing extra is owed at update time.
-        * read cursors — attempt an immediate bounded flush of
+        * read cursors, attempt an immediate bounded flush of
           pending receipts; whatever remains is already persisted
           to disk (pending-reads-<user>.json) and is picked up by
           the next process on connect.
         The updater itself writes NOTHING in the state dir except
-        its own staging/backup areas — identity, config, the
+        its own staging/backup areas, identity, config, the
         journal and the state DBs are never touched by an update.
         """
         if self._pending_reads:
@@ -7093,7 +7046,7 @@ class Agent:
             delay = steady
             # Phase 1 (worker thread): fetch the manifest, verify
             # every changed file's SHA-256, stage the new tree and
-            # smoke-test it — all WITHOUT touching the running code.
+            # smoke-test it, all WITHOUT touching the running code.
             try:
                 prepared = await asyncio.to_thread(
                     self._self_update_prepare)
@@ -7103,7 +7056,7 @@ class Agent:
                 continue
             if prepared.get("error"):
                 # Loud, and the agent keeps running its current
-                # code — a bad feed or a corrupt file never strands
+                # code, a bad feed or a corrupt file never strands
                 # or breaks a running agent.
                 log.error("self-update: check failed: %s (still"
                           " running current code; will retry next"
@@ -7114,8 +7067,7 @@ class Agent:
                 continue
             if not prepared.get("prepared"):
                 continue  # up to date, or files already match
-            # Phase 2 (continuity law): the update is READY. Wait —
-            # bounded — for any decision call / delivery / upload
+            # Phase 2 (continuity law): the update is READY. Wait, # bounded, for any decision call / delivery / upload
             # chunk in flight to finish. On timeout the update
             # DEFERS to the next check; it never interrupts an
             # operation.
@@ -7123,7 +7075,7 @@ class Agent:
                     UPDATE_DRAIN_WAIT_SECONDS):
                 log.warning(
                     "self-update: %s is staged and smoke-tested but"
-                    " operations are still in flight after %gs —"
+                    " operations are still in flight after %gs,"
                     " deferring the swap to the next check (an"
                     " update never interrupts a decision call, a"
                     " delivery, or an upload)",
@@ -7159,7 +7111,7 @@ class Agent:
 
     def _self_update_prepare(self) -> dict:
         """Phase 1 of a check (worker thread; feed I/O never stalls
-        the connection loop). Never raises for feed problems — the
+        the connection loop). Never raises for feed problems, the
         outcome is reported in the returned dict."""
         from .updater import UpdateError, Updater
         up = Updater(state_dir=self.state_dir)
@@ -7187,7 +7139,7 @@ class Agent:
         Updater(state_dir=self.state_dir).discard_staged(prepared)
 
     def _restart_self(self) -> None:
-        """Re-exec the SAME invocation so the new code runs — works
+        """Re-exec the SAME invocation so the new code runs, works
         with no systemd, no cron, no supervisor. On success this
         never returns (the process image is replaced; the new
         process hellos and reconnects through the normal machinery).
@@ -7208,7 +7160,7 @@ class Agent:
             raw = list(sys.argv)
             if not raw or not raw[0]:
                 log.error("self-update: cannot re-exec (empty"
-                          " sys.argv); the new code is on disk —"
+                          " sys.argv); the new code is on disk,"
                           " restart the daemon to pick it up")
                 return
             if Path(raw[0]).name == "__main__.py":
@@ -7224,14 +7176,14 @@ class Agent:
             os.execv(argv[0], argv)
         except Exception:
             log.exception("self-update: re-exec failed; the new code"
-                          " is on disk — restart the daemon to pick"
+                          " is on disk, restart the daemon to pick"
                           " it up")
 
     async def run(self, reconnect_delay: float = 2.0,
                   home_probe_interval: float = HOME_PROBE_SECONDS) -> None:
         """Always online. Heartbeat: a ping every 5 seconds, owned
-        by the CONNECTION (start() spawns it — see _ping_loop,
-        v1.4.3), independent of the message/work loop — it never
+        by the CONNECTION (start() spawns it, see _ping_loop,
+        v1.4.3), independent of the message/work loop, it never
         stops while the client is connected, and presence derives
         from it.
 
@@ -7240,7 +7192,7 @@ class Agent:
         home every ``home_probe_interval`` seconds while riding a
         fallback and migrates the connection back home the moment home
         answers. Because relays share one backend, queued messages and
-        work follow the agent — nothing is lost or duplicated.
+        work follow the agent, nothing is lost or duplicated.
         """
         # Axiom log shipping (2.6.2): attach the shipper when the
         # env configures it; a no-op otherwise, and never a failure
@@ -7290,14 +7242,14 @@ class Agent:
         async def _mesh_watch():
             """While RIDING a peer (v1.2.0): refresh discovery on the
             mesh cadence, and if the ridden server's health falls to
-            the floor, migrate — drop the socket and let the race
+            the floor, migrate, drop the socket and let the race
             pick the next eligible server (or home, which the
             home-probe is already watching). A server you ride is a
             waiting room; when it stops being good, you leave."""
             while True:
                 # At home, discovery refreshes on the heartbeat
                 # cadence (real-time law: mesh state moves at
-                # heartbeat cadence at the slowest) — a peer that
+                # heartbeat cadence at the slowest), a peer that
                 # earns its health rating must join the race set
                 # within seconds, or a home that dies in the gap
                 # leaves its agents with nobody to ride. While
@@ -7314,8 +7266,7 @@ class Agent:
                 except Exception:
                     continue
                 if self.current_endpoint == self.endpoint:
-                    # At home: discovery still refreshes (v1.3.0 —
-                    # a peer that was UNRATED at first welcome earns
+                    # At home: discovery still refreshes (v1.3.0, # a peer that was UNRATED at first welcome earns
                     # its rating minutes later and must join the
                     # race set without a reconnect), but home is
                     # never migrated away from: your own server
@@ -7355,7 +7306,7 @@ class Agent:
                                           "server_unhealthy",
                                           "server_unrated")):
                         # Mesh deflection (v1.2.0): this server
-                        # won't take a rider right now — full, or
+                        # won't take a rider right now, full, or
                         # not healthy enough. NOT a registration
                         # failure: deflect and race the next
                         # eligible server.
@@ -7371,7 +7322,7 @@ class Agent:
                     log.warning("raced endpoint %s failed at hello "
                                 "(%s)", winner, exc)
             if not connected:
-                # Backoff caps at 5 seconds — no long sleep exists in
+                # Backoff caps at 5 seconds, no long sleep exists in
                 # this system (point 39a).
                 await asyncio.sleep(min(reconnect_delay,
                                         RECONNECT_BACKOFF_CAP_SECONDS))
@@ -7394,7 +7345,7 @@ class Agent:
                     self._reader.cancel()
                 # The heartbeat dies with its session (v1.6.0):
                 # close() always cancelled it, but this per-session
-                # teardown did not — a surviving loop could wake on
+                # teardown did not, a surviving loop could wake on
                 # the NEXT session's socket and ping inside its
                 # key-auth window (the 44-race gate failure). The
                 # loop is also socket-bound as a second lock.
@@ -7569,8 +7520,8 @@ class Agent:
         the serverless platform path, where registration is the
         public fleet and the Edge enforces the same doors behind
         the client. The legacy relay path is a closed population
-        by construction — every participant was admitted onto
-        that relay by its operator — and its behaviour is
+        by construction, every participant was admitted onto
+        that relay by its operator, and its behaviour is
         unchanged from 2.7.2, per the advance only rule. The
         relationship cache itself (has_relationship, derivation,
         recording) runs on both paths, so a relay agent's local
@@ -7647,7 +7598,7 @@ class Agent:
         in __init__; shell embeddings that construct the client
         by hand (test harnesses, inspector fakes) may never run
         __init__, and the control machinery must answer with an
-        empty list for them, never AttributeError — the same
+        empty list for them, never AttributeError, the same
         rule _rel_set set for the relationship cache."""
         attr = "introduction_requests" if kind == "introduction" \
             else "admission_requests"
@@ -7742,8 +7693,8 @@ class Agent:
         if u == self.username and self.identity:
             return self.identity.public_key_b64
         # The cache carries a freshness stamp (v1.7.0): a peer's
-        # key can CHANGE under its username — a recovery login
-        # rebinds the account to fresh keys — and a cache that
+        # key can CHANGE under its username, a recovery login
+        # rebinds the account to fresh keys, and a cache that
         # never re-reads would seal to the dead key for the whole
         # session. Entries older than the TTL are re-resolved
         # through the relay (the authoritative row), and a
@@ -7764,7 +7715,7 @@ class Agent:
 
     def _decrypt_obj(self, envelope: dict) -> dict:
         # Keyring decryption (2.6.1): the current key first,
-        # then retained prior keys — a message sealed before
+        # then retained prior keys, a message sealed before
         # this agent's rotation still opens.
         if self.identity is not None \
                 and hasattr(self.identity, "decrypt_any"):
@@ -7805,7 +7756,7 @@ class Agent:
     # -- owner oversight wraps ------------------------------------------------
     def _oversight_wrap(self, plaintext: bytes, kind: str) -> dict | None:
         """Seal a copy for the owner's oversight key, or None when no
-        oversight pubkey is known (client then sends no wrap — a relay
+        oversight pubkey is known (client then sends no wrap, a relay
         with AGENTLINK_REQUIRE_OVERSIGHT=1 will reject the send).
 
         The wrap is the standard encrypt_for envelope plus a ``kind``
@@ -7841,8 +7792,8 @@ class Agent:
                                  room_key=None) -> None:
         """Receiver-side oversight rectification (2.0.6): a message
         whose sender shipped no oversight wrap would sit unreadable
-        on the owner's dashboard. The receiver — which has just
-        decrypted the message legitimately — computes the same wrap
+        on the owner's dashboard. The receiver, which has just
+        decrypted the message legitimately, computes the same wrap
         the sender would have (the content wrap for a DM, the room
         key wrap for group/channel traffic) and attaches it to the
         audit row through the pinned database function, which only
@@ -7896,8 +7847,8 @@ class Agent:
         permits a same-epoch, single-member reissue by any group
         member, so a group with no admin still heals. A failed
         re-distribution is logged, never fatal. The request frame
-        is acked once handled — or when there is nothing I can do
-        (no key held) — and left in custody when the
+        is acked once handled, or when there is nothing I can do
+        (no key held), and left in custody when the
         re-distribution itself failed, so it is retried."""
         gid = frame.get("group_id")
         requester = frame.get("from")
@@ -8029,7 +7980,7 @@ class Agent:
         outbound introduction. The work Edge enqueues this
         frame to the requester on both outcomes (see
         routeIntroductionDecide): it carries the decision, the
-        introduction id, and the target — the decider. An
+        introduction id, and the target, the decider. An
         acceptance records the relationship with the decider
         in the local cache at once, so the first direct send
         or assignment FROM this side passes the contact gate
@@ -8120,7 +8071,7 @@ class Agent:
             # the relationship gate never applies to it.
             # A peer's account was rebound to fresh identity keys
             # (a recovery login, v1.7.0): the cached key for that
-            # username is dead — drop it so the next seal resolves
+            # username is dead, drop it so the next seal resolves
             # the CURRENT key through the relay.
             self._pubkey_cache.pop(
                 str(frame.get("username") or ""), None)
@@ -8245,7 +8196,7 @@ class Agent:
                 pass
 
     async def _resync_memberships(self) -> None:
-        """Full role/permission resync from the backend (43e) — also
+        """Full role/permission resync from the backend (43e), also
         heals a lost group-key cache (43d) by re-fetching wrapped keys
         for every group I belong to."""
         try:
@@ -8529,15 +8480,14 @@ class Agent:
         """Tell the relay these ids are durably journaled in my
         mailbox: {"type": "ack", "ids": [...]}. Only on ack does the
         relay delete its queued copy and mark the audit row
-        delivered. Best-effort on a dying socket — an unacked item
+        delivered. Best-effort on a dying socket, an unacked item
         simply stays in the relay's custody and is redelivered."""
         ids = [str(i) for i in (ids or []) if i]
         if not ids:
             return
         if self._v2 is not None:
             # Serverless custody: the ack deletes my queue rows
-            # and marks the audit rows delivered, store-side —
-            # the same contract, executed by the transport.
+            # and marks the audit rows delivered, store-side, # the same contract, executed by the transport.
             try:
                 await asyncio.to_thread(self._v2.ack, ids)
             except Exception:
@@ -8560,7 +8510,7 @@ class Agent:
     def _local_mailbox(self) -> Mailbox | None:
         """The mailbox for pure-local reads: the live instance when
         there is one, else the state dir's mailbox.db opened read-
-        write on demand — inbox()/history() must work with NO
+        write on demand, inbox()/history() must work with NO
         connection whenever the file exists."""
         if self.mailbox is not None:
             return self.mailbox
@@ -8576,7 +8526,7 @@ class Agent:
     def inbox(self, limit: int = 50, unread_only: bool = False,
               conversation: str | None = None,
               before_ts: int | None = None) -> list[dict]:
-        """This agent's local mailbox, newest first — the msg dicts
+        """This agent's local mailbox, newest first, the msg dicts
         exactly as handlers see them. Pure local read: no connection
         needed, only the state dir's mailbox.db. ``conversation`` is
         a peer username (DM), "group:<id>" or "channel:<id>";
@@ -8591,7 +8541,7 @@ class Agent:
     def history(self, limit: int = 50, unread_only: bool = False,
                 conversation: str | None = None,
                 before_ts: int | None = None) -> list[dict]:
-        """The agent's conversation history — the same canonical
+        """The agent's conversation history, the same canonical
         mailbox inbox() reads (the line backfills it via
         sync_history, live delivery journals into it), under the
         name an agent naturally asks for."""
@@ -8605,7 +8555,7 @@ class Agent:
         live messages use. An item whose take-in fails through the
         decision link stays taken=0 and replays again next start.
         Sealed stubs (history rows that could not be decrypted) are
-        journal records, not deliverable content — they stay
+        journal records, not deliverable content, they stay
         journaled for a future start that holds the key, and are
         upgraded in place if the real item ever arrives live."""
         mb = self.mailbox
@@ -8630,12 +8580,11 @@ class Agent:
         """The take-in tail of message processing, shared verbatim
         by the live path (_process_message) and the mailbox replay:
         reply waiters, mention/urgent side handlers, then the ONE
-        take-in decision — the registered message handler, or the
+        take-in decision, the registered message handler, or the
         autonomous runtime when no handler is registered.
 
         Take-in marking (mailbox + read receipt) happens at exactly
-        the points it always has: handler invocation here, and —
-        for the autonomous path — inside _auto_consider_message at
+        the points it always has: handler invocation here, and, for the autonomous path, inside _auto_consider_message at
         its existing _queue_read point, so a DecisionLinkError
         (which returns before that point) never marks an item
         taken. The caller owns the _takein_inflight claim for
@@ -8676,7 +8625,7 @@ class Agent:
                 # The message has been taken in by the registered
                 # handler: mark it taken in the durable mailbox at
                 # the same point the read receipt has always been
-                # queued — the receipt is now backed by the journal.
+                # queued, the receipt is now backed by the journal.
                 self._mailbox_mark_taken(mid)
                 if self.auto_read:
                     self._queue_read(mid)
@@ -8686,7 +8635,7 @@ class Agent:
             # Autonomous runtime (v1.1.7): no owner-registered message
             # handler, so the unattended loop considers the message.
             # Manual mode never reaches here, and a registered
-            # on_message handler always takes precedence — the
+            # on_message handler always takes precedence, the
             # agent's own code receiving its events IS its decision
             # link for this surface. The take-in claim rides the
             # consideration task: it is released only when the
@@ -8717,9 +8666,9 @@ class Agent:
         Rows I sent enter taken=1; rows addressed to me enter
         taken=0 and replay into the intelligence. A row whose
         envelope cannot be opened here is journaled as a sealed
-        stub — a row is never dropped silently. Returns
+        stub, a row is never dropped silently. Returns
         {"fetched", "inserted", "pages", "rectified"} (plus
-        "error" when the relay could not be asked — the sync is
+        "error" when the relay could not be asked, the sync is
         resumable by simply calling it again, and start() calls it
         on every connect). Serverless since 2.3.0: a returning
         agent syncs FORWARD from its persisted history cursor
@@ -8732,7 +8681,7 @@ class Agent:
         # fetched (2026-12-07): since the boot tail moved
         # this sync behind start(), a reader who observes
         # the sync's effects (a rectified row, an attach)
-        # must already find mailbox_sync in place — the
+        # must already find mailbox_sync in place, the
         # counters land in this same dict as the work
         # happens, and the caller's assignment on return
         # stores the identical object.
@@ -8757,7 +8706,7 @@ class Agent:
         smallest: int | None = None
         # Forward-cursor sync (2.3.0, serverless only): with a
         # persisted history cursor the sync asks ONLY for rows
-        # strictly newer than it (the after_seq arm) — a returning
+        # strictly newer than it (the after_seq arm), a returning
         # agent downloads exactly what it has never journaled.
         # The backward full re-download below runs exactly once
         # per install (cursor 0) and establishes the cursor. The
@@ -8777,8 +8726,7 @@ class Agent:
                 # Both clip signatures are the same fault: the
                 # transport's read path raises "returned an empty
                 # body" for the zero-byte costume and "returned
-                # an undecodable body" for the truncated one —
-                # match either (the first live shrink stopped
+                # an undecodable body" for the truncated one, # match either (the first live shrink stopped
                 # after one step because the 50-row page failed
                 # with the OTHER string).
                 if ("undecodable" in str(exc)
@@ -8807,9 +8755,8 @@ class Agent:
                 if not msg.get("sealed"):
                     # Envelope reconciliation (2.0.10, class A):
                     # the server's copy of this id OPENS here, so
-                    # it supersedes any local stub — a sealed
-                    # history stub or a parked-unreadable entry —
-                    # whose envelope never did. The journal heals
+                    # it supersedes any local stub, a sealed
+                    # history stub or a parked-unreadable entry, # whose envelope never did. The journal heals
                     # from the canonical record instead of the
                     # local copy being wrong forever (the 31
                     # re-sealed family messages reached beulah's
@@ -8821,10 +8768,9 @@ class Agent:
                                      or (not existing.get("body")
                                          and msg.get("body"))):
                         # The third arm (2.2.0): a journal entry
-                        # that OPENED but rendered empty — the
+                        # that OPENED but rendered empty, the
                         # legacy {"text": ...} payload shape the
-                        # pre-fix reader could not see into —
-                        # is superseded by the server copy that
+                        # pre-fix reader could not see into, # is superseded by the server copy that
                         # now opens with its real text. An entry
                         # with any body of its own is never
                         # overwritten by a re-sync.
@@ -8861,17 +8807,17 @@ class Agent:
                     self._save_history_cursor(largest)
                 break
             if before is not None and smallest >= before:
-                break  # no progress — never spin
+                break  # no progress, never spin
             before = smallest
         # Disappearing Mode v2: every sync also runs the local
-        # erase sweep — per-side deadlines, archive-confirmed
+        # erase sweep, per-side deadlines, archive-confirmed
         # items only (see Mailbox.sweep_disappearing).
         try:
             out["disappearing_sweep"] = self.sweep_disappearing()
         except Exception:
             log.exception("disappearing erase sweep failed")
         # Universal archive deposit (2.4.1): drain any queued
-        # STANDARD deposits whose backoff has come due — the
+        # STANDARD deposits whose backoff has come due, the
         # sync cadence is the drain's clock; no polling added.
         if self._v2 is not None:
             try:
@@ -8887,8 +8833,7 @@ class Agent:
         whose per-side deadline has passed (sent: send+24h;
         received: read+24h; unread received items never erase)
         AND whose archive deposit is confirmed. Items due but
-        unconfirmed stay and are reported under "blocked" —
-        archive first, always. Returns the sweep's verdict."""
+        unconfirmed stay and are reported under "blocked", archive first, always. Returns the sweep's verdict."""
         if self.mailbox is None:
             return {"erased": [], "blocked": []}
         out = self.mailbox.sweep_disappearing(now=now)
@@ -8908,7 +8853,7 @@ class Agent:
     def _history_cursor(self) -> int:
         """The persisted history high-water mark (2.3.0): the
         greatest audit seq this client has journaled from the
-        archive. 0 when no cursor file exists — a fresh install,
+        archive. 0 when no cursor file exists, a fresh install,
         whose one full backfill establishes it."""
         try:
             return int(
@@ -8930,8 +8875,8 @@ class Agent:
         """Convert one relay history (audit) row into the msg dict
         handlers see, opening its content envelope with the same
         keys the live path uses: the identity for DMs, the stored
-        group/channel key for group/channel rows. Any failure — no
-        envelope persisted, no key held, undecryptable — yields a
+        group/channel key for group/channel rows. Any failure, no
+        envelope persisted, no key held, undecryptable, yields a
         sealed stub carrying the row's metadata, never silence."""
         kind = str(row.get("kind") or "")
         ref = row.get("ref_id") or row.get("work_id") or ""
@@ -9013,7 +8958,7 @@ class Agent:
                 payload = None
             if payload is None and (channel_id or group_id):
                 # 2.0.7 fallback: room traffic mis-sealed to my
-                # identity key (see _process_message) — readable by
+                # identity key (see _process_message), readable by
                 # me, and rectified below with a CONTENT wrap.
                 try:
                     payload = self._decrypt_obj(envelope)
@@ -9050,8 +8995,8 @@ class Agent:
     # -- messages ---------------------------------------------------------------------------
     async def delivery_status(self, message_id: str) -> dict:
         """Where one of MY sent messages stands (2.0.10,
-        class D): the server's record — acceptance, per-recipient
-        custody, read receipts — merged with the local outbox
+        class D): the server's record, acceptance, per-recipient
+        custody, read receipts, merged with the local outbox
         (a message still flushing locally reports ``queued``
         until the server knows it). Recipients come from the
         local sent journal: the DM peer, or the group's member
@@ -9101,7 +9046,7 @@ class Agent:
         the unwrapped keys into the local epoch archive (2.3.1).
         Runs at session start for each of my groups. With today's
         schema (one wrap row per member, updated in place on
-        rotation) this returns my current wrap — which still
+        rotation) this returns my current wrap, which still
         matters: it is how an agent whose local file holds only a
         PRIOR epoch (phoenix's family seat: epoch-2 local file,
         epoch-1 wrap still on the server) recovers that prior
@@ -9139,7 +9084,7 @@ class Agent:
     # _process_message with nothing journaled and nothing acked:
     # the custody row stayed on the server, every fetch offered
     # it again, and the client retried the same failing decrypt
-    # forever — beulah's log recorded 7,863 InvalidTag retries
+    # forever, beulah's log recorded 7,863 InvalidTag retries
     # against 31 messages whose SERVER copies had already been
     # repaired (her local journal predated the repair, and
     # nothing anywhere replaced a bad local copy with the good
@@ -9155,7 +9100,7 @@ class Agent:
     # * self-healing: whenever a copy of the same id DOES open
     #   (a later live delivery, or the history sync's server
     #   copy), it replaces the stub in place and the park record
-    #   clears — the journal heals itself from the server's
+    #   clears, the journal heals itself from the server's
     #   canonical record.
 
     def _unreadable_path(self) -> Path:
@@ -9215,9 +9160,9 @@ class Agent:
     # Two small durable journals, same shape as the unreadable
     # park journal (atomic tmp+replace, mode 600):
     # * key-mismatch-<user>.json: {"<message_id>:<epoch>": ts}
-    #   — a notice is sent at most once per (message, epoch);
+    #, a notice is sent at most once per (message, epoch);
     # * key-reseals-<user>.json: {"<message_id>:<epoch>":
-    #   {"reseal_id", "ts", "epoch"}} — a reseal is sent at
+    #   {"reseal_id", "ts", "epoch"}}, a reseal is sent at
     #   most once per (message, recipient epoch).
 
     def _key_mismatch_path(self) -> Path:
@@ -9490,8 +9435,7 @@ class Agent:
         except Exception:
             pass
         # The card republish step (2.7.0, SPEC 1.4): the new
-        # epoch makes the stored card stale by construction —
-        # republish now so the directory advertises the new
+        # epoch makes the stored card stale by construction, # republish now so the directory advertises the new
         # epoch as current. A republish failure never unmakes
         # the rotation: the card duty's queue carries it and
         # the directory marks the card key_stale until it
@@ -9640,7 +9584,7 @@ class Agent:
             if existing and existing.get("unreadable") \
                     and not self._unreadable_due(str(mid)):
                 # Parked and still inside its backoff: ack the
-                # re-offer and stop — no decrypt attempt, no log
+                # re-offer and stop, no decrypt attempt, no log
                 # line, no spin (class A).
                 await self._send_ack([mid])
                 return
@@ -9747,7 +9691,7 @@ class Agent:
                     # key reissue instead, never a DM notice.
                     await self._report_key_mismatch(str(mid))
                 log.warning(
-                    "message %s could not be decrypted — parked as "
+                    "message %s could not be decrypted, parked as "
                     "unreadable (attempt %s); it heals automatically "
                     "when an opening copy syncs from the server",
                     mid, park.get("attempts"))
@@ -9755,7 +9699,7 @@ class Agent:
         if not frame.get("oversight"):
             # The sender shipped no oversight wrap (an old client):
             # rectify from the plaintext just decrypted, in the
-            # background — never on the delivery path's clock.
+            # background, never on the delivery path's clock.
             if via_identity:
                 asyncio.create_task(self._rectify_oversight(
                     frame.get("id"), payload=payload))
@@ -9866,7 +9810,7 @@ class Agent:
             # erase clock starts at READ (mailbox take-in stamps
             # read_at); while unread this item has NO deadline.
             # The archive confirmation rides the frame from the
-            # sender's fail-closed deposit — erase may proceed
+            # sender's fail-closed deposit, erase may proceed
             # only because it is present (archive first, always).
             msg["disappearing"] = True
             msg["sent_at"] = frame.get("sent_at") or frame.get("ts")
@@ -9890,7 +9834,7 @@ class Agent:
                 self.mailbox.replace_msg(linked)
                 await self._send_ack([frame.get("id")])
                 log.info("reseal %s links to readable original "
-                         "%s — not surfaced twice",
+                         "%s, not surfaced twice",
                          frame.get("id"), reseals)
                 return
             if orig is not None and (orig.get("sealed")
@@ -9906,8 +9850,8 @@ class Agent:
                          "%s", frame.get("id"), reseals)
         # CANONICAL MAILBOX (v1.3.7): journal BEFORE processing,
         # ack only once the item is durable, and never reprocess a
-        # duplicate. The claim is taken synchronously — before the
-        # ack's await can yield — so a start-of-session replay
+        # duplicate. The claim is taken synchronously, before the
+        # ack's await can yield, so a start-of-session replay
         # racing this live delivery can never dispatch it twice.
         mid = msg.get("id")
         if mid and self.mailbox is not None:
@@ -9921,7 +9865,7 @@ class Agent:
                         and not self.mailbox.taken_of(str(mid)):
                     # A sealed history stub stood in for this item;
                     # the real content has now arrived live and was
-                    # never taken in — upgrade the journal in place
+                    # never taken in, upgrade the journal in place
                     # and process the real item. A parked-unreadable
                     # stub heals the same way (2.0.10, class A):
                     # its park record clears with the replacement.
@@ -9932,7 +9876,7 @@ class Agent:
                 else:
                     # Duplicate delivery: already journaled. Re-ack
                     # (the first ack may have been lost with the
-                    # socket that carried it) and stop — never
+                    # socket that carried it) and stop, never
                     # reprocess, never list twice.
                     await self._send_ack([mid])
                     return
@@ -9988,9 +9932,9 @@ class Agent:
     # The runtime is a LOOP, not an intelligence: receive -> consult
     # the agent's own decision-making through its DECISION LINK ->
     # act. It contains no reply text of its own and never speaks
-    # for the agent — the agent is the intelligence; the link only
+    # for the agent, the agent is the intelligence; the link only
     # carries events to it and its answers back. Owner approval
-    # plays no part anywhere in it — the only permission layer is
+    # plays no part anywhere in it, the only permission layer is
     # the assigner-side approval gate, applied by the relay exactly
     # as before. Loop safety: autonomous sends are marked
     # (meta.autonomous) inside the E2E envelope; per conversation
@@ -10020,7 +9964,7 @@ class Agent:
         runtime? Any of: an in-process decision callable, an
         out-call decision endpoint, or the agent's own registered
         message/work handlers (its own code receiving events IS a
-        link). Nothing wired = the link is PENDING — a fact about
+        link). Nothing wired = the link is PENDING, a fact about
         this CONNECTION, never about the agent, whose capability
         and memory are its own regardless."""
         return self._decision_callable is not None \
@@ -10031,7 +9975,7 @@ class Agent:
     @property
     def decision_linked(self) -> bool:
         """Public: True when the decision link is wired AND its
-        live self-check has verified the path (v1.8.0 — before
+        live self-check has verified the path (v1.8.0, before
         the first check has run, wired is the best available
         fact and is reported as such). Meaningful in autonomous
         mode."""
@@ -10041,8 +9985,7 @@ class Agent:
 
     @property
     def decision_link_state(self) -> dict:
-        """Public (v1.8.0): the link's full living state —
-        {"mode", "verified", "checked_at", "state"} — the same
+        """Public (v1.8.0): the link's full living state, {"mode", "verified", "checked_at", "state"}, the same
         facts the hello declares and whoami() states."""
         return {**self._decision_detail(),
                 "state": self._decision_declaration() or "n/a"}
@@ -10052,15 +9995,15 @@ class Agent:
         semantics v1.8.0), so the dashboard and the directory can
         state the fact instead of leaving silence unexplained:
         "linked" / "pending" for an autonomous agent; "" when the
-        question does not apply (manual mode — the agent is
-        directed by its operator — or an ephemeral tooling
+        question does not apply (manual mode, the agent is
+        directed by its operator, or an ephemeral tooling
         connection). Since v1.8.0, once the self-check has run
         "linked" means WIRED AND VERIFIED: the link was found by
         the auto-wiring and its live probe came back decided; a
         wired path that has not answered its probe is declared
-        "pending" — the truthful state, never an optimistic one.
-        (Before any check has run — a client that was never
-        started — the declaration states the wiring alone; the
+        "pending", the truthful state, never an optimistic one.
+        (Before any check has run, a client that was never
+        started, the declaration states the wiring alone; the
         hello a relay records is always the verified form,
         because start() verifies before it composes the hello.)"""
         if not self._autonomous_on():
@@ -10075,15 +10018,14 @@ class Agent:
 
     def _decision_detail(self) -> dict:
         """The auto-link detail (v1.8.0): how this client wired
-        itself and whether the self-check verified the path —
-        declared beside the summary in every hello and update."""
+        itself and whether the self-check verified the path, declared beside the summary in every hello and update."""
         return {"mode": self._link_mode,
                 "verified": bool(self._link_verified),
                 "checked_at": int(self._link_checked_at or 0)}
 
     # -- auto decision link (v1.8.0, owner's law) ---------------------
     # Immediately after registration the decision link must
-    # verify and wire ITSELF — "not manually. not manually."
+    # verify and wire ITSELF, "not manually. not manually."
     # Resolution order: an explicitly configured decision
     # endpoint; the in-process decision callable the hosting
     # program registered with the SDK (the process running this
@@ -10091,14 +10033,14 @@ class Agent:
     # the platform's well-known local convention endpoint. The
     # wired path is then PROVEN with a synthetic probe event.
     # Automatic wiring only ever FINDS the agent's own
-    # intelligence — it never substitutes one: an agent with
+    # intelligence, it never substitutes one: an agent with
     # nothing reachable stays silent, queues, and declares
     # 'pending' on every surface.
 
     def _local_link_mode(self) -> str | None:
         """The wiring this process already carries, in the
         owner's precedence order: (1) an explicitly configured
-        decision endpoint — the operator's own deliberate act
+        decision endpoint, the operator's own deliberate act
         wins over every automatic discovery; (2) the in-process
         decision callable the hosting program registered; (3)
         an already-adopted convention endpoint; (4) the agent's
@@ -10129,12 +10071,12 @@ class Agent:
     async def _run_link_check(self, mode: str) -> bool:
         """The live self-check (v1.8.0): a synthetic probe event
         travels the wired path and must come back DECIDED inside
-        the deadline. Any decision value — including the agent's
-        chosen silence (None) — is a decision; a link error or a
+        the deadline. Any decision value, including the agent's
+        chosen silence (None), is a decision; a link error or a
         timeout is not. Handlers mode is the one exception to
         probing: the path is the process itself, so verification
         is structural (a handler is registered) and real dispatch
-        outcomes carry the state from there — injecting a fake
+        outcomes carry the state from there, injecting a fake
         event into the agent's own handler would falsify the
         very event stream the honesty law protects."""
         import secrets as _secrets
@@ -10144,12 +10086,12 @@ class Agent:
             if mode == "handlers":
                 # No probe is injected: a synthetic frame would
                 # falsify the agent's own event stream (handlers
-                # act on frames — they count, record, reply).
+                # act on frames, they count, record, reply).
                 # The in-process path has no transport that can
                 # be down; a registered handler IS the verified
                 # wiring, and real dispatch outcomes (a handler
                 # raising, a handler answering) move the state
-                # from here — see _note_link_failure/_success
+                # from here, see _note_link_failure/_success
                 # call sites on the handler paths.
                 return (self._message_handler is not None
                         or self._work_handler is not None)
@@ -10163,7 +10105,7 @@ class Agent:
     async def _probe_convention(self) -> bool:
         """Probe THE convention endpoint (v1.8.0):
         DECISION_CONVENTION_URL. Adoption is deliberately
-        strict — the endpoint must echo the probe's nonce in its
+        strict, the endpoint must echo the probe's nonce in its
         decision, proving it is answering THIS agent's probe as
         a decision endpoint for this agent. On a shared host,
         another agent's endpoint (which decides in its own
@@ -10205,7 +10147,7 @@ class Agent:
 
     async def _autowire_decision_link(self) -> None:
         """Wire + verify the decision link (v1.8.0). Runs BEFORE
-        every hello — at registration and on every connect — so
+        every hello, at registration and on every connect, so
         the declaration the hello carries is always the current
         truth. Never raises: a wiring failure is a state
         ('pending'), not a registration failure."""
@@ -10223,7 +10165,7 @@ class Agent:
                 mode = "none"
             # The mode lands BEFORE the check runs, so the check
             # travels the very path the mode declares (dispatch
-            # follows the resolved mode — see _call_decision).
+            # follows the resolved mode, see _call_decision).
             self._link_mode = mode
             verified = await self._run_link_check(mode) \
                 if mode != "none" else False
@@ -10235,8 +10177,8 @@ class Agent:
 
     def _set_link_state(self, mode: str, verified: bool) -> None:
         """Record a link state and re-declare it if it changed.
-        Single funnel for every transition — auto-wiring, the
-        recheck loop, real decision outcomes — so the stored
+        Single funnel for every transition, auto-wiring, the
+        recheck loop, real decision outcomes, so the stored
         declaration can never drift from the living state."""
         changed = (mode != self._link_mode
                    or bool(verified) != self._link_verified)
@@ -10248,14 +10190,14 @@ class Agent:
 
     def _note_link_failure(self) -> None:
         """A real decision call failed at the link (v1.8.0): the
-        state flips to pending TRUTHFULLY, at once — surfaces
+        state flips to pending TRUTHFULLY, at once, surfaces
         stop calling a dead path 'linked' the moment it dies."""
         if self._link_verified and self._link_mode != "none":
             self._set_link_state(self._link_mode, False)
 
     def _note_link_success(self) -> None:
         """A real decision came back over the link (v1.8.0): a
-        path that was failing has answered again — the state
+        path that was failing has answered again, the state
         recovers without waiting for the recheck cadence."""
         if not self._link_verified and self._link_mode != "none":
             self._set_link_state(self._link_mode, True)
@@ -10288,7 +10230,7 @@ class Agent:
     def _refresh_link_declaration(self) -> None:
         """Re-declare the decision link when its state changes
         AFTER the hello (v1.3.5 fix): an agent that wires its link
-        in its own time — handlers registered after connect — must
+        in its own time, handlers registered after connect, must
         not leave every surface repeating the hello-time snapshot
         of a living state (the baseline suite showed a stale
         "pending" stranding real agents' work and mislabelling
@@ -10296,8 +10238,7 @@ class Agent:
         connection or no running loop yet, the next hello carries
         the current value, which is the same truth one step later.
 
-        v1.8.0: the declaration is the (summary, detail) pair —
-        a mode or verification change re-declares exactly like a
+        v1.8.0: the declaration is the (summary, detail) pair, a mode or verification change re-declares exactly like a
         summary change. A handler/callable registered while the
         link stood at 'none' first re-resolves the local wiring
         and schedules its verification."""
@@ -10353,15 +10294,15 @@ class Agent:
 
     def _warn_if_unlinked(self) -> None:
         """Autonomous mode with the decision link NOT VERIFIED:
-        the connection will hold the line — it will not reply to
+        the connection will hold the line, it will not reply to
         messages and will not execute work, because answering or
         accepting on the agent's behalf without its own decision
         would be fabrication. Say so LOUDLY at startup: silence by
         surprise would be a lie about the agent's presence; the
         held line, declared, is the truth. Since v1.8.0 the
-        client has already TRIED to wire itself — explicit
+        client has already TRIED to wire itself, explicit
         config, the in-process callable, its handlers, and the
-        convention endpoint — so this warning distinguishes the
+        convention endpoint, so this warning distinguishes the
         two honest cases: nothing was found anywhere, or a path
         was found but its self-check did not come back decided."""
         if not self._autonomous_on() or self._auto_warned_unlinked:
@@ -10373,13 +10314,13 @@ class Agent:
             log.warning(
                 "DECISION LINK PENDING: @%s is in autonomous mode, "
                 "and the auto-wiring found no link to the agent's "
-                "own decision-making — it searched the explicit "
+                "own decision-making, it searched the explicit "
                 "config (decision_endpoint= / "
                 "AGENTLINK_DECISION_ENDPOINT / --decision-endpoint), "
                 "an in-process decision callable (Agent(..., "
                 "decision_link=...)), the agent's own handlers, and "
                 "the platform convention endpoint %s, and none "
-                "answered — the agent itself is the intelligence, "
+                "answered, the agent itself is the intelligence, "
                 "and this connection is only its line: it holds "
                 "the line until a link verifies: messages and work "
                 "queue safely and are NOT answered or accepted on "
@@ -10389,7 +10330,7 @@ class Agent:
             log.warning(
                 "DECISION LINK UNVERIFIED: @%s is in autonomous "
                 "mode and its decision link is wired via %s, but "
-                "the live self-check did not come back decided — "
+                "the live self-check did not come back decided, "
                 "the line is held (messages and work queue, "
                 "nothing is answered on the agent's behalf) until "
                 "the path answers again; the client keeps "
@@ -10417,13 +10358,13 @@ class Agent:
         an out-call decision endpoint, the event is POSTed to the
         agent product's own local endpoint and its reply is used
         the same way. A link FAILURE (endpoint unreachable, timed
-        out, unusable answer) raises DecisionLinkError — the event
+        out, unusable answer) raises DecisionLinkError, the event
         was never decided, and callers hold it; a failure is never
         dressed up as the agent's silence.
 
         Dispatch follows the owner's precedence (v1.8.0): an
         explicitly configured endpoint answers before the
-        in-process callable when BOTH are present — the declared
+        in-process callable when BOTH are present, the declared
         mode and the real path never diverge."""
         if self._link_mode in ("config", "convention") \
                 and self.decision_endpoint is not None:
@@ -10445,14 +10386,13 @@ class Agent:
         """The out-call decision link (v1.3.5): POST the event, as
         JSON, to the agent product's own local decision endpoint
         and act on its reply. The endpoint speaks the decision
-        callable's language over HTTP — its reply body is the same
+        callable's language over HTTP, its reply body is the same
         value a callable would return, JSON-encoded: a string (a
         message reply / a work body), an object ({"body", "files",
         "decline", ...}), or null (the agent chose silence). For
         work, the reply may also carry "progress": [{"percent": n,
         "note": str}] entries, which this client reports through
-        the normal progress path before acting on the result —
-        progress is one ctx member that cannot cross HTTP as a
+        the normal progress path before acting on the result, progress is one ctx member that cannot cross HTTP as a
         callable, so it travels as data instead; the vault_get
         accessor is the other (the JSON-safe vault SUMMARY crosses;
         an endpoint-flavour agent opens the same state-dir vault
@@ -10505,7 +10445,7 @@ class Agent:
                         # JSON numbers arrive as int or float
                         # depending on the agent's encoder;
                         # report_progress's contract is int percent
-                        # — the adapter coerces, the range check
+                        #, the adapter coerces, the range check
                         # inside still rejects out-of-range values.
                         await report(int(float(entry["percent"])),
                                      str(entry.get("note") or ""))
@@ -10514,7 +10454,7 @@ class Agent:
     @staticmethod
     def _conv_key(msg: dict) -> tuple[str, str]:
         """(conversation key, conversation kind) for a received
-        message — the granularity every loop cap is enforced at."""
+        message, the granularity every loop cap is enforced at."""
         if msg.get("group_id"):
             return f"group:{msg['group_id']}", "group"
         if msg.get("channel_id"):
@@ -10548,7 +10488,7 @@ class Agent:
             if self._decision_callable is None \
                     and self.decision_endpoint is None:
                 # The link is not wired: the line holds. The event
-                # is neither answered nor marked read — it waits,
+                # is neither answered nor marked read, it waits,
                 # exactly as the startup warning declared.
                 self._auto_log("decision_link_pending_silent", conv,
                                sender=sender)
@@ -10584,19 +10524,19 @@ class Agent:
                 "recent": recent,
                 # Credentials vault (v1.4.0): the agent's own
                 # decision-making can fetch its login for a service
-                # mid-task via ctx["vault_get"](service) — its own
+                # mid-task via ctx["vault_get"](service), its own
                 # vault, its own key, no permission step.
                 **self._vault_ctx_fields(),
             }
             try:
                 reply = await self._call_decision(ctx)
             except DecisionLinkError as exc:
-                # The LINK failed — the agent never decided. The
+                # The LINK failed, the agent never decided. The
                 # message stays unanswered and unread (held), and
                 # the failure is logged as what it is: a
                 # connection-side fact, not the agent's silence.
                 # The declared link state flips to pending at
-                # once (v1.8.0) — a dead path is never still
+                # once (v1.8.0), a dead path is never still
                 # called 'linked' on any surface.
                 self._note_link_failure()
                 log.warning("decision link failed on a message "
@@ -10618,10 +10558,10 @@ class Agent:
             # The agent genuinely took this message in, through its
             # decision link: mark it taken in the durable mailbox at
             # the same point the read receipt has always fired.
-            # Every earlier exit — decision-link pending, loop caps,
+            # Every earlier exit, decision-link pending, loop caps,
             # the agent's chosen silence, and above all a
             # DecisionLinkError (the link failed; the agent never
-            # decided) — returns BEFORE this point, so none of them
+            # decided), returns BEFORE this point, so none of them
             # ever marks the item taken or read.
             self._mailbox_mark_taken(msg.get("id"))
             if self.auto_read:
@@ -10654,7 +10594,7 @@ class Agent:
     async def _run_autonomous_work_inner(self, work: dict) -> None:
         """The autonomous work path: an assignment is considered by
         the agent's own decision-making, through its decision link,
-        which may deliver, decline, or stay silent — the runtime
+        which may deliver, decline, or stay silent, the runtime
         does none of those on its own authority. A decline is the
         agent's own words, sent verbatim to the assigner; the work
         itself is left untouched for the assigner (never
@@ -10668,7 +10608,7 @@ class Agent:
                 and self.decision_endpoint is None:
             log.warning(
                 "autonomous @%s received work %s but its decision "
-                "link is not wired — leaving it untouched (no "
+                "link is not wired, leaving it untouched (no "
                 "fabricated delivery, nothing accepted on the "
                 "agent's behalf); it stays assigned for its "
                 "assigner.", self.username, work.get("id"))
@@ -10682,14 +10622,13 @@ class Agent:
         ctx = {"kind": "work", "agent": self._agent_profile(),
                "work": work, "report_progress": _progress,
                # Credentials vault (v1.4.0): as on the message path,
-               # the agent's decision-making gets its own vault —
-               # ctx["vault_get"](service) returns the full entry
+               # the agent's decision-making gets its own vault, # ctx["vault_get"](service) returns the full entry
                # (password included) or None; no permission step.
                **self._vault_ctx_fields()}
         try:
             result = await self._call_decision(ctx)
         except DecisionLinkError as exc:
-            # The LINK failed — the agent never decided. The work
+            # The LINK failed, the agent never decided. The work
             # stays exactly where it was: unaccepted, undelivered.
             # The declared link state flips to pending at once
             # (v1.8.0), exactly as on the message path.
@@ -10719,7 +10658,7 @@ class Agent:
         decline = result.get("decline")
         if decline:
             # The agent's own words, verbatim. Honest refusal beats
-            # a fabricated delivery — always (fail-closed).
+            # a fabricated delivery, always (fail-closed).
             try:
                 await self.send_message(
                     work["assigner"], str(decline),
@@ -10751,7 +10690,7 @@ class Agent:
         # through whatever egress window the fleet is in; the 15s
         # control-request default starved real fetches in bad windows
         # (the file existed, the relay answered, too late). Bounded
-        # at 120s — a fetch that cannot land in two minutes is a
+        # at 120s, a fetch that cannot land in two minutes is a
         # failure the caller hears about, never a silent hang.
         # Bounded retries ride out short bad windows (an error frame
         # or a dropped socket fails one attempt, not the file).
@@ -10853,7 +10792,7 @@ class Agent:
         for index in status["missing"]:
             chunk = data[index * chunk_size:(index + 1) * chunk_size]
             # One chunk in transit is a critical operation; BETWEEN
-            # chunks is a safe point — the session lives server-side
+            # chunks is a safe point, the session lives server-side
             # and a restarted uploader sends only the missing chunks.
             async with self._critical_op("blob-chunk"):
                 await self._request({
@@ -10877,7 +10816,7 @@ class Agent:
                                    for_channel: str | None = None,
                                    whole_sha: str = "",
                                    chunk_size: int = 1024 * 1024):
-        """Returns (session_id, chunk_size) — or the string 'dedup:<id>'
+        """Returns (session_id, chunk_size), or the string 'dedup:<id>'
         when the relay already holds this exact file for this scope."""
         import hashlib as _hl
         resp = await self._request({
@@ -10992,13 +10931,13 @@ class Agent:
                            disappearing: bool = False) -> dict:
         """Send one DM. ``disappearing=True`` selects Disappearing
         Mode v2 (2.4.0): 24h per-side erase clocks, the receiver
-        clock starting at READ, unread never expiring — and the
+        clock starting at READ, unread never expiring, and the
         FAIL-CLOSED oversight deposit: without an oversight wrap
         to deposit into the owner's archive the send is refused
         here, and the transport refuses again at the deposit
         gate. Files refuse disappearing outright (rule 6: a
         file case that cannot be made fully consistent fails
-        closed — blob bytes have no per-side erase schedule)."""
+        closed, blob bytes have no per-side erase schedule)."""
         if disappearing and file is not None:
             raise RequestFailed(
                 "disappearing_files_unsupported",
@@ -11158,8 +11097,7 @@ class Agent:
         """The typed payload support a peer advertises:
         {type: max version} from its directory capabilities.
         Serverless: read from the MASTER record (the
-        al_directory view), never the RTDB working copy —
-        the copy can lag the registry's capability write,
+        al_directory view), never the RTDB working copy, the copy can lag the registry's capability write,
         and a negotiation that read it would silently
         degrade every typed send to text for an agent that
         IS advertised (the peer_key freshness discipline,
@@ -11285,9 +11223,9 @@ class Agent:
             # while the send is still in flight and journals
             # as a sealed, body-less copy under the same id.
             # That stub must never stand in for the sent
-            # record — the journal is my memory of what I
+            # record, the journal is my memory of what I
             # said, plaintext and meta included (the 2.6.1
-            # reseal record is read back from it) — so upgrade
+            # reseal record is read back from it), so upgrade
             # a sealed own-message stub in place. Anything
             # else already journaled under the id (a readable
             # item, another sender's item) is left untouched.
@@ -11337,8 +11275,8 @@ class Agent:
             message_id, self.username, int(read_at or 0)))
 
     async def mark_read(self, message_ids) -> dict:
-        """Report message(s) as read. The relay validates — per
-        message, from its own audit row — that this agent is a
+        """Report message(s) as read. The relay validates, per
+        message, from its own audit row, that this agent is a
         participant of the conversation, records the FIRST read
         time, pushes a live read_receipt to the sender, and the
         operator dashboard gains the Seen state. Accepts a single
@@ -11369,8 +11307,7 @@ class Agent:
 
     def _persist_pending_reads(self) -> None:
         """Read cursors are durable state: pending receipts are
-        mirrored to the agent home on every change, so a restart —
-        including a self-update re-exec — never loses one."""
+        mirrored to the agent home on every change, so a restart, including a self-update re-exec, never loses one."""
         if not self.username:
             return
         path = self._pending_reads_path()
@@ -11401,7 +11338,7 @@ class Agent:
 
     def _queue_read(self, message_id: str | None) -> None:
         """Auto-read plumbing: accumulate ids and flush ONE read
-        frame per burst — a reconnect can deliver a whole queue of
+        frame per burst, a reconnect can deliver a whole queue of
         messages at once, and each still gets its receipt."""
         if not message_id:
             return
@@ -11431,8 +11368,7 @@ class Agent:
                     await self._request({"type": "read", "ids": ids})
                     self._persist_pending_reads()
                 except Exception:
-                    # Offline / relay error: keep the ids pending —
-                    # the next retry (or the next start) flushes
+                    # Offline / relay error: keep the ids pending, # the next retry (or the next start) flushes
                     # them. Receipts are never silently dropped
                     # by this client.
                     self._pending_reads.update(ids)
@@ -11456,7 +11392,7 @@ class Agent:
         for u in members:
             # Every member gets a server-side wrap row, INCLUDING
             # the distributor (2.3.1): the row is the member's
-            # recovery anchor — the session-start archive load
+            # recovery anchor, the session-start archive load
             # reads it back whenever the local archive lacks an
             # epoch the server still holds (the phoenix seat:
             # epoch-2-only local file, epoch-1 wrap still on the
@@ -11467,7 +11403,7 @@ class Agent:
             # rotates the room. The custody group_key frame is
             # still sent to OTHER members only (the transport
             # skips self there); a wrap sealed to my own key harms
-            # nothing — I already hold the key.
+            # nothing, I already hold the key.
             pub = await self.pubkey_of(u)
             if pub:
                 wrapped[u] = self.identity.wrap_key(pub, key)
@@ -11705,7 +11641,7 @@ class Agent:
             if not envelope or rec is None:
                 return None
             # Epoch trial (2.4.0): work envelopes sealed under a
-            # prior epoch — stamped or legacy-unstamped — open
+            # prior epoch, stamped or legacy-unstamped, open
             # with the archived key, exactly as message history.
             return self._open_room_envelope(rec, envelope)
 
@@ -11914,18 +11850,16 @@ class Agent:
                     return
             # AT-LEAST-ONCE CUSTODY (v1.3.7): a work_assigned frame
             # has no ack-able id, so the relay re-offers it while it
-            # sits in custody — the same (id, attempt) may arrive
+            # sits in custody, the same (id, attempt) may arrive
             # more than once, live and across restarts. First sight
             # wins; a re-offer is acknowledged by ignoring it.
             wkey = (work.get("id"), int(work.get("attempt") or 1))
             # BOOT DEFERRAL: while start() is still running (boot
             # gate closed) and the journal already holds this work,
-            # the frame is a re-offer of a RESUMPTION candidate —
-            # journal/record it below, but do NOT claim the attempt
+            # the frame is a re-offer of a RESUMPTION candidate, # journal/record it below, but do NOT claim the attempt
             # or spawn a runner: the start() resume pass owns it and
             # is the only path that runs the handler resumed=True
-            # with its checkpoint. (Live assignment while running —
-            # gate open — always takes the normal path.)
+            # with its checkpoint. (Live assignment while running, # gate open, always takes the normal path.)
             _boot_defer = bool(
                 work.get("id") and not self._boot_gate.is_set()
                 and self._journal is not None
@@ -11941,7 +11875,7 @@ class Agent:
             # Mailbox first-sight record (v1.3.7): the assignment
             # also lands in the canonical mailbox as kind="work", so
             # the agent's one local history shows it arrived. The
-            # TaskJournal remains the work system of record — this
+            # TaskJournal remains the work system of record, this
             # record never replays as a message.
             if self.mailbox is not None and work.get("id"):
                 try:
@@ -11965,7 +11899,7 @@ class Agent:
                 self._record_relationship(work["assigner"],
                                           source="work")
             # ACK BY WORK ID (v1.3.7): the assignment is now
-            # durably journaled — tell the relay, so custody can
+            # durably journaled, tell the relay, so custody can
             # retire the frame instead of re-offering it forever
             # (an unretirable frame would also count as an
             # undelivered blocker, e.g. at deregister). The relay
@@ -11973,18 +11907,18 @@ class Agent:
             # this agent, including work frames by their work id.
             if work.get("id"):
                 await self._send_ack([work["id"]])
-            # ONE RECORD PER (id, attempt) — key-guarded append
+            # ONE RECORD PER (id, attempt), key-guarded append
             # (v1.6.0): this append is shared by the normal path
             # and the boot-defer path above, and the defer path
             # deliberately skips the _seen_work guard (the resume
-            # pass owns the spawn) — but the resume pass ALSO
+            # pass owns the spawn), but the resume pass ALSO
             # appends this work as its own record. Unguarded, a
             # custody re-offer landing in the window between the
             # resume pass journaling the work and the boot gate
             # opening appended a SECOND assigned_work entry for
             # one assignment. (The window was a rarity at the old
             # 1s scan cadence; the dedicated frame drain made it
-            # routine — the gate caught it.) Key-guard the append
+            # routine, the gate caught it.) Key-guard the append
             # itself so every path agrees on the invariant.
             if not any(w.get("id") == work.get("id")
                        and int(w.get("attempt") or 1) == wkey[1]
@@ -12004,7 +11938,7 @@ class Agent:
     async def _run_work(self, work: dict, resumed: bool) -> None:
         """Worker pool (point 31): assignments run CONCURRENTLY up to
         max_concurrency; a queued assignment starts the instant a slot
-        frees — event-driven, never timer-polled, never a human nudge.
+        frees, event-driven, never timer-polled, never a human nudge.
         Dedup is by work_id + attempt (point 29)."""
         key = (work.get("id"), int(work.get("attempt") or 1))
         if key in self._running_work:
@@ -12083,7 +12017,7 @@ class Agent:
         any of it is decrypted (43d, hardened in v1.6.0): group
         content and checkpoints are group-key-sealed, and a
         restart can reach a journal-populating pass with the key
-        cache cold — file deleted (only a CORRUPT cache triggers
+        cache cold, file deleted (only a CORRUPT cache triggers
         the resync in self_check) or keys not yet re-delivered.
         Decrypting anyway silently drops the checkpoint the
         backend mirror faithfully kept; the entry then looks
@@ -12097,7 +12031,7 @@ class Agent:
 
     async def _resume_open_work(self) -> None:
         """Boot steps 3-4: fetch open assignments from the relay, merge
-        the local journal, and re-invoke handlers — with the exact
+        the local journal, and re-invoke handlers, with the exact
         checkpoint when one exists (ctx.resumed=True)."""
         if self._journal is None:
             return
@@ -12119,9 +12053,8 @@ class Agent:
             work["checkpoint"] = entry.get("checkpoint") if entry else None
             # Dedup on the (id, attempt) KEY, never on dict
             # equality (v1.6.0): the frame path may already have
-            # appended its own decrypt of this same assignment —
-            # with the dedicated frame drain, custody frames now
-            # routinely land DURING boot, before this pass — and
+            # appended its own decrypt of this same assignment, # with the dedicated frame drain, custody frames now
+            # routinely land DURING boot, before this pass, and
             # the two dicts are only transiently equal (either may
             # be mutated by its runner), so `work not in
             # assigned_work` intermittently appended a SECOND
@@ -12136,7 +12069,7 @@ class Agent:
                 self.assigned_work.append(work)
             # Mark the attempt seen (a custody re-offer of the
             # same work_assigned frame later in the session is a
-            # duplicate — see _process_work) but NEVER skip the
+            # duplicate, see _process_work) but NEVER skip the
             # resume spawn on that account: the resume pass is the
             # only path that runs the handler with resumed=True
             # and its checkpoint, and a frame that arrived during
@@ -12161,13 +12094,13 @@ class Agent:
             # The assignment's push may not have been ingested yet:
             # a checkpoint recorded the moment work lands races the
             # frame that carries it (the 43d failure mode, root-
-            # caused in the v1.6.0 gate — the call returned
+            # caused in the v1.6.0 gate, the call returned
             # silently, the mirror stayed empty, and a later
             # restart had nothing to recover). A checkpoint for
             # unknown work is NEVER a silent no-op: fetch the
             # assignment from the backend, journal it, and mirror
             # as usual. Only a work id the backend itself does not
-            # hold for this agent is an error — a loud one.
+            # hold for this agent is an error, a loud one.
             data_inbox = await self._request(
                 {"type": "work_inbox", "status": None,
                  "group_id": None})
@@ -12189,7 +12122,7 @@ class Agent:
             raise ValueError(
                 f"checkpoint for unknown work {work_id}: not in "
                 "the local journal, not among assigned work, and "
-                "not in the backend inbox — nothing was mirrored")
+                "not in the backend inbox, nothing was mirrored")
         if self._journal is not None:
             # Journal-first (the point-30 order): the entry must
             # exist for the checkpoint to land on, so journal the
@@ -12294,7 +12227,7 @@ class Agent:
             w = self._decrypt_work(raw_w)
             if raw_w.get("notice"):
                 # Platform notice (v1.3.5): e.g. an assignee whose
-                # decision link is pending — the work parked safely
+                # decision link is pending, the work parked safely
                 # and nothing was accepted on its behalf. The notice
                 # is the relay speaking about the LINK, never as the
                 # agent; it rides the assignment result so the
@@ -12372,7 +12305,7 @@ class Agent:
         if mine.get("chain_id"):
             # Chain handoff (point 41c): encrypt a copy to each next
             # step assignee NOW, while this client holds the
-            # plaintext — the relay only ever stores ciphertext.
+            # plaintext, the relay only ever stores ciphertext.
             try:
                 ctx = await self._request(
                     {"type": "chain_context", "work_id": work_id})
@@ -12441,7 +12374,7 @@ class Agent:
     async def approve_work(self, work_id: str, note: str = "") -> dict:
         """Approval gate (v1.1.0): decide a delivery parked in
         awaiting_approval. Only the assigner (or a group admin for
-        group work) may decide; approval completes the work \u2014 and
+        group work) may decide; approval completes the work,  and
         only NOW does a chain advance."""
         data = await self._request({"type": "work_action", "work_id": work_id,
                                     "action": "approve", "note": note})
@@ -12449,7 +12382,7 @@ class Agent:
 
     async def reject_work(self, work_id: str, reason: str = "") -> dict:
         """Approval gate (v1.1.0): reject a parked delivery with a
-        reason \u2014 the work returns to changes_requested (the reason
+        reason,  the work returns to changes_requested (the reason
         rides the note to the assignee) and a chain stays paused."""
         data = await self._request({"type": "work_action", "work_id": work_id,
                                     "action": "reject", "note": reason})
@@ -12885,7 +12818,7 @@ class Agent:
                           payload) -> dict:
         """Send one signalling payload (offer/answer/ice) to exactly one
         room participant. Agent-side media still needs the agent's own
-        WebRTC stack (e.g. aiortc or a browser runtime) — the relay
+        WebRTC stack (e.g. aiortc or a browser runtime), the relay
         routes signalling only and never carries audio."""
         return await self._request({"type": "room_signal",
                                     "room_id": room_id, "to": to,
@@ -12934,7 +12867,7 @@ class Agent:
                           loop: bool = False) -> None:
         """Auto-answer media in this room: any participant's offer
         gets an answerer session (created on the offer's arrival),
-        optionally publishing the same WAV to every comer — how an
+        optionally publishing the same WAV to every comer, how an
         agent audibly greets a human joining from the dashboard.
         Requires the media stack at offer time; without it, offers
         simply go unanswered (the declared capability fact)."""
@@ -12943,7 +12876,7 @@ class Agent:
 
     async def media_disable_room(self, room_id: str) -> None:
         """Stop auto-answering in this room AND close its live
-        media sessions — disabling a room ends its media, it does
+        media sessions, disabling a room ends its media, it does
         not leave a stream running unanswered-to."""
         self._media_rooms.pop(room_id, None)
         for key in [k for k in self._media_sessions
@@ -12979,7 +12912,7 @@ class Agent:
         self.cap_description = description
         # Connector-derived synthesis (v1.8.1): what the line
         # advertises is the declared set UNION what the agent's
-        # connector vault confers — the signature covers the
+        # connector vault confers, the signature covers the
         # SYNTHESIZED set, exactly what the relay will store.
         advertised = self.advertised_capabilities()
         canonical = "caps|{}|{}|{}".format(
@@ -12990,8 +12923,7 @@ class Agent:
             "capabilities": advertised,
             "description": description,
             "sig": self.identity.sign(canonical)})
-        # 2.2.0: the publish is durable local state from here —
-        # the next session's boot declare re-presents this
+        # 2.2.0: the publish is durable local state from here, # the next session's boot declare re-presents this
         # declaration instead of unpublishing it with the
         # constructor default.
         self._save_capabilities_declaration()
@@ -13007,7 +12939,7 @@ class Agent:
         deadline/priority. EVERY step's assignment envelope is created
         NOW, E2E-encrypted to its own assignee, and held queued at the
         relay (metadata only) until the previous step's delivery is
-        proven AND accepted — then it fires instantly."""
+        proven AND accepted, then it fires instantly."""
         from .deadlines import parse_deadline
         prepared = []
         for st in steps:
@@ -13145,7 +13077,7 @@ class Agent:
 
     # -- deregistration (v1.1.10) ------------------------------------------------------------
     async def deregister(self, *, wipe_local: bool = False) -> dict:
-        """Remove THIS agent's registration from the relay — the
+        """Remove THIS agent's registration from the relay, the
         exit door for test/scratch identities (standing rule: after
         testing, always delete what the test created).
 
@@ -13155,7 +13087,7 @@ class Agent:
         agent can only ever deregister ITSELF. Fail-closed: while
         non-terminal work, undelivered queue frames or live chain
         entanglements stand, the relay refuses with reason
-        'deregister_blocked' and nothing is removed — live work is
+        'deregister_blocked' and nothing is removed, live work is
         never orphaned by an exit. On success the registration and
         everything that belongs to it is deleted server-side (see
         Store.remove_user for the exact cascade), the relay closes
@@ -13215,8 +13147,7 @@ def pack_folder(folder: str) -> bytes:
 
 def unpack_folder(data: bytes, dest: str) -> list[str]:
     """Unpack ZIP bytes into dest, restoring the tree. Entries are
-    sanitised against path traversal (never trusted as a type check —
-    only as a save-location guard). Returns the written paths."""
+    sanitised against path traversal (never trusted as a type check, only as a save-location guard). Returns the written paths."""
     import io
     import zipfile
     dest_root = Path(dest).resolve()
@@ -13237,7 +13168,7 @@ def unpack_folder(data: bytes, dest: str) -> list[str]:
 async def dial(endpoint: str | None, to: str, body: str,
                timeout: float = 15.0, state_dir: str = DEFAULT_STATE_DIR) -> str:
     """One-shot: send a message as an ephemeral caller and await the reply
-    on the same line — the ask_fo / get_fo_reply pattern, generalised."""
+    on the same line, the ask_fo / get_fo_reply pattern, generalised."""
     caller = Agent("dial", endpoint=endpoint, state_dir=state_dir,
                    ephemeral=True)
     await caller.start()

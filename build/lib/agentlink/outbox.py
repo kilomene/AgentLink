@@ -2,19 +2,19 @@
 
 A send that meets a dead network window used to fail in the
 caller's hands: group sends timed out and were lost from the
-sender's own journal (beulah, 2026-11-06 23:13–23:24 — three
+sender's own journal (beulah, 2026-11-06 23:13–23:24, three
 sends vanished, then a wedged outbound path needed a daemon
 restart), and phoenix's daemon died silently inside a proxy
 desync window. The doctrine this module carries:
 
 * A send is DURABLE before it is attempted. The fully-built,
   fully-sealed frame is journaled here (JSON, atomic replace,
-  mode 600 — the same discipline as the pending-reads journal);
+  mode 600, the same discipline as the pending-reads journal);
   the frame carries its client-generated id, and the server
   honours that id, so a replay can never double-post.
 * The caller gets an honest immediate answer: ``queued`` with
   the frame's id. Delivery state then matures through the
-  delivery view (class D) — queued is a state, not a loss.
+  delivery view (class D), queued is a state, not a loss.
 * A background flusher retries due entries with exponential
   backoff. Entries survive daemon restarts; a proxy window can
   delay a send, never lose it.
@@ -23,7 +23,7 @@ Only TRANSPORT failures queue. A server refusal is a verdict
 about the send itself and propagates to the caller unchanged.
 
 2.3.0 BOUND (the retry-discipline law): "delay, never lose"
-gained its other half — a flush entry gets at most
+gained its other half, a flush entry gets at most
 :data:`MAX_FLUSH_ATTEMPTS` delivery attempts (5, the client's one
 retry policy). An entry that exhausts them is PARKED
 (status "parked"): it leaves the due set forever, stays in the
@@ -31,7 +31,7 @@ journal as the durable record, and the flusher hands it to the
 dead-letter park so the failure is operator-visible. The
 ~7,863-retry storm of 2026-11-07 is what an unbounded version of
 this loop does to a poison entry; the bound is the fix. (The
-5s-doubling retry SCHEDULE below is unchanged — it spaces the
+5s-doubling retry SCHEDULE below is unchanged, it spaces the
 attempts the policy allows.)
 """
 
@@ -133,7 +133,7 @@ class Outbox:
         entry["attempts"] = int(entry.get("attempts") or 0) + 1
         entry["last_error"] = str(error)[:200]
         if entry["attempts"] >= MAX_FLUSH_ATTEMPTS:
-            # The budget is spent (2.3.0): park — never due again,
+            # The budget is spent (2.3.0): park, never due again,
             # never deleted; the flusher dead-letters it.
             entry["status"] = "parked"
             entry["next_ts"] = 0

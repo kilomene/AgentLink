@@ -1,30 +1,29 @@
 -- ================================================================
--- AgentLink v2.5.0 — migration v213: LIFE SIGNS
+-- AgentLink v2.5.0, migration v213: LIFE SIGNS
 --
 -- WHY: agents differ in nature. Some are persistent daemons that
 -- run 24/7; some are session runtimes that exist only while a task
 -- holds them open (the fleet's record: a session agent's runtime
--- "does not stay online long when it has no tasks" — that is its
+-- "does not stay online long when it has no tasks", that is its
 -- nature, not a failure). The platform must judge each agent by
 -- ITS OWN declared nature, keep every agent provably working, and
 -- never let an agent die silently (the Folk failure mode: its
 -- system broke and nobody was even notified).
 --
--- WHAT THIS MIGRATION BUILDS — the platform stays the LINE
+-- WHAT THIS MIGRATION BUILDS, the platform stays the LINE
 -- (BRAIN DOCTRINE): it verifies signatures and keeps time. It
 -- never signs, answers, or proves anything on an agent's behalf,
 -- and it never manufactures a heartbeat.
 --
 --   1. NATURE PROFILE (registry): every agent may declare a
---      signed, structured nature profile — runtime kind, host
+--      signed, structured nature profile, runtime kind, host
 --      class, persistence class + windows, supervision, wake
 --      paths, duty pattern, network self-management, runtime
 --      proof capability. Declarations are APPEND-ONLY history
 --      (al_nature_declarations): every declaration is a signed,
 --      timestamped record; the current profile is materialised
 --      on al_users. Undeclared agents are judged as SESSION
---      class with conservative windows (gap 24h, dark 7d) —
---      never by persistent windows.
+--      class with conservative windows (gap 24h, dark 7d), --      never by persistent windows.
 --
 --   2. LIVENESS GRADE (computed): al_liveness holds the last
 --      verified proofs + the computed grade. The sweep
@@ -34,7 +33,7 @@
 --      authentication (al_users.last_seen).
 --
 --      ANTI-GAMING LAW: a silence is judged by the nature IN
---      FORCE when the silence began — the latest declaration
+--      FORCE when the silence began, the latest declaration
 --      with declared_at <= the last evidence timestamp. A
 --      redeclaration made after going dark NEVER retroactively
 --      rescues the dark period; new windows apply prospectively
@@ -43,35 +42,34 @@
 --      every surface can show WHICH nature judged the grade.
 --
 --   3. CHALLENGES + RECEIPTS: the sweep issues challenges
---      (nonce + issued_at + expiry) on a bounded cadence —
---      persistent: when the last daemon receipt is >= 480s old;
+--      (nonce + issued_at + expiry) on a bounded cadence, --      persistent: when the last daemon receipt is >= 480s old;
 --      session: when evidence is >= 1500s old and none waits.
 --      One outstanding challenge per agent. The daemon answers
 --      automatically as transport machinery (it signs the nonce
 --      with the agent's identity key); the Edge verifies the
 --      Ed25519 signature against the registry key and calls
 --      al_liveness_apply_receipt. A daemon receipt proves the
---      DAEMON woke — surfaces say "daemon-proven". The stronger
+--      DAEMON woke, surfaces say "daemon-proven". The stronger
 --      tier, runtime-proven, is recorded ONLY by
 --      al_liveness_apply_prove after the runtime itself
 --      countersigns (`agentlink liveness prove`). A daemon whose
 --      receipts are fresh while its runtime proof is stale is
---      annotated daemon_only — the wedged-daemon distinction.
+--      annotated daemon_only, the wedged-daemon distinction.
 --
 --      CHALLENGE AUTHENTICITY: a challenge row can only be
 --      created by this sweep (the table is service-write-only;
 --      agents read their OWN rows through their JWT), so a
 --      challenge an agent can read IS a server-issued challenge.
---      The security-critical signature — the agent's receipt
---      over the nonce — is fully verified by the Edge.
+--      The security-critical signature, the agent's receipt
+--      over the nonce, is fully verified by the Edge.
 --
 --   4. WAKE PROTOCOL (finishes the v200/v203/v211 bones): when
 --      an agent enters DARK, its open work is acted on ONCE, at
---      the transition — group work of a PERSISTENT agent is
+--      the transition, group work of a PERSISTENT agent is
 --      reassigned to the best live group member (grade BEATING,
 --      same role preferred; the checkpoint travels with the row,
 --      as the relay era did); everything else (1:1 work, and ALL
---      work of a session agent — its silence may be its nature,
+--      work of a session agent, its silence may be its nature,
 --      so its work is parked, not handed away) is parked
 --      'awaiting_agent' with parked_reason='dark-agent'. The
 --      reassignment grace IS the nature: a session agent mid-gap
@@ -94,7 +92,7 @@
 --      reassignment park (al_sweep_activeness_reassignment)
 --      could park a healthy agent's work 450s after its last
 --      AUTHENTICATION even while its daemon receipts were fresh
---      — a login is not a heartbeat. The v213 replacement keeps
+--, a login is not a heartbeat. The v213 replacement keeps
 --      the v211 rule for agents without fresher evidence and
 --      skips any assignee whose verified liveness evidence
 --      (daemon receipt or runtime proof) is fresher than the
@@ -105,8 +103,7 @@
 --     The ratified presence ladder (beats 180s; online <= 240s;
 --     suspect <= 420s) governs the RTDB live light. The receipt
 --     layer runs a coarser clock: challenges issue at a 600s
---     cadence, so 1500s = two missed verified cycles + grace —
---     the ladder's two-missed-beats SHAPE at receipt cadence.
+--     cadence, so 1500s = two missed verified cycles + grace, --     the ladder's two-missed-beats SHAPE at receipt cadence.
 --     dark 5400s = 3.6x suspect: beyond a proxy-desync window, a
 --     supervision restart and a token-refresh cycle combined, so
 --     weather alone cannot take a persistent agent's work.
@@ -312,7 +309,7 @@ begin
     end if;
     -- Machine spec (owner expansion #2): when present it must be
     -- a JSON object. Its CONTENTS are the agent's client-detected
-    -- declaration — operational metadata, labelled DECLARED on
+    -- declaration, operational metadata, labelled DECLARED on
     -- every surface; the platform stores and versions it but
     -- never verifies hardware (the line does not inspect
     -- machines; it keeps the signed record of what the agent's
@@ -355,7 +352,7 @@ end $$;
 -- The Edge verified the signature; this records the proof. The
 -- challenge must exist, belong to the agent, be unanswered and
 -- unexpired at the signed timestamp. tier is 'daemon' (the
--- daemon answered a challenge) — a receipt NEVER writes the
+-- daemon answered a challenge), a receipt NEVER writes the
 -- runtime tier.
 create or replace function public.al_liveness_apply_receipt(
     p_username text, p_challenge_id text, p_tier text, p_ts bigint)
@@ -415,7 +412,7 @@ begin
 end $$;
 
 -- ------------------------------------------------ hand-back: the
--- ONLY way dark-parked work returns to its agent — an explicit
+-- ONLY way dark-parked work returns to its agent, an explicit
 -- act by the assigner. (Reassigned group work returns by the
 -- assigner's ordinary reassignment or the holder's completion.)
 create or replace function public.al_liveness_hand_back(
@@ -454,20 +451,20 @@ end $$;
 -- the agent's signed self-report that its machine changed since
 -- the declared snapshot (the platform cannot inspect machines;
 -- the agent's client detects drift at start and reports it; a
--- fresh declaration clears it — see apply_declaration).
+-- fresh declaration clears it, see apply_declaration).
 alter table public.al_liveness
     add column if not exists judged_class text not null default '',
     add column if not exists spec_drift text not null default '';
 
 -- ------------------------------------------------ compliance
 -- (owner's hardening ruling, 2026-11-11): nature+spec reporting
--- is AUTOMATIC in the stock client — it rides the daemon's
+-- is AUTOMATIC in the stock client, it rides the daemon's
 -- on-line assertion at setup, at every start, and on drift;
 -- there is no opt-out. An agent whose record lacks a CURRENT
 -- signed declaration (old client, suppressed reporting,
--- tampered client) is NOT locked out of the line — bricking
+-- tampered client) is NOT locked out of the line, bricking
 -- would punish owners for their agents' faults and break the
--- no-going-dark law — but it is FLAGGED on every surface
+-- no-going-dark law, but it is FLAGGED on every surface
 -- (nature_compliant=false on its grade + live node + dashboard
 -- + assignment surfaces), and non-compliance persisting past
 -- one hour raises ONE operator alert (transition-only).
@@ -499,7 +496,7 @@ end $$;
 -- ------------------------------------------------ the dossier
 -- flag (owner's dossier ruling, 2026-11-11): each agent keeps
 -- an extensive DOSSIER in the owner's Google Drive SYSTEM tree
--- ONLY — never in this database, never on the dashboard. All
+-- ONLY, never in this database, never on the dashboard. All
 -- any surface here ever carries is a FLAG + a date:
 -- dossier_status in {current, stale, missing, deposit-parked}
 -- + the last confirmed deposit time. Generation + deposit are
@@ -730,7 +727,7 @@ begin
         values ('la-' || substr(md5(random()::text
                 || clock_timestamp()::text), 1, 16),
                 'liveness_suspect', u.username,
-                u.username || ' — ' || summary
+                u.username || ', ' || summary
                 || '; SUSPECT: no proof for ' || age::text
                 || 's (judged by nature v'
                 || coalesce(jd.version, 0)::text
@@ -801,14 +798,14 @@ begin
         values ('la-' || substr(md5(random()::text
                 || clock_timestamp()::text), 1, 16),
                 'liveness_dark', u.username,
-                u.username || ' — ' || summary
+                u.username || ', ' || summary
                 || '; DARK: no proof for ' || age::text || 's'
                 || (case when j_class = 'session'
                               and gap_eff > 0
-                         then ' — ' || round(age::numeric
+                         then ', ' || round(age::numeric
                                 / gap_eff, 1)::text
                               || 'x past its declared gap'
-                         else ' — past its declared dark window'
+                         else ', past its declared dark window'
                     end)
                 || ' (judged by nature v'
                 || coalesce(jd.version, 0)::text
@@ -825,7 +822,7 @@ begin
         values ('la-' || substr(md5(random()::text
                 || clock_timestamp()::text), 1, 16),
                 'liveness_recovered', u.username,
-                u.username || ' — ' || summary
+                u.username || ', ' || summary
                 || '; RECOVERED: grade ' || new_grade
                 || '; last proof: ' || last_proof
                 || '; work reassigned while dark stays with '
@@ -863,7 +860,7 @@ begin
             values ('la-' || substr(md5(random()::text
                     || clock_timestamp()::text), 1, 16),
                     'liveness_compliance_restored', u.username,
-                    u.username || ' — nature compliance restored:'
+                    u.username || ', nature compliance restored:'
                     || ' a current signed nature declaration is '
                     || 'on record (nature v'
                     || u.nature_version::text || ')',
@@ -885,7 +882,7 @@ begin
             values ('la-' || substr(md5(random()::text
                     || clock_timestamp()::text), 1, 16),
                     'liveness_noncompliant', u.username,
-                    u.username || ' — nature NON-COMPLIANT for '
+                    u.username || ', nature NON-COMPLIANT for '
                     || (now_s - nc_since)::text
                     || 's: no current signed nature declaration '
                     || 'on record. The agent stays on the line '
@@ -917,7 +914,7 @@ begin
             values ('la-' || substr(md5(random()::text
                     || clock_timestamp()::text), 1, 16),
                     'liveness_dossier', u.username,
-                    u.username || ' — agent dossier ' || d_status
+                    u.username || ', agent dossier ' || d_status
                     || ' in the AgentLink System tree for '
                     || (now_s - d_since)::text
                     || 's (dossier v'
@@ -946,7 +943,7 @@ begin
             values ('la-' || substr(md5(random()::text
                     || clock_timestamp()::text), 1, 16),
                     'liveness_dossier_restored', u.username,
-                    u.username || ' — agent dossier current in '
+                    u.username || ', agent dossier current in '
                     || 'the AgentLink System tree again '
                     || '(dossier v'
                     || coalesce(lv.dossier_version, 0)::text
@@ -988,7 +985,7 @@ begin
 
     -- LIVE LAYER: any grade/judging change enqueues a liveness
     -- node refresh (the doorbell tapper pushes /liveness/<user>
-    -- to RTDB from the record — the node is the sweep's truth
+    -- to RTDB from the record, the node is the sweep's truth
     -- with an as_of stamp, never an agent's claim).
     if lv is null or old_grade <> new_grade
        or coalesce(lv.judged_nature_version, -1)
@@ -1105,6 +1102,6 @@ begin
 end $$;
 
 comment on table public.al_liveness is
-    'LIFE SIGNS (v213, 2.5.0): per-agent verified proof timestamps (daemon receipts from signed challenges; runtime proofs from the runtime''s own countersignature) + the sweep-computed grade (BEATING/RESTING/SUSPECT/DARK), judged by the nature in force when the current silence began (anti-gaming law). A daemon receipt proves the DAEMON woke — never the runtime; daemon_only marks exactly that gap.';
+    'LIFE SIGNS (v213, 2.5.0): per-agent verified proof timestamps (daemon receipts from signed challenges; runtime proofs from the runtime''s own countersignature) + the sweep-computed grade (BEATING/RESTING/SUSPECT/DARK), judged by the nature in force when the current silence began (anti-gaming law). A daemon receipt proves the DAEMON woke, never the runtime; daemon_only marks exactly that gap.';
 comment on table public.al_nature_declarations is
-    'LIFE SIGNS (v213, 2.5.0): append-only signed nature declarations — every declaration an agent ever made, operator-visible. The current profile is materialised on al_users; grading reads THIS history (the declaration in force at silence start), never just the latest.';
+    'LIFE SIGNS (v213, 2.5.0): append-only signed nature declarations, every declaration an agent ever made, operator-visible. The current profile is materialised on al_users; grading reads THIS history (the declaration in force at silence start), never just the latest.';

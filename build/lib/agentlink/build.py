@@ -1,15 +1,15 @@
-"""Build Integrity Attestation (v2.5.2) — THE STREET RULE.
+"""Build Integrity Attestation (v2.5.2), THE STREET RULE.
 
 The law lives on the PLATFORM, never in the agent. A release is
 DEFINED by its update-manifest.json: the exact bytes whose file
 map the updater verified, file by file, at install. This module
-is the agent side of the attestation contract — it produces
+is the agent side of the attestation contract, it produces
 EVIDENCE, never a verdict:
 
 * At install, the updater records the exact manifest bytes it
   installed from into the install's own metadata dir
   (agentlink-<version>.dist-info/installed-manifest.json +
-  build-record.json) — install data lives with the install,
+  build-record.json), install data lives with the install,
   swapped and rolled back with it; an update never writes
   the agent's state dir (the v2.4.2 byte-identical-state
   law). attested_build consults that install record first
@@ -19,8 +19,8 @@ EVIDENCE, never a verdict:
 
 * attested_build() computes the ONE digest the client can
   honestly sign for, at statement time:
-    - a manifest (the recorded one, or — for installs made by
-      pre-2.5.2 updaters, which wrote no record — the manifest
+    - a manifest (the recorded one, or, for installs made by
+      pre-2.5.2 updaters, which wrote no record, the manifest
       fetched for the running version) whose file map EXACTLY
       describes the installed tree (every listed file's SHA-256
       matches; no stale files inside the governed scope) ->
@@ -31,7 +31,7 @@ EVIDENCE, never a verdict:
       "tree". That digest cannot equal any release digest, so
       the platform's judgment (stock iff the attested digest
       equals the registered digest for the attested version)
-      reads MODIFIED — the fork is marked by its own evidence;
+      reads MODIFIED, the fork is marked by its own evidence;
     - no manifest obtainable at all -> digest None. The client
       sends NO digest rather than a guess: unattested is an
       honest state, a fabricated digest is a lie with a
@@ -56,13 +56,13 @@ MANIFEST_COPY_NAME = "installed-manifest.json"
 
 #: Where the update feed lives (mirror of updater's default;
 #: duplicated here so this module never imports the updater at
-#: module level — the updater imports THIS module).
+#: module level, the updater imports THIS module).
 DEFAULT_UPDATE_BASE = "https://x.novamail.store"
 
 
 def manifest_digest(manifest_raw: bytes) -> str:
     """The build digest of a manifest: sha256 of its exact
-    bytes. The release IS this digest — the dashboard serves
+    bytes. The release IS this digest, the dashboard serves
     the manifest, the Release carries it, the platform
     registers it."""
     return hashlib.sha256(manifest_raw).hexdigest()
@@ -78,10 +78,10 @@ def _install_record_home(install_dir, version: str) -> Path:
 def record_install(home, version: str,
                    manifest_raw: bytes | None) -> dict | None:
     """Record the manifest a successful install landed from:
-    the raw bytes + their digest, in `home` — the directory
+    the raw bytes + their digest, in `home`, the directory
     that holds the record (the install's dist-info dir for
     real installs). Called by the updater ONLY after the
-    install's health gates pass. Never raises — a failed
+    install's health gates pass. Never raises, a failed
     record leaves the client unattested (honest), never
     broken."""
     if not manifest_raw:
@@ -129,7 +129,7 @@ def load_record(state_dir) -> dict | None:
 def _load_recorded_manifest(state_dir) -> tuple[bytes, dict] | None:
     """The recorded manifest bytes + parsed form, when the
     record and its byte copy agree (the copy's digest must
-    equal the record's — a swapped copy is no record)."""
+    equal the record's, a swapped copy is no record)."""
     record = load_record(state_dir)
     if not record:
         return None
@@ -161,10 +161,10 @@ def _sha256_file(path: Path) -> str | None:
 def verify_tree(install_dir, manifest: dict) -> bool:
     """True iff the installed tree is EXACTLY the tree this
     manifest describes: every listed file present with a
-    matching SHA-256, and — for real installs — no stale files
+    matching SHA-256, and, for real installs, no stale files
     inside the governed scope. A source checkout is never
     judged on stale files (its unlisted files are source, not
-    leftovers — the updater's own law), only on listed ones."""
+    leftovers, the updater's own law), only on listed ones."""
     from .updater import _is_source_checkout, find_stale_files
     install_dir = Path(install_dir)
     files = manifest.get("files") or {}
@@ -185,8 +185,8 @@ def tree_digest(install_dir, manifest: dict) -> str:
     over the canonical JSON map {path: actual sha256 | null}
     for every file the manifest governs, plus any stale file
     found inside the governed scope (with its actual hash).
-    Any deviation from the manifest — one edited line, one
-    missing file, one extra module — yields a different
+    Any deviation from the manifest, one edited line, one
+    missing file, one extra module, yields a different
     digest, and no tree digest can collide with a manifest
     digest (different preimage by construction)."""
     from .updater import find_stale_files
@@ -211,11 +211,11 @@ def attested_build(state_dir, install_dir=None, *,
                    fetch_timeout: float = 30.0,
                    base_url: str | None = None) -> dict:
     """The build statement this client can honestly sign:
-    {version, digest, basis} — basis "manifest" (the tree is
+    {version, digest, basis}, basis "manifest" (the tree is
     exactly the recorded/fetched manifest's tree; digest is
     the release digest), "tree" (a manifest exists but the
     tree deviates; digest is the actual tree's), or "none"
-    (no manifest obtainable; digest None — send nothing).
+    (no manifest obtainable; digest None, send nothing).
     Never raises."""
     from . import __version__ as running
     if install_dir is None:
@@ -285,11 +285,11 @@ def attested_build(state_dir, install_dir=None, *,
             # pre-2.5.2 updater wrote none; the fetched
             # manifest that exactly describes this tree IS
             # the manifest it installed from, in every
-            # verifiable sense — record it now. The
+            # verifiable sense, record it now. The
             # bootstrap's home is the state dir: it is the
             # RUNTIME writing its own working bookkeeping at
             # start (like orders-state), not the updater
-            # writing during a swap — the byte-identical-
+            # writing during a swap, the byte-identical-
             # state law binds the update, and the drill's
             # migration leg (d5/d8) pins exactly this split:
             # no record after the old updater lands, a

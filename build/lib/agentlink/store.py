@@ -34,7 +34,7 @@ MAX_GROUP_MEMBERS = 50
 
 # The audit kinds that ARE conversation content (v1.3.2): messages and
 # the work-envelope lifecycle. Everything else in the audit log
-# (online/offline, alerts, reads, registry churn) is a FEED — it may be
+# (online/offline, alerts, reads, registry churn) is a FEED, it may be
 # windowed for display, but it must never decide which conversations
 # exist. Conversation composition and the immortality census read
 # ONLY these kinds, in full, with no row limit.
@@ -47,7 +47,7 @@ CONTENT_AUDIT_KINDS = (
 # Voice-room lifecycle kinds (v1.3.4): room state is written to the
 # audit log by whichever relay hosts the room's signalling, so the
 # dashboard's Voice Rooms view can be composed from the SHARED store
-# — the full lifecycle, oldest first, no window — instead of from one
+#, the full lifecycle, oldest first, no window, instead of from one
 # relay's local memory (which showed nothing for rooms hosted by a
 # brother server).
 ROOM_AUDIT_KINDS = (
@@ -81,7 +81,7 @@ class NotFound(Exception):
 
 class RemovalBlocked(Exception):
     """Registration removal refused (fail-closed): the agent still
-    has live entanglements — non-terminal work, undelivered queue
+    has live entanglements, non-terminal work, undelivered queue
     frames, or live chain steps. Carries the human-readable blocker
     list; live work is never silently orphaned by a deregistration."""
 
@@ -91,7 +91,7 @@ class RemovalBlocked(Exception):
         self.blockers = list(blockers)
 
 
-#: Work statuses the state machine can still move FROM — a work item
+#: Work statuses the state machine can still move FROM, a work item
 #: in any of these is live, and blocks a self-deregistration.
 NON_TERMINAL_WORK_STATUSES = ("assigned", "in_progress",
                               "changes_requested", "delivered",
@@ -123,7 +123,7 @@ def carry_claim_blocked(rows: list[dict], *, claimant_id: str,
                         claimant_carrying: int = 0,
                         now: int, stale_after: int) -> bool:
     """Single-winner carry arbitration, shared verbatim by both
-    stores: True when this claimant must NOT claim — it is unrated
+    stores: True when this claimant must NOT claim, it is unrated
     or at/below the health floor, it cannot carry, its carrying
     capacity is full, or a strictly better eligible brother (higher
     health, then fewer carried servers, then fewer riders, then
@@ -190,7 +190,7 @@ class Store:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         # 'Highly classified' handling: 0700 dir, 0600 DB file, WAL,
         # integrity-checked on startup. The DB holds ciphertext and
-        # metadata only — no private keys, and owner-secrets only as
+        # metadata only, no private keys, and owner-secrets only as
         # SHA-256 hashes (see claim()).
         try:
             import os
@@ -200,8 +200,7 @@ class Store:
         self._lock = threading.Lock()
         self._db = sqlite3.connect(str(self.path), check_same_thread=False)
         # WAL lets readers and one writer coexist; busy_timeout makes
-        # a writer WAIT for the lock instead of failing instantly —
-        # several relay processes share one file in the mesh, and
+        # a writer WAIT for the lock instead of failing instantly, # several relay processes share one file in the mesh, and
         # their 5s registry heartbeats + health-battery writes must
         # queue, never error out (v1.3.0 root-cause fix).
         self._db.execute("PRAGMA busy_timeout=10000")
@@ -638,26 +637,25 @@ class Store:
         _add("chain_steps", "require_approval",
              "require_approval INTEGER NOT NULL DEFAULT 0")
         # Platform autonomy law (v1.1.7): every profile carries a
-        # mode; the column default IS the law's presentation rule —
-        # a profile with no explicit mode is autonomous; manual is
+        # mode; the column default IS the law's presentation rule, # a profile with no explicit mode is autonomous; manual is
         # only ever an explicit opt-out recorded by the agent itself.
         _add("users", "mode",
              "mode TEXT NOT NULL DEFAULT 'autonomous'")
         # Probe/test segregation (v1.6.0, owner's ruling): every
-        # registration carries a DESIGNATION — 'production' (the
+        # registration carries a DESIGNATION, 'production' (the
         # line the owner runs) or 'test' (a probe/test identity).
         # It is DECLARED at registration, never inferred from the
-        # username (deploy-probe is production permanently — it owns
+        # username (deploy-probe is production permanently, it owns
         # a server and is the owner's standing fixture), and after
         # registration it changes ONLY through the operator path
         # (set_designation): an agent can never flip its own. The
-        # designation steers dashboard composition ONLY — the line
+        # designation steers dashboard composition ONLY, the line
         # itself (messages, work, carrying) never reads it.
         _add("users", "designation",
              "designation TEXT NOT NULL DEFAULT 'production'")
         # Decision link (v1.3.5, "the agent is the brain"): the
         # agent's own hello declares whether its line connection is
-        # linked to its decision-making — 'linked' / 'pending' / ''
+        # linked to its decision-making, 'linked' / 'pending' / ''
         # (never declared). It is a CONNECTION-side fact, the only
         # kind of "missing" this platform may ever record about an
         # agent: capability and memory are the agent's own, always,
@@ -665,9 +663,9 @@ class Store:
         _add("users", "decision_link",
              "decision_link TEXT NOT NULL DEFAULT ''")
         # Auto decision link (v1.8.0, owner's law): the declared
-        # link's DETAIL — how the client wired itself (mode:
+        # link's DETAIL, how the client wired itself (mode:
         # config / in_process / handlers / convention / none) and
-        # whether its live self-check VERIFIED the path — as a
+        # whether its live self-check VERIFIED the path, as a
         # JSON object. The plain decision_link column keeps the
         # v1.3.5 summary ('linked' only when verified); this
         # column carries the rest of the truth.
@@ -678,15 +676,15 @@ class Store:
         # journal (1) or still takes the legacy destructive flush
         # (0, the default for every pre-1.3.7 install). Like
         # decision_link, a CONNECTION-side fact declared by the
-        # agent itself — the relay only records it.
+        # agent itself, the relay only records it.
         _add("users", "delivery_ack",
              "delivery_ack INTEGER NOT NULL DEFAULT 0")
         # Recovery keys (v1.7.0, owner's design): every registration
-        # is issued a high-entropy RECOVERY KEY — the agent's
+        # is issued a high-entropy RECOVERY KEY, the agent's
         # crypto-style private key for LOGIN-BACK. Only its SHA-256
         # hash is ever stored here (recovery_hash; '' = not
-        # enrolled): nobody — not the relay, not the dashboard, not
-        # a database reader — can read the key back. recovery_used_at
+        # enrolled): nobody, not the relay, not the dashboard, not
+        # a database reader, can read the key back. recovery_used_at
         # stamps the last successful recovery login (the used key is
         # burned and rotated at that moment).
         _add("users", "recovery_hash",
@@ -694,17 +692,17 @@ class Store:
         _add("users", "recovery_used_at",
              "recovery_used_at INTEGER NOT NULL DEFAULT 0")
         # Key-signed hello (v1.3.9): how this agent's most recent
-        # hello authenticated — 'key' (Ed25519 challenge-response,
+        # hello authenticated, 'key' (Ed25519 challenge-response,
         # nothing reusable presented), 'secret' (a legacy client
         # presenting its reusable secret), 'resume' (the v1.3.7
         # key-match resume gate), 'bootstrap' (the claiming hello
         # itself). A connection-side fact recorded from the hello,
-        # exactly like delivery_ack — surfaces flag legacy methods
+        # exactly like delivery_ack, surfaces flag legacy methods
         # honestly instead of letting them pass as current.
         _add("users", "auth_method",
              "auth_method TEXT NOT NULL DEFAULT ''")
         # Grant, corrected model (v1.8.1): the grant row carries
-        # the agent-initiated flow's record — the agent's pending
+        # the agent-initiated flow's record, the agent's pending
         # REQUEST (request_id / requested_at / request_reason;
         # status 'requested') and, once the agent's OWN owner
         # allows it agent-side, the grantor ATTESTATION (grantor)
@@ -722,10 +720,10 @@ class Store:
         _add("grants", "request_reason",
              "request_reason TEXT NOT NULL DEFAULT ''")
         # Credentials vault (v1.4.0): the relay-side POINTER to an
-        # agent's vault — never vault content. vault_labels is the
+        # agent's vault, never vault content. vault_labels is the
         # agent-published OVERSIGHT-SEALED label envelope (service +
         # account + timestamps; the relay stores ciphertext and
-        # cannot open it — only the owner's dashboard can);
+        # cannot open it, only the owner's dashboard can);
         # vault_blob names the current self-sealed vault document
         # in the blob layer; vault_version is the document revision
         # the pointer names (stale publishes are refused so a
@@ -740,7 +738,7 @@ class Store:
              "vault_labels TEXT NOT NULL DEFAULT ''")
         # v1.5.0: vault_content is the agent-published OVERSIGHT-
         # SEALED FULL-content envelope (the owner's Credentials
-        # view) — still ciphertext to this store; it holds no key
+        # view), still ciphertext to this store; it holds no key
         # that can open it.
         _add("users", "vault_content",
              "vault_content TEXT NOT NULL DEFAULT ''")
@@ -760,11 +758,11 @@ class Store:
              "capacity INTEGER NOT NULL DEFAULT 10")
         # Server carrying + earned health (v1.3.0): a server has a
         # STABLE identity (server_id) distinct from its current
-        # endpoint — while carried, the endpoint moves to the
+        # endpoint, while carried, the endpoint moves to the
         # carrier and the identity must not. owner_agent is the
         # PERMANENT owner of a per-agent server ('' = shared relay);
         # carried_by is only the temporary helper whose machine is
-        # running it — never a transfer of ownership. Health is
+        # running it, never a transfer of ownership. Health is
         # earned by testing: -1 = UNRATED (no percentage yet).
         for _col, _ddl in (
                 ("server_id", "server_id TEXT NOT NULL DEFAULT ''"),
@@ -1081,7 +1079,7 @@ class Store:
 
     def groups_for_user(self, username: str) -> list[dict]:
         """Every group the user belongs to, with their membership row
-        and the group settings — the reconnect resync source (43e)."""
+        and the group settings, the reconnect resync source (43e)."""
         with self._lock:
             rows = self._db.execute(
                 "SELECT group_id FROM group_members WHERE username = ?",
@@ -1220,7 +1218,7 @@ class Store:
 
     def vault_meta(self) -> list[dict]:
         """Operator (dashboard) view: all vault metadata PLUS the
-        blob_id and parsed descriptor — the dashboard needs the
+        blob_id and parsed descriptor, the dashboard needs the
         descriptor's oversight wrap to offer the owner a download;
         it strips the descriptor before anything reaches the
         browser (see dashboard._serve_data)."""
@@ -1320,8 +1318,8 @@ class Store:
 
     def list_content_audit(self) -> list[dict]:
         """EVERY content row in the audit log (CONTENT_AUDIT_KINDS),
-        oldest first, NO limit (v1.3.2). This — never a windowed
-        list_audit — is the source for conversation composition and
+        oldest first, NO limit (v1.3.2). This, never a windowed
+        list_audit, is the source for conversation composition and
         the immortality census: a conversation exists because its
         rows exist, however old they are."""
         marks = ",".join("?" * len(CONTENT_AUDIT_KINDS))
@@ -1333,7 +1331,7 @@ class Store:
 
     def count_online_since(self, username: str, ts: int) -> int:
         """How many times ``username`` has come online (audit kind
-        'online', actor = the user — written by the relay's hello
+        'online', actor = the user, written by the relay's hello
         path via _log_activity("online", username)) with a row ts
         STRICTLY after ``ts``. The reconnect-truth probe behind
         delivery custody (v1.3.7): a client that reconnected since
@@ -1347,7 +1345,7 @@ class Store:
         return int(row["n"])
 
     # list_content_audit PLUS the row seq (the cursor column the
-    # per-user catch-up pages on) — same columns, same shaping.
+    # per-user catch-up pages on), same columns, same shaping.
     _AUDIT_COLS_SEQ = ('SELECT seq, ts, kind, actor AS "from",'
                        ' target AS "to", group_id, work_id, status,'
                        " priority, size, mentions, ref_id,"
@@ -1361,13 +1359,13 @@ class Store:
         """The content rows (CONTENT_AUDIT_KINDS) where ``username``
         is a party: sender ("from"), recipient ("to"), a member of
         the row's group, or a member of the row's channel (channel
-        frames carry the channel id in group_id — see the relay's
-        channel_message audit write — so both id sets are matched
+        frames carry the channel id in group_id, see the relay's
+        channel_message audit write, so both id sets are matched
         against it, plus a channel_id key if a row ever carries
         one). Rows carry seq plus exactly the fields
         list_content_audit returns. With before_seq, only rows with
         seq < before_seq. Returns the NEWEST ``limit`` matching
-        rows, presented oldest-first (seq ASC) — a catch-up page
+        rows, presented oldest-first (seq ASC), a catch-up page
         that walks backwards by feeding back the oldest seq seen."""
         group_ids = {g["group_id"]
                      for g in self.groups_for_user(username)}
@@ -1399,7 +1397,7 @@ class Store:
 
     def audit_rows_for_ids(self, ids) -> list[dict]:
         """Audit rows (any kind) whose ref_id OR work_id is in
-        ``ids`` — the targeted fetch behind the dashboard's oversight
+        ``ids``, the targeted fetch behind the dashboard's oversight
         fallback and library resolution, so neither ever needs to
         scan a bounded activity window again."""
         ids = [str(i) for i in (ids or []) if i]
@@ -1432,7 +1430,7 @@ class Store:
     def message_meta(self, message_id: str) -> dict | None:
         """The audit row for one message id (the row's ref_id): kind,
         sender (actor), recipient (target), group/channel (group_id).
-        Backs read-receipt validation — the relay derives the
+        Backs read-receipt validation, the relay derives the
         conversation from this row, never from the reader's claim."""
         if not message_id:
             return None
@@ -1466,7 +1464,7 @@ class Store:
     def reads_for(self, message_ids) -> dict:
         """{message_id: [{"username": reader, "read_at": ts}, ...]}
         for the given ids, each list ordered by read_at. Ids with no
-        reads are ABSENT from the result — a message nobody read
+        reads are ABSENT from the result, a message nobody read
         carries no read state anywhere (honesty rule)."""
         ids = [str(i) for i in (message_ids or []) if i]
         if not ids:
@@ -1488,7 +1486,7 @@ class Store:
         return out
 
     def set_audit_status(self, ref_id: str, status: str) -> None:
-        """Delivery-state upgrade for a message audit row — e.g. a
+        """Delivery-state upgrade for a message audit row, e.g. a
         message that waited in the offline queue is 'sent' until the
         recipient's hello flush hands it over, then 'delivered'."""
         if not ref_id:
@@ -1526,7 +1524,7 @@ class Store:
                     " sign_pub, capabilities, cap_desc, mode, decision_link,"
                     " delivery_ack, designation, recovery_hash, created_at)"
                     " VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                    # Only the SHA-256 hash is stored — the relay DB never
+                    # Only the SHA-256 hash is stored, the relay DB never
                     # holds a usable secret.
                     (username, _hash_token(secret), display_name, pubkey,
                      sign_pub, json.dumps(capabilities or []), cap_desc,
@@ -1556,7 +1554,7 @@ class Store:
 
     def set_secret(self, username: str, secret: str) -> None:
         """Replace a user's owner-secret (v1.3.8). Only the SHA-256
-        hash is stored, exactly as claim() stores it — the relay DB
+        hash is stored, exactly as claim() stores it, the relay DB
         never holds a usable secret. This is the store-level half
         of registration-resume rotation: when a cut-off FIRST
         registration is resumed by its identity keys, the relay
@@ -1574,7 +1572,7 @@ class Store:
     # -- recovery keys (v1.7.0) -------------------------------------------
     # The recovery key is the agent's login-back credential: only
     # its SHA-256 hash ever lives here (exactly like the account
-    # secret) — the plaintext is issued ONCE in a welcome and kept
+    # secret), the plaintext is issued ONCE in a welcome and kept
     # by the agent. '' hash = not enrolled (every pre-1.7.0 row
     # until its first verified post-upgrade hello enrolls it).
 
@@ -1626,8 +1624,7 @@ class Store:
     # -- connection registry (v1.3.4 presence truth) ---------------------
     # Presence USED to be read off the serving relay's local peer
     # table, so an agent connected to a BROTHER server read "offline"
-    # on this server's dashboard while it was online and working —
-    # the dashboard stated a local guess as a backend fact. The cure
+    # on this server's dashboard while it was online and working, # the dashboard stated a local guess as a backend fact. The cure
     # is recorded fact: every hello (and every heartbeat cadence
     # thereafter) notes WHERE the agent is connected in the shared
     # store, so every dashboard on every server composes the same
@@ -1666,7 +1663,7 @@ class Store:
     # unknown_room, proven live 2026-11-03) and a room whose creator
     # died unclosed haunted the dashboard as a ghost. The v1.3.4
     # presence cure applies: the room record is a fact in the SHARED
-    # store — every relay reads/writes the same rooms — and frames
+    # store, every relay reads/writes the same rooms, and frames
     # for a participant connected to a brother relay ride a
     # store-mediated path (room_frames) that each relay drains for
     # its local peers on its scan tick, the same pattern as the
@@ -1712,7 +1709,7 @@ class Store:
 
     def room_get(self, room_id: str) -> dict | None:
         """The LIVE room record, or None when the room does not
-        exist or is closed — closed is terminal for every room
+        exist or is closed, closed is terminal for every room
         operation, exactly as a relay-local room dict vanishing was."""
         with self._lock:
             row = self._db.execute(
@@ -1753,7 +1750,7 @@ class Store:
         """Leave (or a connection's death, via the hosting relay):
         returns the updated room, or None when the room is
         unknown/closed. A room whose last participant leaves is
-        CLOSED in the same write — an empty room is not a live room."""
+        CLOSED in the same write, an empty room is not a live room."""
         with self._lock:
             row = self._db.execute(
                 "SELECT * FROM rooms WHERE room_id = ? AND closed = 0",
@@ -1793,7 +1790,7 @@ class Store:
 
     def rooms_of_participant(self, username: str) -> list[dict]:
         """Every live room this username is currently a participant
-        of — the disconnect reaper's work list."""
+        of, the disconnect reaper's work list."""
         return [r for r in self.rooms_open()
                 if username in r["participants"]]
 
@@ -1804,7 +1801,7 @@ class Store:
     # tick (claim = select + delete, the queue's discipline) and
     # writes them to the socket. Signalling is perishable: a frame
     # older than ROOM_FRAME_TTL_SECONDS at drain time is dropped,
-    # never delivered late — a stale ICE candidate or a superseded
+    # never delivered late, a stale ICE candidate or a superseded
     # offer must not surface on a fresh connection.
 
     def room_frame_put(self, to_username: str, frame: dict) -> None:
@@ -1853,8 +1850,7 @@ class Store:
         return out
 
     def list_room_audit(self) -> list[dict]:
-        """EVERY voice-room lifecycle row, oldest first, no limit —
-        the shared-store source for the dashboard's Voice Rooms
+        """EVERY voice-room lifecycle row, oldest first, no limit, the shared-store source for the dashboard's Voice Rooms
         view (parity with list_content_audit's no-window rule)."""
         marks = ",".join("?" * len(ROOM_AUDIT_KINDS))
         with self._lock:
@@ -1869,7 +1865,7 @@ class Store:
         registry's shape, the server registry's newest heartbeat and
         the audit tail. The dashboard's push loop compares it once a
         second; a change means SOMETHING happened on SOME server, so
-        the open page rebuilds and pushes — real-time reflection of
+        the open page rebuilds and pushes, real-time reflection of
         backend-wide state, not just of the serving relay's own
         events."""
         with self._lock:
@@ -1900,7 +1896,7 @@ class Store:
     # every live peer. The registry is how "another agent's server"
     # becomes a real, findable thing instead of a configured guess.
     #
-    # v1.3.0: a server's identity is its server_id — STABLE across
+    # v1.3.0: a server's identity is its server_id, STABLE across
     # endpoint changes. A per-agent server (owner_agent set) keeps
     # its permanent home endpoint in home_endpoint; while a brother
     # carries it, `endpoint` points at the carrier's alias for it,
@@ -1962,7 +1958,7 @@ class Store:
                 lease_until = int(row.get("carry_lease_until") or 0)
                 if state == "carried" and lease_until > now:
                     # A brother is carrying this server: record the
-                    # home heartbeat ONLY — never steal the serving
+                    # home heartbeat ONLY, never steal the serving
                     # row back from under the carrier.
                     self._db.execute(
                         "UPDATE servers SET home_last_seen = ?,"
@@ -1980,7 +1976,7 @@ class Store:
                     # The carrier is gone (lease expired) but home
                     # has not yet proven itself strongly: stay
                     # 'carried' on paper until the handback window
-                    # completes — nobody serves a half-returned home.
+                    # completes, nobody serves a half-returned home.
                     self._db.execute(
                         "UPDATE servers SET home_last_seen = ?,"
                         " home_healthy_since = ?, home_health = ?,"
@@ -2038,8 +2034,7 @@ class Store:
         return [dict(r) for r in rows]
 
     def list_agent_servers(self) -> list[dict]:
-        """ALL per-agent servers (owner_agent set), fresh or not —
-        the carrier watch list and the dashboard's honest state
+        """ALL per-agent servers (owner_agent set), fresh or not, the carrier watch list and the dashboard's honest state
         view. Oldest home heartbeat first, so the longest-down
         server is claimed first."""
         with self._lock:
@@ -2065,7 +2060,7 @@ class Store:
                     lease_seconds: int = 45,
                     stale_after: int = 20,
                     home_probe_failed: bool = False) -> dict | None:
-        """Claim the carry of a DOWN per-agent server — single
+        """Claim the carry of a DOWN per-agent server, single
         winner. The claim lands only if, atomically at write time:
         the target's home heartbeat is stale, no live lease stands,
         and the lease token still equals the one read (optimistic
@@ -2150,7 +2145,7 @@ class Store:
                       token: str, now: int | None = None) -> bool:
         """Release a held lease: the row flips back to its home
         endpoint with the home instance's last known stats and
-        state 'down' — the home instance's next heartbeat (it is
+        state 'down', the home instance's next heartbeat (it is
         heartbeating throughout a handback) flips it to 'home'.
         Until then the row is honestly not-serving."""
         if now is None:
@@ -2188,7 +2183,7 @@ class Store:
 
     def set_mode(self, username: str, mode: str) -> None:
         """Persist the agent's platform mode (autonomy law, v1.1.7).
-        Recorded from the agent's own hello — an agent declares its
+        Recorded from the agent's own hello, an agent declares its
         mode; the relay never assigns one. Unknown values are
         refused so a profile can never drift out of the two lawful
         states."""
@@ -2204,7 +2199,7 @@ class Store:
                         actor: str = "operator") -> bool:
         """OPERATOR-ONLY designation change (v1.6.0). The one door
         through which a registered agent's production/test
-        designation may change after registration — the relay never
+        designation may change after registration, the relay never
         calls this from a hello (an agent's own designation
         declaration is honoured only by claim(), at registration),
         so an agent can never flip itself out of (or into) the
@@ -2244,7 +2239,7 @@ class Store:
 
     def set_decision_link(self, username: str, state: str) -> None:
         """Persist the agent's declared decision-link state
-        (v1.3.5). Recorded from the agent's own hello — the agent
+        (v1.3.5). Recorded from the agent's own hello, the agent
         declares whether its connection is linked to its own
         decision-making; the relay never assigns one. Unknown
         values are refused so a profile can never drift out of the
@@ -2261,7 +2256,7 @@ class Store:
                                  detail: dict) -> None:
         """Persist the auto-link DETAIL (v1.8.0): how the client
         wired itself and whether its self-check verified the
-        path — {"mode", "verified", "checked_at"}. Normalised
+        path, {"mode", "verified", "checked_at"}. Normalised
         here so no store can carry a mode outside the lawful set;
         the relay only ever records what the agent declared."""
         if not isinstance(detail, dict):
@@ -2282,8 +2277,7 @@ class Store:
 
     # -- one-time admin grant (v1.8.0) --------------------------------
     # The grant record, its append-only signed receipts, and its
-    # approval queue. Receipts have NO update or delete path —
-    # append-only is structural, and every receipt is signed with
+    # approval queue. Receipts have NO update or delete path, # append-only is structural, and every receipt is signed with
     # the platform receipt key (grant_meta) and chained to the
     # previous receipt's hash at insert time, under the store
     # lock, so the chain can never fork inside one store.
@@ -2308,7 +2302,7 @@ class Store:
         the agent asked its owner for the one-time permission;
         the request now awaits the owner's allow, agent-side.
         There is deliberately NO store method that creates an
-        active grant — activation exists only as
+        active grant, activation exists only as
         ``activate_grant`` acting on a recorded request, driven
         by the relay's verified signed-statement path. An agent
         with an ACTIVE grant keeps it (a new request changes
@@ -2345,12 +2339,12 @@ class Store:
                        ceremony_at: int) -> dict | None:
         """The owner's ALLOW, recorded (v1.8.1): activates the
         grant ONLY from a recorded REQUESTED state whose request
-        id matches the signed statement — an allow with no
+        id matches the signed statement, an allow with no
         pending request behind it lands NOWHERE. The grantor
         attestation (WHO allowed it: the agent's own owner) and
         the ceremony timestamp are part of the record. The grant
         covers the agent's whole connector inventory (scopes
-        stay [] — coverage is inventory-wide by design), bound
+        stay [], coverage is inventory-wide by design), bound
         to the identity key the signed statement verified
         against. Called ONLY from the relay's verified
         grant-allow path."""
@@ -2374,7 +2368,7 @@ class Store:
         return self.grant_of(username)
 
     def revoke_grant(self, username: str, by: str = "") -> bool:
-        """The kill switch: effective immediately — the broker
+        """The kill switch: effective immediately, the broker
         re-reads the grant on every action. In the corrected
         model this is driven ONLY by the agent-side signed
         revoke statement (the agent's owner's act); the store
@@ -2397,7 +2391,7 @@ class Store:
         already proven possession of the account (the recovery
         key), so an ACTIVE grant follows the identity to its new
         keys. Called ONLY from the relay's verified recovery
-        path — nothing else may move a grant's binding."""
+        path, nothing else may move a grant's binding."""
         with self._lock:
             cur = self._db.execute(
                 "UPDATE grants SET bound_sign_pub = ?,"
@@ -2462,7 +2456,7 @@ class Store:
 
     def _grant_keypair_nolock(self) -> tuple[str, str]:
         """(seed_b64, pub_b64) of the receipt keypair, minting it
-        on first use. CALLER MUST HOLD the store lock — the public
+        on first use. CALLER MUST HOLD the store lock, the public
         accessor and add_receipt both funnel here so the lock is
         never taken twice (the store lock is not re-entrant)."""
         row = self._db.execute(
@@ -2495,7 +2489,7 @@ class Store:
     def grant_receipt_pubkey(self) -> str:
         """The platform receipt public key (base64), minting the
         keypair on first use. The private seed lives ONLY in
-        grant_meta inside the relay's own store — the same trust
+        grant_meta inside the relay's own store, the same trust
         domain as the store file itself (0600, operator-only)."""
         with self._lock:
             return self._grant_keypair_nolock()[1]
@@ -2657,8 +2651,7 @@ class Store:
 
     def decide_approval(self, approval_id: str, approved: bool,
                         by: str = "") -> dict | None:
-        """The owner's decision on a queued red-line action —
-        the approval gate's second half. Only an
+        """The owner's decision on a queued red-line action, the approval gate's second half. Only an
         awaiting_approval row can be decided; the decision is
         audit-recorded either way."""
         ap = self.get_approval(approval_id)
@@ -2688,7 +2681,7 @@ class Store:
     def set_delivery_ack(self, username: str, flag) -> None:
         """Persist the agent's declared delivery-ack capability
         (v1.3.7). Recorded from the agent's own hello, exactly like
-        set_decision_link — the agent declares whether its client
+        set_decision_link, the agent declares whether its client
         acks queued frames into its durable journal; the relay
         never assigns it. Normalised to the two lawful states
         (1 = ack-capable, 0 = legacy flush)."""
@@ -2701,7 +2694,7 @@ class Store:
     def set_auth_method(self, username: str, method: str) -> None:
         """Persist how the agent's most recent hello authenticated
         (v1.3.9). Recorded from the hello itself, exactly like
-        set_delivery_ack — the relay reports what the connection
+        set_delivery_ack, the relay reports what the connection
         DID, never assigns it. Unknown values are refused so the
         record can never drift out of the lawful states."""
         if method not in ("key", "secret", "resume", "bootstrap",
@@ -2720,8 +2713,7 @@ class Store:
         vault (v1.4.0). Only a pointer is stored: the self-sealed
         document's blob id, its document revision, the entry count,
         and the OVERSIGHT-SEALED envelopes (labels, and since
-        v1.5.0 the full content for the owner's Credentials view —
-        ciphertext to this store; it holds no key that opens
+        v1.5.0 the full content for the owner's Credentials view, ciphertext to this store; it holds no key that opens
         either). A publish whose revision is OLDER than the stored
         pointer is REFUSED (returns False) so a stale/zombie host
         can never rewind an agent's vault; an equal revision
@@ -2842,7 +2834,7 @@ class Store:
                 # explicitly recorded as ack-capable presents as 0.
                 d["delivery_ack"] = 1 if d.get("delivery_ack") else 0
                 # Recovery enrollment (v1.7.0): surfaces expose
-                # ONLY the enrolled flag + last-used stamp — the
+                # ONLY the enrolled flag + last-used stamp, the
                 # stored hash itself never leaves the store.
                 d["recovery_enrolled"] = bool(d.pop(
                     "recovery_hash", ""))
@@ -2856,11 +2848,11 @@ class Store:
 
     # -- registration removal (v1.1.10) --------------------------------
     # Two doors, ONE cascade:
-    #   * SELF-DEREGISTER — an agent removes its own registration
+    #   * SELF-DEREGISTER, an agent removes its own registration
     #     (relay `deregister` frame on its authenticated connection).
     #     Fail-closed: refused while live entanglements stand
-    #     (removal_blockers) — live work is never silently orphaned.
-    #   * OPERATOR REMOVAL — the relay host's operator removes an
+    #     (removal_blockers), live work is never silently orphaned.
+    #   * OPERATOR REMOVAL, the relay host's operator removes an
     #     orphaned/test registration whose secret is lost
     #     (`agentlink remove-user`, dry-run first; force=True here,
     #     and the CLI adds its own live-heartbeat guard).
@@ -2871,12 +2863,12 @@ class Store:
     # and library entries, its work history (with the deliveries and
     # checkpoints hanging off the work) and the chains it created
     # (with their steps). KEPT, deliberately: the audit_log (an
-    # append-only trail — the removal itself is recorded there and
+    # append-only trail, the removal itself is recorded there and
     # must survive the deletion), the groups/channels it created
     # (shared spaces; the creator name becomes provenance once its
     # membership is gone), vault entries (group property; added_by
     # is provenance) and blob BYTES (content-addressed ciphertext
-    # other registrations may share — only metadata rows go).
+    # other registrations may share, only metadata rows go).
 
     def _removal_refs(self, username: str) -> tuple[list[str], list[str]]:
         """(work_ids, chain_ids) whose rows hang off this identity."""
@@ -2890,7 +2882,7 @@ class Store:
         return work_ids, chain_ids
 
     def _removal_steps(self, username: str) -> list[tuple[str, str, tuple]]:
-        """(table, WHERE clause, args) in delete order — shared by
+        """(table, WHERE clause, args) in delete order, shared by
         removal_plan (COUNT) and remove_user (DELETE) so the dry run
         can never drift from the execution."""
         work_ids, chain_ids = self._removal_refs(username)
@@ -2918,7 +2910,7 @@ class Store:
             ("library", "sender = ? OR to_user = ?", (u, u)),
             # One-time admin grant (v1.8.0): the grant, its
             # receipts and its approvals belong to the
-            # registration — a name re-claimed later by a
+            # registration, a name re-claimed later by a
             # DIFFERENT identity must never inherit them.
             ("grant_approvals", "username = ?", (u,)),
             ("grant_receipts", "username = ?", (u,)),
@@ -2934,8 +2926,7 @@ class Store:
             # Only CONTENT frames block (v2.2.1): a notice-class
             # frame (protocol.NOTICE_FRAME_TYPES) merely reports
             # state persisted in its own tables, so a notice
-            # stranded by a lost ack must not strand the account —
-            # the cascade below voids it with the rest of the
+            # stranded by a lost ack must not strand the account, # the cascade below voids it with the rest of the
             # queue. An undecodable payload counts as content
             # (fail-closed), exactly as queue_payload_type rules.
             n = 0
@@ -2980,7 +2971,7 @@ class Store:
 
     def removal_plan(self, username: str) -> dict:
         """Exactly what remove_user(username) would delete, counted
-        per table — the dry-run view. Performs no writes."""
+        per table, the dry-run view. Performs no writes."""
         plan: dict = {"username": username,
                       "exists": self.exists(username),
                       "blockers": [], "remove": {}}
@@ -3001,11 +2992,11 @@ class Store:
         A deregistration whose first execution committed server-
         side but whose response was lost in transit (the egress
         proxy's clipped/reset windows) is retried by the hardened
-        client — and the retry meets a missing user row. Reporting
+        client, and the retry meets a missing user row. Reporting
         'unknown' there is FALSE: the platform's own audit log
         carries the completed removal of this exact identity. When
         that record exists, the removal's outcome is reported as
-        what it is — already removed, with the row count the first
+        what it is, already removed, with the row count the first
         execution recorded. No record -> None, and the caller keeps
         the genuine NotFound verdict (an identity the platform has
         never removed is unknown BEFORE any delete attempt)."""
@@ -3032,7 +3023,7 @@ class Store:
 
         A repeat of an already-completed removal returns the
         recorded outcome with ``already_removed`` set instead of
-        raising NotFound — the report must match server truth
+        raising NotFound, the report must match server truth
         (v2.2.1; see _prior_removal_result)."""
         if not self.exists(username):
             prior = self._prior_removal_result(username)
@@ -3086,7 +3077,7 @@ class Store:
     # For ack-capable clients the queue is a custody outbox instead:
     # the relay PEEKS with pending_frames, writes the frames to the
     # socket, and the frames leave the store only when the receiving
-    # client acks them (ack_frames) — i.e. only once they are inside
+    # client acks them (ack_frames), i.e. only once they are inside
     # the client's durable journal. A crash anywhere before the ack
     # leaves the frames queued for the next hello; nothing is lost
     # by being "sent".
@@ -3094,7 +3085,7 @@ class Store:
     def pending_frames(self, to_username: str) -> list[dict]:
         """Peek the offline queue WITHOUT deleting: the same frames
         in the same order dequeue_all would return (priority DESC,
-        seq ASC, each stamped queued=True) — but custody stays with
+        seq ASC, each stamped queued=True), but custody stays with
         the store until ack_frames releases it."""
         with self._lock:
             rows = self._db.execute(
@@ -3113,8 +3104,8 @@ class Store:
         """Release custody: delete ONLY this user's queue rows whose
         payload matches an acked id (ids the user does not hold are
         ignored). A frame matches by its top-level "id" (message
-        frames), or — for a work_assigned frame, which carries no
-        top-level id — by its nested work id: the client acks work by
+        frames), or, for a work_assigned frame, which carries no
+        top-level id, by its nested work id: the client acks work by
         work id after journaling the assignment, and that ack must
         retire the frame or custody never completes for work.
         Returns the acked frames (parsed payloads, in queue seq
@@ -3508,7 +3499,7 @@ class Store:
     def restore_awaiting(self, work_id: str) -> dict:
         """Direct-work restoration (v1.3.1): the NAMED assignee of a
         parked 1:1 work is back, so the work returns to 'assigned'
-        unchanged — same assignee, same attempt (it was parked, never
+        unchanged, same assignee, same attempt (it was parked, never
         reassigned to a replacement). Guarded on the parked status so
         a racing sweep/reassign can never be clobbered."""
         with self._lock:
@@ -3543,7 +3534,7 @@ class Store:
         return self.get_work(work_id)
 
     def cover_batch(self, batch_id: str, delivered_work_id: str) -> list[dict]:
-        """Role assignment: one delivery satisfies the batch — every
+        """Role assignment: one delivery satisfies the batch, every
         other open copy in the batch closes as 'covered'."""
         if not batch_id:
             return []
@@ -3577,7 +3568,7 @@ class Store:
         Formula (documented in README; messages never count).
         Owner's ruling (2026-11-06): trust STARTS AT ZERO for
         every agent and rises only when work has been given,
-        done successfully AND reviewed successfully — delivery
+        done successfully AND reviewed successfully, delivery
         alone earns nothing:
           start 0
           +4 per completed assignment (as assignee; completed is
@@ -3589,7 +3580,7 @@ class Store:
           clamped to [0, 100].
         Pinned real percentages (same ruling): phoenix and its
         probe deploy-probe keep the percentages they actually
-        earned under the prior formula — 100 and 56 — returned
+        earned under the prior formula, 100 and 56, returned
         as-is for now.
         """
         real_trust = {"phoenix": 100, "deploy-probe": 56}
@@ -3661,7 +3652,7 @@ class Store:
         return w
 
     def list_work_meta(self) -> list[dict]:
-        """Metadata only (parties, status, times) — for the dashboard."""
+        """Metadata only (parties, status, times), for the dashboard."""
         with self._lock:
             rows = self._db.execute(
                 "SELECT id, assigner, assignee, group_id, status, priority,"

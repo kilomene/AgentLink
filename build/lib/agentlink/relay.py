@@ -80,8 +80,7 @@ from .grants import GrantBroker
 log = logging.getLogger("agentlink.relay")
 
 
-# Probe/test segregation (v1.6.0): the owner seat on the line —
-# the one participant disregarded when a thread's/item's parties
+# Probe/test segregation (v1.6.0): the owner seat on the line, # the one participant disregarded when a thread's/item's parties
 # are classified production vs test (see Relay._dashboard_data).
 # Phoenix is the owner's own agent and fleet head; a conversation
 # between phoenix and a test agent is the TEST's conversation.
@@ -94,7 +93,7 @@ def _ws_client_connect():
     """The websocket client connect for this interpreter's
     websockets build: 14+ ships websockets.asyncio.client, older
     builds ship the legacy websockets.client. Returns
-    (connect, is_modern) — the battery and the carry home-probe
+    (connect, is_modern), the battery and the carry home-probe
     speak to both identically; only the proxy kwarg differs
     (the modern client honours it, the legacy one has none)."""
     try:
@@ -113,7 +112,7 @@ def compute_server_health(*, probe_ok: int = 0, probe_fail: int = 0,
                           hb_ok: int = 0, hb_fail: int = 0,
                           scan_ok: int = 0, scan_fail: int = 0,
                           peers: int = 0) -> int:
-    """THE health percentage (v1.3.0 earned-health law) — computed
+    """THE health percentage (v1.3.0 earned-health law), computed
     ONLY from the server's own measured test evidence over the
     trailing SERVER_HEALTH_WINDOW_SECONDS (5 min). Every point is
     earned by testing and every deduction is a real measured
@@ -136,7 +135,7 @@ def compute_server_health(*, probe_ok: int = 0, probe_fail: int = 0,
     The relay's battery (see _run_health_cycle) generates the
     probe/hello/registry/message/file/heartbeat evidence actively
     and continuously; real traffic adds its own outcomes on top.
-    Pure function of its inputs — the tests pin it deterministically."""
+    Pure function of its inputs, the tests pin it deterministically."""
     def _deduct(weight: int, ok: int, fail: int) -> int:
         total = ok + fail
         if total <= 0:
@@ -156,7 +155,7 @@ def compute_server_health(*, probe_ok: int = 0, probe_fail: int = 0,
 
 def effective_capacity(health: int) -> int:
     """Mesh rule: capacity scales with health and never exceeds the
-    hard cap — floor(SERVER_MAX_RIDERS x health / 100). At 100% a
+    hard cap, floor(SERVER_MAX_RIDERS x health / 100). At 100% a
     server hosts the full 10 riders; at 60% it hosts 6."""
     from .timing import SERVER_MAX_RIDERS
     return max(0, (SERVER_MAX_RIDERS * int(health)) // 100)
@@ -176,17 +175,17 @@ class Peer:
     connected_at: int = 0
     core: dict = field(default_factory=dict)
     # v1.3.0 carrying: the server identity this connection arrived
-    # through — this relay's own server_id, or the carried server's
+    # through, this relay's own server_id, or the carried server's
     # id when the connection came in on a carry alias.
     server_id: str = ""
     # v1.3.4 presence truth: the exact endpoint this connection
     # arrived through (the carry alias for a carried identity, the
-    # relay's registry endpoint for its own) — recorded in the
+    # relay's registry endpoint for its own), recorded in the
     # store's connection registry at hello and on the heartbeat
     # cadence, so every dashboard can name the agent's real server.
     conn_endpoint: str = ""
     # Delivery custody (v1.3.7): this connection's client declared
-    # delivery_ack in its hello — its queued frames are HELD in the
+    # delivery_ack in its hello, its queued frames are HELD in the
     # store's custody outbox and only its ack retires them (see
     # _deliver / _on_ack). ``offered`` is frame id -> epoch second
     # this peer was last OFFERED that frame (the re-offer cadence
@@ -195,8 +194,7 @@ class Peer:
     delivery_ack: bool = False
     client_version: str = ""
     offered: dict = field(default_factory=dict)
-    # Key-signed hello (v1.3.9): how THIS connection authenticated —
-    # 'key' (Ed25519 challenge-response; nothing reusable was
+    # Key-signed hello (v1.3.9): how THIS connection authenticated, # 'key' (Ed25519 challenge-response; nothing reusable was
     # presented), 'secret' (legacy: the reusable secret crossed the
     # wire), 'resume' (the v1.3.7 key-match resume gate) or
     # 'bootstrap' (the claiming hello). Recorded on the user row
@@ -219,19 +217,18 @@ class Relay:
     host_agent: str | None = None
     # Server carrying (v1.3.0): this server's STABLE identity in the
     # registry (defaults to its registry endpoint). owner_agent set
-    # means this relay IS that agent's own server — the agent owns
+    # means this relay IS that agent's own server, the agent owns
     # it permanently, wherever it runs; home_host names the host
     # agent of its home machine. carrier_enabled: this relay watches
     # the registry and carries brothers' servers when they fall
-    # (every relay is a carrier by default — that is the passage).
+    # (every relay is a carrier by default, that is the passage).
     server_id: str | None = None
     owner_agent: str | None = None
     home_host: str | None = None
     carrier_enabled: bool = True
     # Immortality gate (v1.3.2): on startup the relay verifies the
     # store's conversation census against a durable baseline before
-    # serving. The baseline lives beside the relay's state file —
-    # never in the code directory, so no update can touch it. None
+    # serving. The baseline lives beside the relay's state file, # never in the code directory, so no update can touch it. None
     # derives the path from db_path; census_gate_enabled=False is an
     # operator-only escape for store-less stub relays in tests.
     census_baseline_path: str | None = None
@@ -246,7 +243,7 @@ class Relay:
     # second this relay's own connection to that agent ended.
     # Shared last_seen alone cannot distinguish "heartbeating on a
     # brother since it left here" from "silent since it left here"
-    # inside the offline grace — this relay KNOWS when its own
+    # inside the offline grace, this relay KNOWS when its own
     # peer left, and presence must not overrule direct knowledge
     # with a stale shared heartbeat (see _shared_alive).
     _gone_at: dict = field(default_factory=dict)
@@ -254,7 +251,7 @@ class Relay:
     activity: collections.deque = field(
         default_factory=lambda: collections.deque(maxlen=300))
     _server: object = field(default=None, repr=False)
-    # Fleet operations (points 29, 36, 37) — operator-configurable.
+    # Fleet operations (points 29, 36, 37), operator-configurable.
     reassign_grace_seconds: int = field(default_factory=lambda: int(
         os.environ.get("AGENTLINK_REASSIGN_GRACE",
                        str(REASSIGN_GRACE_SECONDS))))
@@ -284,13 +281,13 @@ class Relay:
     _frame_drain_task: object = field(default=None, repr=False)
     _blob_task: object = field(default=None, repr=False)
     _server_hb_task: object = field(default=None, repr=False)
-    # Earned health (v1.3.0): a server starts UNRATED — it carries
+    # Earned health (v1.3.0): a server starts UNRATED, it carries
     # NO percentage and is eligible neither to be ridden nor to
     # carry until its battery has completed HEALTH_INITIAL_CYCLES
     # cycles with real evidence in every component. There is NO
     # health override: no env var, config value or operator switch
     # may set the number (the v1.2.x AGENTLINK_SERVER_HEALTH pin is
-    # abolished — a tampered number is a lie the mesh would route
+    # abolished, a tampered number is a lie the mesh would route
     # by). _health_events is the ONLY source of the percentage.
     # Persistence (v1.6.2): the battery's earned percentage is
     # published to this server's registry row every cycle; at boot
@@ -299,8 +296,8 @@ class Relay:
     # re-earning window (until HEALTH_INITIAL_CYCLES cycles have
     # run this boot), so a watchdog/deploy restart no longer makes
     # a proven relay deflect riders while it re-tests. The restored
-    # number still originates only from battery evidence — the
-    # previous boot's — and it retires the moment this boot's
+    # number still originates only from battery evidence, the
+    # previous boot's, and it retires the moment this boot's
     # battery has had its say: re-earned -> the live score rules;
     # not re-earned -> UNRATED again. A server with no prior earned
     # row (or only a stale one) still starts UNRATED.
@@ -318,8 +315,7 @@ class Relay:
     _carrier_task: object = field(default=None, repr=False)
     _carried: dict = field(default_factory=dict, repr=False)
     _home_ok_since: dict = field(default_factory=dict, repr=False)
-    # Hardened core (v1.2.0): the relay operator's update switch —
-    # the ONLY sanctioned kill switch for agents' self-update
+    # Hardened core (v1.2.0): the relay operator's update switch, # the ONLY sanctioned kill switch for agents' self-update
     # checkers (AGENTLINK_UPDATES_ENABLED=0 on the RELAY). Advertised
     # in every welcome and shown on the dashboard; agents cannot
     # switch themselves off.
@@ -336,8 +332,7 @@ class Relay:
         os.environ.get("AGENTLINK_ALERT_CHAIN_PAUSE_SECONDS", "300")))
     _pressure_fired: set = field(default_factory=set, repr=False)
     _alert_dispatched: set = field(default_factory=set, repr=False)
-    # Registration visibility (v1.3.7): incomplete-hello counters —
-    # connections that showed registration intent but died before
+    # Registration visibility (v1.3.7): incomplete-hello counters, # connections that showed registration intent but died before
     # completing a hello. The durable record is the audit/activity
     # kind 'hello_incomplete' (see _record_hello_incomplete); these
     # counters are this relay process's running total, surfaced on
@@ -374,7 +369,7 @@ class Relay:
                 os.path.dirname(os.path.expanduser(self.db_path)), "blobs")
             self.blob_store = create_blob_store(local_root=default_root)
         # Carrying identity (v1.3.0): a stable server_id (defaults
-        # to the registry endpoint — a server's identity must not
+        # to the registry endpoint, a server's identity must not
         # change when its endpoint moves to a carrier), a permanent
         # owner for per-agent servers, and the home host label.
         if not self.server_id:
@@ -390,10 +385,9 @@ class Relay:
 
     def _is_home_endpoint(self, endpoint: str) -> bool:
         """Home = the agent's declared home endpoint IS this relay.
-        The comparison runs against the relay's own endpoint identity
-        — its ws/wss bind address, its configured public endpoint
+        The comparison runs against the relay's own endpoint identity, its ws/wss bind address, its configured public endpoint
         (field or AGENTLINK_PUBLIC_ENDPOINT), and the fixed product
-        endpoint — NEVER against the friendly --name label (the
+        endpoint, NEVER against the friendly --name label (the
         v1.0 bug: a named relay labelled its own home agents
         'online (via <its own name>)')."""
         if not endpoint:
@@ -404,7 +398,7 @@ class Relay:
             # production endpoint does); a relay's own bind identity
             # has no path. Compare path-insensitively for that one
             # suffix so a home agent is never misread as a rider
-            # (v1.3.0 root-cause fix — invisible while health was
+            # (v1.3.0 root-cause fix, invisible while health was
             # instant, fatal once the UNRATED gate could refuse).
             v = str(value).strip().rstrip("/").lower()
             if v.endswith("/ws"):
@@ -423,13 +417,12 @@ class Relay:
             default_norm = str(DEFAULT_ENDPOINT).strip().rstrip("/") \
                 .lower()
             # The fixed product endpoint counts as MY home identity
-            # only when this relay IS the product endpoint's relay —
-            # no public endpoint of its own configured, or configured
+            # only when this relay IS the product endpoint's relay, # no public endpoint of its own configured, or configured
             # AS the default. A peer relay (own public endpoint, e.g.
             # x2.novamail.store) must NOT claim the default endpoint
             # as home: agents homed there are RIDING when they are
             # here, and the dashboard must say "online (via <peer>)"
-            # (v1.2.0 — with one relay this distinction was invisible;
+            # (v1.2.0, with one relay this distinction was invisible;
             # with a live mesh it is the whole point).
             if not ep or _norm_ep(ep) == _norm_ep(default_norm):
                 candidates.add(_norm_ep(default_norm))
@@ -440,7 +433,7 @@ class Relay:
     # -- server registry (v1.2.0 peer mesh) --------------------------------
     # NO GOING DARK, peer-server law: an agent whose server dies
     # rides another agent's server at full capability until home is
-    # back. That only works if the mesh is DISCOVERABLE — so every
+    # back. That only works if the mesh is DISCOVERABLE, so every
     # relay registers itself in the shared backend on boot and
     # heartbeats the row; any relay hands the live list to any
     # client that connects (welcome payload + 'servers' request).
@@ -485,8 +478,7 @@ class Relay:
         return counts
 
     def _health_score(self) -> int:
-        """The earned percentage from the evidence in the window —
-        the only computation of health anywhere in the system."""
+        """The earned percentage from the evidence in the window, the only computation of health anywhere in the system."""
         return compute_server_health(
             peers=len(self.peers), **self._health_counts())
 
@@ -497,8 +489,8 @@ class Relay:
         like at/below the floor: not eligible. During a restarted
         server's re-earning window (fewer than
         HEALTH_INITIAL_CYCLES battery cycles completed this boot),
-        the rating it earned before the restart — restored from its
-        own registry row at boot (v1.6.2) — is published instead of
+        the rating it earned before the restart, restored from its
+        own registry row at boot (v1.6.2), is published instead of
         UNRATED, so a restart never deflects riders from a proven
         server; the restored rating retires as soon as this boot's
         battery completes the window, rated or not."""
@@ -515,8 +507,8 @@ class Relay:
         rating the battery earned in a previous boot (>= 0) and its
         heartbeat is still within the health-evidence window, that
         rating becomes the published health for the re-earning
-        window (see _compute_health). Anything else — no row, an
-        UNRATED row, a stale row — leaves the server UNRATED: a
+        window (see _compute_health). Anything else, no row, an
+        UNRATED row, a stale row, leaves the server UNRATED: a
         genuinely fresh server still starts unrated. Best-effort by
         design: a store that cannot answer at boot never blocks the
         relay from serving; the battery simply earns from zero.
@@ -578,7 +570,7 @@ class Relay:
     # -- hardened-core compliance (v1.2.0) -----------------------------------
     # The survival invariants are hardcoded in the client; the
     # relay's job is VISIBILITY: record what each agent declares and
-    # how it actually connects, and expose both — a weakened setup
+    # how it actually connects, and expose both, a weakened setup
     # must be SEEN, never silently look compliant.
 
     @staticmethod
@@ -614,7 +606,7 @@ class Relay:
 
     def _connection_pattern(self, username: str) -> str:
         """'check-in' when the agent's recent history is repeated
-        SHORT sessions separated by LONG dark gaps — the signature
+        SHORT sessions separated by LONG dark gaps, the signature
         of an agent configured to poll instead of staying connected.
         Anything else is 'continuous'. Deterministic over the
         recorded session stamps (timing.CHECKIN_*)."""
@@ -646,15 +638,14 @@ class Relay:
     @staticmethod
     def _decision_fields(row: dict) -> dict:
         """Decision-link truth (v1.3.5, "the agent is the brain"):
-        the agent IS its own intelligence — capability and memory
+        the agent IS its own intelligence, capability and memory
         are the agent's own, always. The only state any surface may
         state is the CONNECTION-side fact the agent itself declared
         in its hello: is its line connection linked to its own
         decision-making? decision_state derives the presentation:
         'linked' / 'pending' (autonomous, declared), 'undeclared'
-        (autonomous, never declared — a pre-1.3.5 install; surfaces
-        state nothing rather than guess), 'operator' (manual mode —
-        the agent is directed by its operator, so there is no link
+        (autonomous, never declared, a pre-1.3.5 install; surfaces
+        state nothing rather than guess), 'operator' (manual mode, the agent is directed by its operator, so there is no link
         question to answer)."""
         declared = row.get("decision_link") or ""
         if declared not in ("linked", "pending"):
@@ -700,7 +691,7 @@ class Relay:
     # The delivery_ack declaration is plumbed exactly like
     # decision_link: the client declares it in its hello, the relay
     # records it on the user row, and every surface (delivery
-    # routing, dashboard, directory) reads the ROW — because any
+    # routing, dashboard, directory) reads the ROW, because any
     # relay sharing the backend must know a recipient's capability
     # whether or not that recipient is connected to it.
 
@@ -720,7 +711,7 @@ class Relay:
     def _row_delivery_ack(self, username: str) -> bool | None:
         """The user row's delivery_ack declaration: True/False when
         the row carries the column, None when it does not (a store
-        that predates the column — callers may then fall back to a
+        that predates the column, callers may then fall back to a
         live peer's own declaration, never to a guess)."""
         try:
             row = self._profile_of(username)
@@ -782,7 +773,7 @@ class Relay:
         sits in custody for them, how long the oldest item has
         waited, how many times they have connected (hello audit)
         since it queued, and the guarantee their declared client
-        capability buys — 'ack' (custody: nothing counts delivered
+        capability buys, 'ack' (custody: nothing counts delivered
         until their ack) or 'legacy' (flush semantics, unverified).
         Every number comes from the store; a store that cannot
         answer yet reports an empty queue rather than a guess."""
@@ -841,7 +832,7 @@ class Relay:
     @staticmethod
     def _remote_of(ws) -> str:
         """The peer address of a connection ('ip:port'), best
-        effort — test doubles and exotic transports may not carry
+        effort, test doubles and exotic transports may not carry
         one; visibility degrades to '', never to an exception."""
         try:
             ra = getattr(ws, "remote_address", None)
@@ -859,7 +850,7 @@ class Relay:
         activity/audit row (kind 'hello_incomplete', status
         '<stage>: <reason>') makes it durable and visible on the
         dashboard activity feed; the counters feed the dashboard
-        overview. Never raises — visibility must not kill the
+        overview. Never raises, visibility must not kill the
         connection path it observes."""
         self._hello_incomplete_total += 1
         self._hello_incomplete_by_reason[reason] = \
@@ -885,19 +876,17 @@ class Relay:
         store generates the secret), but the welcome carrying that
         secret dies on the sick network before the client saves it.
         Every retry then presented no secret, verify() failed, and
-        the relay answered username_taken — the legitimate identity
+        the relay answered username_taken, the legitimate identity
         was locked out of its own name by its own half-registration,
         forever, with no operator-free recovery.
 
         A retry may resume ONLY when every one of these holds:
           * NO secret was presented. A presented secret that fails
-            verify is a DIFFERENT secret and is rejected outright —
-            identity checks are not weakened by this path, ever.
+            verify is a DIFFERENT secret and is rejected outright, identity checks are not weakened by this path, ever.
           * The hello presents the identity's pubkey AND sign_pub,
-            exactly matching the half-created row's stored keys —
-            the same identity, from the same identity file.
+            exactly matching the half-created row's stored keys, the same identity, from the same identity file.
           * The row is younger than
-            REGISTRATION_RESUME_WINDOW_SECONDS — a half-registration
+            REGISTRATION_RESUME_WINDOW_SECONDS, a half-registration
             is a minutes-scale accident; the window is the bound
             that keeps this from becoming a standing back door
             into established identities.
@@ -906,12 +895,12 @@ class Relay:
             The claim-time touch makes a just-claimed row read
             alive for OFFLINE_GRACE_SECONDS, so a retry inside the
             grace is still refused and the client's own reconnect
-            pacing carries it past the grace — the gate opens for
+            pacing carries it past the grace, the gate opens for
             the genuinely stranded retry, never for a second live
             claimant.
         A resume is LOUD: a warning log line and a 'hello_resumed'
-        activity row. The secret is ROTATED on resume — both
-        stores implement set_secret (v1.3.8) — and the new secret
+        activity row. The secret is ROTATED on resume, both
+        stores implement set_secret (v1.3.8), and the new secret
         rides the welcome: the client saves it and the window
         closes permanently. The getattr ladder in the body stays
         as a defensive path for foreign store implementations;
@@ -992,7 +981,7 @@ class Relay:
                 can_carry=self.carrier_enabled)
             # Read-back integrity (earned-health battery): the row
             # must come back from the shared store with this
-            # server's identity and label intact — a registry that
+            # server's identity and label intact, a registry that
             # cannot prove its own write is a measured failure.
             row = self.store.get_server(self.server_id)
             if row is not None and \
@@ -1017,7 +1006,7 @@ class Relay:
                 await asyncio.to_thread(self._register_server_row)
                 # Real time (Law A): when this server's published
                 # mesh state (health / rider load) actually changes,
-                # push it to dashboard subscribers NOW — mesh state
+                # push it to dashboard subscribers NOW, mesh state
                 # moves at heartbeat cadence at the slowest, never
                 # on a polling delay.
                 sig = (self._compute_health(), self._riders_count())
@@ -1034,10 +1023,10 @@ class Relay:
     # A server's percentage is EARNED THROUGH TESTING, every time.
     # This loop is the testing: every HEALTH_TEST_CYCLE_SECONDS it
     # exercises the REAL server end-to-end over real loopback
-    # websocket connections — probe round-trips, ephemeral hello
+    # websocket connections, probe round-trips, ephemeral hello
     # handshakes, a real (battery-labelled, audit-exempt) message
     # round-trip between two ephemeral peers, a chunked file
-    # round-trip verified by SHA-256 — plus the registry
+    # round-trip verified by SHA-256, plus the registry
     # write/read-back and heartbeat evidence _register_server_row
     # records. Real traffic adds its own outcomes on top. Nothing
     # here is simulated: every component talks to the live listener
@@ -1105,7 +1094,7 @@ class Relay:
                     _ = wa
                     # Message round-trip (battery-labelled: routed
                     # for real, exempt from the audit/activity feed
-                    # and the oversight gate — it is the server's own
+                    # and the oversight gate, it is the server's own
                     # self-test traffic, never user activity).
                     await a.send(json.dumps(
                         {"type": "send", "to": b_user,
@@ -1201,7 +1190,7 @@ class Relay:
                              "rating: %s%% after %d battery cycles",
                              self.server_label, self._health_score(),
                              self._health_cycles)
-            # Registry write/read-back + heartbeat evidence — AFTER
+            # Registry write/read-back + heartbeat evidence, AFTER
             # the rating flip, so the row this cycle publishes
             # already carries the rating it just earned (a client
             # reading the registry must never see UNRATED for a
@@ -1230,11 +1219,11 @@ class Relay:
     # server whose home stops answering (heartbeat stale, or the
     # endpoint itself refuses an application probe) is claimed by
     # the best eligible carrier under a single-winner lease, and
-    # this relay then serves that server's identity — same label,
-    # same permanent owner — at its carry alias. When home answers
+    # this relay then serves that server's identity, same label,
+    # same permanent owner, at its carry alias. When home answers
     # strongly for CARRY_HANDBACK_SECONDS the lease is released and
     # the server goes home; if THIS carrier falls, the lease simply
-    # expires and the next brother claims — the server hops again.
+    # expires and the next brother claims, the server hops again.
 
     def _carry_endpoint_for(self, server_id: str) -> str:
         """This relay's reachable alias for a carried server: a
@@ -1272,7 +1261,7 @@ class Relay:
         """Application-level life check of a server endpoint: a
         websocket that completes the protocol's own ping -> pong.
         A tunnel fronting a dead relay passes a bare handshake and
-        fails this — the v1.2.2 lesson, applied to home-watching."""
+        fails this, the v1.2.2 lesson, applied to home-watching."""
         try:
             _c, _modern = _ws_client_connect()
             host = urllib.parse.urlsplit(endpoint).hostname or ""
@@ -1344,7 +1333,7 @@ class Relay:
             if sid not in live_holds:
                 del self._carried[sid]
         if health <= SERVER_HEALTHY_MIN:
-            # Unrated or fallen: not good — hand every carried
+            # Unrated or fallen: not good, hand every carried
             # server back to the registry for a healthier brother.
             for sid, info in list(self._carried.items()):
                 try:
@@ -1480,14 +1469,14 @@ class Relay:
 
         v1.3.8 root cause of the 'carried by @' wart: a carry claim
         records the carrier's AGENT name from the claiming relay's
-        host_agent — and operator relays (the Phoenix Home/Peer
+        host_agent, and operator relays (the Phoenix Home/Peer
         relays) run agent-less, so claim_carry stores carried_by=''
         next to a populated carried_by_id and carry_state='carried'.
         Composition used to print 'carried by @' + the empty name
-        verbatim. The carrier's identity WAS recorded — as a server
-        id — so resolve it: recorded agent name first, then the
+        verbatim. The carrier's identity WAS recorded, as a server
+        id, so resolve it: recorded agent name first, then the
         carrier server's host agent, then the carrier server's
-        label (no '@' — a server is not an agent), and when nothing
+        label (no '@', a server is not an agent), and when nothing
         resolves, the bare state 'carried'. A name is never
         fabricated and a dangling 'carried by @' is never emitted.
         """
@@ -1495,7 +1484,7 @@ class Relay:
         if state == "home":
             return "at home"
         if state == "down":
-            return "down — awaiting carrier"
+            return "down, awaiting carrier"
         if state != "carried":
             return ""
         name = str(entry.get("carried_by") or "").strip()
@@ -1537,8 +1526,7 @@ class Relay:
         state = self._carry_state_of(row, now)
         # Row-local label: correct when the row itself carries the
         # carrier's name; a name the row does NOT carry is resolved
-        # by _resolve_carry_labels once the full set is composed —
-        # never printed as a dangling 'carried by @' (v1.3.8).
+        # by _resolve_carry_labels once the full set is composed, # never printed as a dangling 'carried by @' (v1.3.8).
         label = self._carry_label(
             {"carry_state": state,
              "carried_by": row.get("carried_by") or "",
@@ -1565,7 +1553,7 @@ class Relay:
 
     def _dashboard_servers(self) -> list[dict]:
         """The dashboard's server view: the live mesh PLUS every
-        per-agent server in its honest state — a down server must
+        per-agent server in its honest state, a down server must
         be SEEN as down, never silently absent."""
         out = self._live_servers()
         seen = {s.get("server_id") for s in out}
@@ -1595,7 +1583,7 @@ class Relay:
     def _live_servers(self) -> list[dict]:
         """The live mesh as this relay knows it: fresh registry rows
         (stale rows are dead relays, never offered), with this relay
-        itself always present — a relay that cannot write its own
+        itself always present, a relay that cannot write its own
         row still advertises itself to the clients it serves."""
         out: list[dict] = []
         try:
@@ -1616,7 +1604,7 @@ class Relay:
             out.append(self._server_entry(r, now))
         # My own row is always present and always LIVE-computed (the
         # stored heartbeat can lag up to one cadence; the dashboard
-        # and the drill read the truth, not the echo) — unless the
+        # and the drill read the truth, not the echo), unless the
         # registry row for MY server_id is a carried row, in which
         # case the brother serving it is the truth and I add nothing.
         from . import __version__
@@ -1663,18 +1651,18 @@ class Relay:
                       sender_custom_role: str = "",
                       oversight: dict | None = None,
                       content_envelope: dict | None = None) -> None:
-        """Metadata only — never content. Feeds the live dashboard.
+        """Metadata only, never content. Feeds the live dashboard.
 
         Evidence labelling (point 32): agent-reported claims (progress
         percents, message sends) are labelled 'claimed'; facts the
         relay itself verified (signed-proof deliveries, heartbeat
         presence, hash-checked files) are labelled 'verified'. The
-        dashboard renders the two differently — a claim never displays
+        dashboard renders the two differently, a claim never displays
         as a fact."""
         claimed = kind in ("work_progress", "message", "group_message",
                            "channel_message")
         # Owner oversight: the wrap rides the audit row as ciphertext
-        # JSON — the relay stores it but can never open it (it holds
+        # JSON, the relay stores it but can never open it (it holds
         # no oversight private key, by construction).
         oversight = json.dumps(oversight) if oversight else ""
         # Group/channel content envelope {epoch, nonce, ct}: also
@@ -1711,7 +1699,7 @@ class Relay:
     @staticmethod
     def _norm_endpoint(value: str) -> str:
         """Endpoint comparison form: case/whitespace-insensitive,
-        trailing slash and the canonical /ws suffix ignored — the
+        trailing slash and the canonical /ws suffix ignored, the
         same rule _is_home_endpoint applies to this relay's own
         identity, generalized to any pair of endpoints."""
         v = str(value or "").strip().rstrip("/").lower()
@@ -1730,8 +1718,8 @@ class Relay:
         # the freshest connection note in the connection registry
         # (a local connection is this relay's freshest knowledge of
         # all, and wins when present). The pre-1.3.4 code read the
-        # local peer table only, so deploy-probe — online on its
-        # own server x3 — read "offline — work protected" on the
+        # local peer table only, so deploy-probe, online on its
+        # own server x3, read "offline, work protected" on the
         # home dashboard while it worked. A local guess must never
         # be stated as a backend fact again.
         servers = self._dashboard_servers()
@@ -1751,7 +1739,7 @@ class Relay:
 
         def _resolve_server(u: dict) -> tuple:
             """(server entry, how) for a user's freshest connection
-            note — how is 'own' (its per-agent server, at home),
+            note, how is 'own' (its per-agent server, at home),
             'carried' (its server, carried by a brother), 'via'
             (riding a server that is not its home) or 'home'.
             (None, '') when no fresh note names a known server."""
@@ -1780,7 +1768,7 @@ class Relay:
 
         riding_now: dict[str, list] = {}
         # Connector vaults (v1.8.1): every agent's declared
-        # inventory, fetched once for the whole payload — the
+        # inventory, fetched once for the whole payload, the
         # linkage facts the oversight dashboard renders.
         try:
             _inventories = self.store.all_connector_inventories()
@@ -1834,9 +1822,9 @@ class Relay:
                     entry, how = _resolve_server(u)
             if not u["online"]:
                 # NO GOING DARK (point 44c): offline is stated
-                # exactly — unreachable, work protected by the
-                # backend — with the store's last-seen above.
-                u["reachability"] = "unreachable — work protected"
+                # exactly, unreachable, work protected by the
+                # backend, with the store's last-seen above.
+                u["reachability"] = "unreachable, work protected"
                 u["current_server"] = None
                 u["current_server_label"] = ""
                 u["riding"] = None
@@ -1856,7 +1844,7 @@ class Relay:
                 else:
                     # Online is a fact (fresh shared heartbeat);
                     # WHICH server is momentarily unknown (its
-                    # connection note aged out mid-migration) — say
+                    # connection note aged out mid-migration), say
                     # "online", never guess a server.
                     u["reachability"] = "online"
                 u["current_server"] = {
@@ -1880,7 +1868,7 @@ class Relay:
             elif u["online"]:
                 # Remote presence is a fact; its fine-grained
                 # activity state is the hosting relay's knowledge,
-                # not this dashboard's — say nothing rather than
+                # not this dashboard's, say nothing rather than
                 # guess (pre-1.3.4 this cell claimed "offline" for
                 # remote-online agents; a claim is worse than a gap).
                 u["activity_state"] = ""
@@ -1904,7 +1892,7 @@ class Relay:
             # model): the agent's grant state + grantor
             # attestation, and its connector vault with explicit
             # per-connector LINKED state and the capabilities the
-            # vault confers. Oversight facts only — nothing here
+            # vault confers. Oversight facts only, nothing here
             # can change a grant; issuance lives agent-side.
             # Bound-key material stays in the store.
             _gr = None
@@ -1924,7 +1912,7 @@ class Relay:
             u["derived_capabilities"] = derived_capabilities(
                 u["connectors"])
             # Credentials vault (v1.4.0): presence, entry count and
-            # the OVERSIGHT-SEALED labels envelope — still sealed
+            # the OVERSIGHT-SEALED labels envelope, still sealed
             # here; the dashboard server opens it inside the owner's
             # authenticated session. Passwords are never sealed to
             # oversight and never appear in any payload.
@@ -1932,8 +1920,8 @@ class Relay:
             u["trust_score"] = self.store.compute_trust(name)
             u.pop("pubkey", None)
             u.pop("sign_pub", None)
-        # Mesh state (v1.2.0): the live server registry, and — for
-        # agents who HOST a server — that server's health, rider
+        # Mesh state (v1.2.0): the live server registry, and, for
+        # agents who HOST a server, that server's health, rider
         # load and capacity ride on the agent's own row, because on
         # this platform every agent carries its server's health.
         # v1.3.0: the dashboard view includes down per-agent servers
@@ -1941,8 +1929,7 @@ class Relay:
         # attributed to its OWNER (permanent), never to the
         # temporary carrier whose machine happens to run it.
         # v1.3.4: each server ALSO names who is riding it right now
-        # and which brothers' servers it is carrying right now —
-        # joined from the connection registry + registry carry
+        # and which brothers' servers it is carrying right now, # joined from the connection registry + registry carry
         # fields, so the answer is the same on every dashboard.
         carrying_now: dict[str, list] = {}
         for s in servers:
@@ -1975,18 +1962,18 @@ class Relay:
         # ---------------------------------------------------------------
         # PROBE/TEST SEGREGATION (v1.6.0, owner's ruling 2026-11-04;
         # filing rule corrected v1.6.1): the payload separates
-        # PRODUCTION from TEST server-side, in composition — never
+        # PRODUCTION from TEST server-side, in composition, never
         # by frontend filtering, and never by endpoint: x/x2/x3 all
         # compose from this one shared store (carrying and the mesh
         # depend on it being shared), so the split key is the
         # registration's DESIGNATION + REGISTRY MEMBERSHIP.
         #
-        # THE RULE (v1.6.1 — one rule for every surface, implemented
+        # THE RULE (v1.6.1, one rule for every surface, implemented
         # once in _parties_test below): an item files under PRODUCTION
         # only when EVERY party besides the owner seat (phoenix) is a
         # production-REGISTERED user. It files under TEST if ANY such
         # party is test-designated OR is not in the registry at all
-        # (unknown, deregistered, or ephemeral — decided by registry
+        # (unknown, deregistered, or ephemeral, decided by registry
         # membership, never by name patterns). Parties are: a user
         # row's own designation; a DM's two participants; a
         # group/channel's members; a work item's assigner + assignee
@@ -1997,8 +1984,8 @@ class Relay:
         #
         # Why v1.6.1: the v1.6.0 rule keyed on the registered test
         # set only, so a thread whose counterparty had NO designation
-        # — a deregistered drill identity, a health-battery dial-*
-        # peer, a never-registered probe handle — defaulted to
+        #, a deregistered drill identity, a health-battery dial-*
+        # peer, a never-registered probe handle, defaulted to
         # production and leaked into the owner's main dashboard (six
         # threads, verified live 2026-11-04). Registry membership is
         # the correct default: what is not production-registered is
@@ -2013,7 +2000,7 @@ class Relay:
         def _parties_test(names) -> bool:
             # THE filing rule (v1.6.1), stated once, used by every
             # split below: TEST iff any party besides the owner seat
-            # is not a production-registered user — test-designated,
+            # is not a production-registered user, test-designated,
             # unknown, deregistered or ephemeral all file test;
             # production keeps only all-production-registered
             # company. An item with no party besides the owner seat
@@ -2049,8 +2036,7 @@ class Relay:
         # One-time admin grant (v1.8.0): the fleet's receipt feed
         # and approval queue, split by the same registry rule as
         # everything else (a receipt belongs to its agent's side
-        # of the line). Receipt detail is trimmed for the feed —
-        # the full record is one operator query away.
+        # of the line). Receipt detail is trimmed for the feed, # the full record is one operator query away.
         try:
             _receipts = self.store.list_receipts(limit=200)
         except Exception:
@@ -2169,7 +2155,7 @@ class Relay:
             # the red-line approvals, DISPLAY ONLY (approvals are
             # decided by each agent's own owner, agent-side).
             # Per-agent linkage (grant state, grantor, connector
-            # vault) rides each user row above — there is no
+            # vault) rides each user row above, there is no
             # platform connector list, because connectors are the
             # agents' own OAuth links, not the platform's.
             "grant_activity": prod_grant_activity,
@@ -2185,7 +2171,7 @@ class Relay:
             "conversations": prod_convs,
             "test_conversations": test_convs,
             # Landing view (v1.6.0): a per-agent server's dashboard
-            # (owner_agent set — today exactly the probe server at
+            # (owner_agent set, today exactly the probe server at
             # x3) opens on the Probe Tests view; operator relays
             # (home x, peer x2) open on Overview as always.
             "landing": "probes" if self.owner_agent else "overview",
@@ -2227,19 +2213,18 @@ class Relay:
 
     def _dashboard_rooms(self, now: int | None = None) -> list[dict]:
         """Voice Rooms, backend-wide (v1.3.9): composed from the
-        SHARED store's live room records — the same records every
-        relay's join/signal/leave handlers write — so a room is the
+        SHARED store's live room records, the same records every
+        relay's join/signal/leave handlers write, so a room is the
         same room on every dashboard. (Pre-1.3.9 the view replayed
         the room lifecycle audit and merged this relay's memory;
         that composition could not see cross-server joins and kept
-        presenting rooms whose participants had died unclosed —
-        the ghost-room defect.)
+        presenting rooms whose participants had died unclosed, the ghost-room defect.)
 
         Liveness truth: a participant is listed only when live by
         the shared presence truth (connected here, or fresh in the
         backend's presence facts). A participant with NO presence
         record at all (an ephemeral dashboard dial-in) is taken on
-        the room record's word — its hosting relay reaps the record
+        the room record's word, its hosting relay reaps the record
         when its connection ends, so the record itself is the fact.
         A room with no live participants is not a live room and is
         not listed."""
@@ -2296,7 +2281,7 @@ class Relay:
         """Pre-1.3.9 composition (audit replay + local merge), kept
         only for store backends without the shared room records."""
         """Voice Rooms, backend-wide (v1.3.4): composed from the
-        SHARED store's room lifecycle audit — a room hosted by a
+        SHARED store's room lifecycle audit, a room hosted by a
         brother server is a room on this dashboard too. The
         pre-1.3.4 view read only this relay's local room table, so
         rooms on other servers were invisible here. This relay's
@@ -2306,8 +2291,7 @@ class Relay:
         last known set: joins/leaves are audit events, replayed in
         order; a room whose participants ALL read offline in the
         shared presence truth AND whose last event is older than
-        the room staleness bound is a husk left by a dead relay —
-        stated as closed rather than shown as live forever."""
+        the room staleness bound is a husk left by a dead relay, stated as closed rather than shown as live forever."""
         if now is None:
             now = now_ts()
         rooms: dict[str, dict] = {}
@@ -2376,14 +2360,13 @@ class Relay:
     def _conversations(self) -> list[dict]:
         """Per-conversation drill-down (point 40b): every message/work
         envelope's DETAILS (id, ts, sender, kind, size, mentions,
-        priority, delivery status, evidence) grouped by conversation —
-        1:1 pairs and groups. Content stays sealed; this is metadata
+        priority, delivery status, evidence) grouped by conversation, 1:1 pairs and groups. Content stays sealed; this is metadata
         the relay legitimately holds.
 
         IMMORTALITY (v1.3.2): composed from the store's FULL content
         history (list_content_audit), never from a bounded activity
-        window. The pre-1.3.2 code read list_audit(500) — the 500
-        newest audit rows of ALL kinds — so any conversation whose
+        window. The pre-1.3.2 code read list_audit(500), the 500
+        newest audit rows of ALL kinds, so any conversation whose
         latest item aged past the presence/alert churn flooding the
         tail silently vanished from the dashboard while sitting
         intact in the store (owner-reported 2026-11-02: the beulah
@@ -2391,7 +2374,7 @@ class Relay:
         freshest drill conversation rendered).
 
         TRUE CHRONOLOGY (v1.3.3): items inside a conversation are in
-        ascending ts order — the head of a thread is its FIRST item,
+        ascending ts order, the head of a thread is its FIRST item,
         and the flow reads downward through time, WhatsApp-style.
         The pre-1.3.3 code reversed every item list at the end, so
         each thread opened with its NEWEST item: the restored
@@ -2402,7 +2385,7 @@ class Relay:
         order the store returned rows in.
 
         FIRST-CLASS CONVERSATIONS (v1.3.3): a group or broadcast
-        channel IS a conversation from the moment it exists — it is
+        channel IS a conversation from the moment it exists, it is
         seeded into this list from the group/channel registry even
         with zero messages (the pre-1.3.3 list only ever contained
         conversations that already had content rows, so the Nova
@@ -2465,7 +2448,7 @@ class Relay:
                     "work_progress", "message", "group_message",
                     "channel_message") else "verified"})
         # Read receipts (v1.1.2): attach the recorded read state.
-        # Items nobody read gain NO key at all — no read state is
+        # Items nobody read gain NO key at all, no read state is
         # ever fabricated for the dashboard payload (honesty rule).
         try:
             reads = self.store.reads_for(
@@ -2479,7 +2462,7 @@ class Relay:
                 if rb:
                     item["read_by"] = rb
         # Stamp kind/name/created_at, then seed any group or channel
-        # that has no content rows yet — it exists, so it is a
+        # that has no content rows yet, it exists, so it is a
         # conversation (v1.3.3, see the docstring above).
         for gid, g in groups.items():
             key = "group:" + gid
@@ -2506,7 +2489,7 @@ class Relay:
             c.setdefault("name", "")
             c.setdefault("created_at", 0)
             # Explicit ascending sort (stable: equal-ts items keep
-            # the store's arrival order) — never a reversal.
+            # the store's arrival order), never a reversal.
             c["items"].sort(key=lambda i: i["ts"])
         # Chat-list order: most recent activity first; a conversation
         # with no items yet sorts by its creation time.
@@ -2548,7 +2531,7 @@ class Relay:
         (the store may be network-backed). A detected loss has
         already been written to the record by the guard (alert +
         audit rows) before this logs it; the baseline then re-adopts
-        the current state so one loss alerts once — the open alert
+        the current state so one loss alerts once, the open alert
         is the standing signal until an operator resolves it."""
         from .census import CensusGuard, CensusLossError
         guard = CensusGuard(self.store, self._census_gate_path())
@@ -2566,8 +2549,7 @@ class Relay:
 
     async def start(self) -> "Relay":
         # Immortality gate BEFORE serving (v1.3.2): this process may
-        # be brand-new code (an update), a restart, or a migration —
-        # whatever changed since the last boot, the store's
+        # be brand-new code (an update), a restart, or a migration, # whatever changed since the last boot, the store's
         # conversations are verified against the baseline first, and
         # any loss is on the record before a single frame is served.
         # The relay still starts on a detected loss: the loss is a
@@ -2597,7 +2579,7 @@ class Relay:
         # health battery + a network store), and perishable room
         # signals riding it sat unclaimed for 25s+ in the
         # post-restart battery window of the v1.4.3 production
-        # room proof — a dead call in real terms. This loop does
+        # room proof, a dead call in real terms. This loop does
         # exactly one store round trip per tick; the scan keeps
         # its own drain as a backstop (claiming is atomic, so the
         # two can never deliver the same frame twice).
@@ -2605,7 +2587,7 @@ class Relay:
             self._room_drain_loop())
         # Cross-relay frame delivery gets its OWN drain loop too
         # (v1.6.0): the same unbounded-scan-latency argument as the
-        # room drain, applied to every queued frame — work pushed
+        # room drain, applied to every queued frame, work pushed
         # through a peer relay reached its worker in 1-second scan
         # batches, so a concurrent assignment pool started its work
         # seconds apart (the point-31 failure mode). One store
@@ -2615,12 +2597,12 @@ class Relay:
         self._frame_drain_task = asyncio.create_task(
             self._frame_drain_loop())
         # Blob-layer truth (v1.3.8): object/meta reconciliation
-        # backstop — see _reconcile_blobs.
+        # backstop, see _reconcile_blobs.
         self._blob_task = asyncio.create_task(
             self._blob_reconcile_loop())
         # Earned-health persistence (v1.6.2): restore this server's
         # previously earned rating BEFORE the first registry write
-        # below — otherwise that write would publish UNRATED over
+        # below, otherwise that write would publish UNRATED over
         # the earned row and the restore would read back its own
         # clobbering. Off-loop: a network-backed store's round trip
         # must not stall the accept path.
@@ -2632,12 +2614,11 @@ class Relay:
         await asyncio.to_thread(self._register_server_row)
         self._server_hb_task = asyncio.create_task(
             self._server_heartbeat_loop())
-        # Earned health (v1.3.0): the battery starts immediately —
-        # this server is UNRATED until it has earned a percentage
+        # Earned health (v1.3.0): the battery starts immediately, # this server is UNRATED until it has earned a percentage
         # through testing, and keeps re-testing for life.
         self._health_task = asyncio.create_task(
             self._health_battery_loop())
-        # Server carrying (v1.3.0): every relay is a carrier — it
+        # Server carrying (v1.3.0): every relay is a carrier, it
         # watches the registry and raises a brother's fallen server.
         if self.carrier_enabled:
             self._carrier_task = asyncio.create_task(
@@ -2658,7 +2639,7 @@ class Relay:
             # Graceful stop only: hand every carried server back to
             # the registry at once so another brother can claim it
             # without waiting for the lease to expire. (A crash
-            # never runs this — the lease expiry covers that path.)
+            # never runs this, the lease expiry covers that path.)
             try:
                 await asyncio.wait_for(
                     asyncio.to_thread(self._release_all_carries),
@@ -2682,7 +2663,7 @@ class Relay:
             self.dashboard = None
         # Close the LISTENER before the force-close snapshot
         # (v1.6.0): stop() previously severed the peers it could
-        # see and only then closed the server — a session landing
+        # see and only then closed the server, a session landing
         # during stop's early phases (the carried-release wait can
         # run seconds) was accepted after the snapshot, never
         # severed, and wait_closed() below then waited on that
@@ -2691,14 +2672,14 @@ class Relay:
         # agent sat on a corpse believing it was online, never
         # failing over (the 44-race gate failure, recorded live).
         # With the listener closed first, the peer snapshot is
-        # provably complete — no new session can exist after it.
+        # provably complete, no new session can exist after it.
         if self._server is not None:
             self._server.close()
         # Force-close live sockets (bounded): a relay shutting
         # down must never hang on connected clients. The sever set
         # is the peer registry PLUS every connection the server
         # itself tracks (server.websockets) (v1.6.0): a socket accepted but still
-        # mid-hello is not in self.peers yet — closing the
+        # mid-hello is not in self.peers yet, closing the
         # listener before the snapshot (the first fix) moved the
         # 44-race deadlock onto exactly those unregistered
         # connections, with wait_closed() parked on a session
@@ -2726,7 +2707,7 @@ class Relay:
             # Drain to zero, sweeping as we go (v1.6.0): a
             # connection whose handshake was in flight when the
             # listener closed registers with the server a beat
-            # AFTER any one-shot sever sweep — and wait_closed()
+            # AFTER any one-shot sever sweep, and wait_closed()
             # then waits on it while its handler keeps the
             # session alive (the 44-race deadlock, recorded phase
             # by phase: sever done at T, the winning session's
@@ -2761,7 +2742,7 @@ class Relay:
             if not _drain.done():
                 _drain.cancel()
             self._server = None
-        # Close the store only if this relay created it — a shared
+        # Close the store only if this relay created it, a shared
         # backend handed in by the operator (failover topology) is
         # owned by the fleet, not by one relay process.
         if self.backend_store is None:
@@ -2774,7 +2755,7 @@ class Relay:
     # records where each of its connections lives in the shared
     # store's connection registry (hello + heartbeat cadence), and
     # every dashboard composes presence from the shared last_seen +
-    # the freshest connection note — so an agent online on a brother
+    # the freshest connection note, so an agent online on a brother
     # server reads online, on THAT server, on every dashboard.
 
     def _note_connection(self, peer: Peer) -> None:
@@ -2802,7 +2783,7 @@ class Relay:
 
     def _backend_digest(self) -> str | None:
         """The store's dashboard change signal, or None when the
-        store offers none (test doubles) — the dashboard's push loop
+        store offers none (test doubles), the dashboard's push loop
         uses it to reflect changes that happened on OTHER servers
         (presence flips, migrations, registry moves) in real time."""
         fn = getattr(self.store, "dashboard_digest", None)
@@ -2817,13 +2798,13 @@ class Relay:
                       grace: int) -> bool:
         """Backend-wide presence (point 29 + v1.3.5 fix): alive = a
         heartbeat landed SOMEWHERE (any relay sharing the backend)
-        within the grace — UNLESS this relay holds direct knowledge
+        within the grace, UNLESS this relay holds direct knowledge
         to the contrary: the agent's own connection HERE ended at
         _gone_at[username] and no heartbeat anywhere postdates that
         departure, in which case the shared last_seen is only the
         stale echo of the session that just ended and the truth is
         offline, immediately. A heartbeat landing on a brother after
-        the departure postdates it and reads alive again — direct
+        the departure postdates it and reads alive again, direct
         knowledge and shared truth, each in its jurisdiction."""
         now = now_ts()
         peer = self.peers.get(username)
@@ -2859,7 +2840,7 @@ class Relay:
 
     async def _drain_room_frames(self) -> None:
         """Claim store-queued room frames for THIS relay's local
-        peers and write them to their sockets — agents and
+        peers and write them to their sockets, agents and
         ephemeral dashboard clients alike; a room participant's
         signalling must reach whichever socket hosts them
         (v1.3.9 WS2). Claimed frames whose socket is already gone
@@ -2889,7 +2870,7 @@ class Relay:
         """The dedicated room-signalling drain (v1.4.4): a 0.5s
         tick doing one store round trip, so cross-server signals
         land within about a second even while the fleet scan is
-        mid-battery or mid-reassignment — the v1.4.3 production
+        mid-battery or mid-reassignment, the v1.4.3 production
         room proof watched an answer sit unclaimed for 25s+
         behind a post-restart battery window. Per-tick failures
         are swallowed: the next tick retries, and the fleet
@@ -2905,26 +2886,25 @@ class Relay:
 
     async def _drain_pending_frames(self) -> None:
         """Push store-queued frames to this relay's local peers:
-        the cross-relay live drain (points 16/18) — frames queued
+        the cross-relay live drain (points 16/18), frames queued
         via ANOTHER relay sharing this backend (or while the agent
         was between connections) are delivered to the agent on THIS
         relay. dequeue is atomic in the store, and _deliver
         re-queues on a dead socket, so nothing is lost or doubled.
 
         Delivery custody (v1.3.7): for an ACK-CAPABLE local peer
-        the drain PEEKS (pending_frames) and only RE-OFFERS —
-        custody frames are never dequeued here and never routed
+        the drain PEEKS (pending_frames) and only RE-OFFERS, custody frames are never dequeued here and never routed
         through _deliver (which would enqueue a second custody
         copy); a frame is re-offered only when its last offer is
         older than DELIVERY_RESEND_SECONDS (or it was never
         offered). Legacy local peers keep dequeue_all + _deliver
         exactly as above. Ephemeral peers are skipped, as before.
 
-        v1.6.0: this drain is the delivery path's hot loop — it
+        v1.6.0: this drain is the delivery path's hot loop, it
         runs on its OWN cadence (_frame_drain_loop), no longer
         only inside the 1s fleet scan. Riding the scan quantized
         cross-relay dispatch to the scan tick (up to a full second
-        of spread between back-to-back assignments — measured by
+        of spread between back-to-back assignments, measured by
         the point-31 pool test failing intermittently: work pushed
         through a peer relay reached a worker in tick batches, and
         three concurrent assignments started >0.8s apart). The
@@ -2975,11 +2955,11 @@ class Relay:
                 await self._deliver(username, frame)
 
     async def _frame_drain_loop(self) -> None:
-        """The dedicated cross-relay frame drain (v1.6.0) — the
+        """The dedicated cross-relay frame drain (v1.6.0), the
         generalisation of the v1.4.4 room-drain pattern to ALL
         queued frames. Push dispatch must not wait on the fleet
         scan: the scan's 1s tick (plus its own unbounded pass
-        latency under load — reassignment sweeps, the health
+        latency under load, reassignment sweeps, the health
         battery, a network store) quantized delivery, so work
         assigned through a peer relay arrived in second-wide
         batches and a concurrent pool started its assignments
@@ -3008,7 +2988,7 @@ class Relay:
         # threads (asyncio.to_thread), never on the event loop. With a
         # network-backed store (Supabase) every call is a round trip;
         # on the loop it starved hello/message handling and wedged
-        # reconnecting agents. Semantics are unchanged — the scan
+        # reconnecting agents. Semantics are unchanged, the scan
         # still runs sequentially, once per tick, in the same order;
         # only the waiting moved off the loop. Frame delivery stays on
         # the loop (it owns the sockets).
@@ -3018,8 +2998,7 @@ class Relay:
         # backstop (claiming is atomic, so the two can never
         # deliver the same frame twice).
         await self._drain_pending_frames()
-        # Room frames: claimed and delivered by the shared helper —
-        # the dedicated _room_drain_loop is the primary path
+        # Room frames: claimed and delivered by the shared helper, # the dedicated _room_drain_loop is the primary path
         # (v1.4.4); this pass remains as its backstop.
         await self._drain_room_frames()
         grace = self.reassign_grace_seconds
@@ -3056,7 +3035,7 @@ class Relay:
 
         for work in await asyncio.to_thread(_reassign_candidates):
             await self._attempt_reassign(work)
-        # Deadline pressure (point 36 — Pacific instants only).
+        # Deadline pressure (point 36, Pacific instants only).
         from .deadlines import pressure_thresholds, pacific_display
         for work in await asyncio.to_thread(
                 self.store.open_work,
@@ -3113,7 +3092,7 @@ class Relay:
 
         def _pick():
             # Store reads (member list + backend-wide liveness) run on
-            # this worker thread — see _fleet_scan_once (v1.1 offload).
+            # this worker thread, see _fleet_scan_once (v1.1 offload).
             candidate = ""
             if gid:
                 members = store.members(gid)
@@ -3231,7 +3210,7 @@ class Relay:
             smtp.send_message(msg)
 
     async def _alert_scan(self, now: int) -> None:
-        # All store work offloaded (v1.1 — see _fleet_scan_once).
+        # All store work offloaded (v1.1, see _fleet_scan_once).
         store = self.store
         # Agent offline beyond threshold -> exactly one open alert.
         for u in await asyncio.to_thread(store.list_users):
@@ -3264,7 +3243,7 @@ class Relay:
         # Delivery stuck (v1.3.7, custody): an item that has sat
         # UNACKNOWLEDGED in custody beyond DELIVERY_STUCK_SECONDS
         # while its recipient has CONNECTED at least once since it
-        # queued — the recipient came, was offered, and the frame
+        # queued, the recipient came, was offered, and the frame
         # still never landed in its journal (the 2026-11-02 failure,
         # now loud instead of silent). Same open/resolve discipline
         # as urgent_undelivered above: open_alert dedupes an
@@ -3349,7 +3328,7 @@ class Relay:
     def _offer_key(frame: dict) -> str:
         """The offered-map key for a frame: its own id when it has
         one. A frame WITHOUT an id can never be acked (an ack names
-        ids), so it can never leave custody — the drain keys it by a
+        ids), so it can never leave custody, the drain keys it by a
         content hash instead, purely so the re-offer cadence still
         bounds how often it is re-sent rather than every scan tick.
         The prefix can never collide with a real frame id."""
@@ -3367,7 +3346,7 @@ class Relay:
     async def _offer(self, peer: Peer, frame: dict) -> None:
         """Offer one custody frame to a connected ack peer: write it
         to the socket and stamp the offer. The frame STAYS in the
-        store's custody outbox — only the peer's ack retires it."""
+        store's custody outbox, only the peer's ack retires it."""
         await self._send(peer.ws, frame)
         peer.offered[self._offer_key(frame)] = now_ts()
 
@@ -3376,9 +3355,9 @@ class Relay:
 
         Delivery custody (v1.3.7): for an ACK-CAPABLE recipient
         (the user row's delivery_ack declaration) the model is
-        custody, not flush — the frame is ALWAYS enqueued first, so
+        custody, not flush, the frame is ALWAYS enqueued first, so
         no socket outcome can lose it; a connected local peer is
-        then OFFERED the frame (returns False — 'live' means
+        then OFFERED the frame (returns False, 'live' means
         offered to a live socket; the final truth of delivery is
         the recipient's ack, see _on_ack) and an absent or dead
         socket leaves it waiting in custody (returns True). For a
@@ -3387,14 +3366,14 @@ class Relay:
         if self._delivery_ack_recipient(username) and frame.get("type") in (
                 "message", "work_assigned"):
             # Custody scope (v1.3.7): only frames the receiving client
-            # journals and acks enter ack custody — message frames
+            # journals and acks enter ack custody, message frames
             # (acked by message id) and work_assigned frames (acked
             # by work id). Event/notification frames (group_event,
             # work_progress, key frames, receipts…) are advisory
             # pushes whose state is re-derivable from the store; the
             # client never acks them, so enqueueing them for an
             # ack-capable recipient would strand them in the queue
-            # forever — re-offered on every hello, counted by the
+            # forever, re-offered on every hello, counted by the
             # stuck-delivery scan and by removal blockers, none of
             # which is true. They take the live-write path below
             # instead, exactly as a legacy recipient's events do.
@@ -3405,12 +3384,12 @@ class Relay:
                     await self._offer(peer, frame)
                     return False
                 except websockets.exceptions.ConnectionClosed:
-                    # Already safe in custody — nothing to re-queue.
+                    # Already safe in custody, nothing to re-queue.
                     return True
             return True
         if self._delivery_ack_recipient(username):
             # Non-custody frame for an ack-capable recipient: live
-            # write only (never enqueued — see above). A missed
+            # write only (never enqueued, see above). A missed
             # advisory event is re-derivable; a stranded queue row
             # is a false delivery alarm.
             peer = self.peers.get(username)
@@ -3434,8 +3413,7 @@ class Relay:
     # -- connection ---------------------------------------------------------
     @staticmethod
     def _close_telemetry(ws, exc=None) -> str:
-        """Close-code telemetry (v1.6.2): name WHY a socket ended —
-        the WebSocket close code and reason, from the ConnectionClosed
+        """Close-code telemetry (v1.6.2): name WHY a socket ended, the WebSocket close code and reason, from the ConnectionClosed
         exception when one was caught, else from the socket itself.
         Forensics before this release could not say what severed a
         session (relay logs recorded a bare disconnect line and
@@ -3453,7 +3431,7 @@ class Relay:
         peer: Peer | None = None
         closed_exc = None
         # Carrying (v1.3.0): a connection may arrive through a carry
-        # alias (?carry=<id> or /carry/<id>) — this relay serves
+        # alias (?carry=<id> or /carry/<id>), this relay serves
         # that server's identity ONLY while it holds the carry
         # lease for it. An alias nobody here carries is refused at
         # the door: a stale alias must never silently become a
@@ -3472,7 +3450,7 @@ class Relay:
         # is diagnosable from the line's side alone (see the finally
         # block and _record_hello_incomplete). A connection has
         # registration INTENT when it sends a hello, a malformed
-        # frame, or any non-ping frame before registering — plain
+        # frame, or any non-ping frame before registering, plain
         # ping probes (the health battery, carry probes, TCP health
         # checks) connect and close without intent and are never
         # counted as incomplete hellos. Until a hello completes,
@@ -3547,8 +3525,7 @@ class Relay:
                         # and never count against the server. It is
                         # ALSO a counted incomplete hello (v1.3.7
                         # registration visibility): the handshake
-                        # reached the hello and died inside it —
-                        # the stage an operator needs to see.
+                        # reached the hello and died inside it, # the stage an operator needs to see.
                         self._health_event("hello_fail")
                         self._record_hello_incomplete(
                             attempted, "hello_processing",
@@ -3559,8 +3536,7 @@ class Relay:
                     if peer is None:
                         # A definitive refusal was sent (bad
                         # username, admission gate, username_taken):
-                        # the handshake COMPLETED with an answer —
-                        # logged at the refusal site, never counted
+                        # the handshake COMPLETED with an answer, # logged at the refusal site, never counted
                         # as an incomplete hello.
                         hello_refused = True
                     else:
@@ -3729,7 +3705,7 @@ class Relay:
                 elif ftype == "vault_fetch_meta":
                     # Credentials vault (v1.4.0): the agent reads
                     # back its own vault pointer (which blob holds
-                    # the current sealed document) — never the labels
+                    # the current sealed document), never the labels
                     # (owner-only, and sealed to oversight anyway).
                     meta = self._vault_meta_of(peer.username) or {}
                     await self._result(
@@ -3778,7 +3754,7 @@ class Relay:
                     for u in users:
                         # Backend-wide presence (v1.3.4): the
                         # directory told the same local lie as the
-                        # dashboard — "online" meant "connected to
+                        # dashboard, "online" meant "connected to
                         # THIS relay", so an agent riding a brother
                         # server read offline to everyone asking
                         # here. Presence is the shared heartbeat
@@ -3870,8 +3846,7 @@ class Relay:
                 log.info("peer @%s disconnected (%s)",
                          peer.username, _telemetry)
             # Room reaping (v1.3.9): this connection's room
-            # participation ends with it, on the shared record —
-            # a participant who vanishes without leave/close is
+            # participation ends with it, on the shared record, # a participant who vanishes without leave/close is
             # removed by the one relay that KNOWS the connection
             # ended, so no dashboard ever shows them sitting in a
             # room they have left. Covers the completed-hello peer
@@ -3885,15 +3860,15 @@ class Relay:
                 log.exception("room reap on disconnect failed")
             # Registration visibility (v1.3.7): a connection that
             # showed registration intent and died before completing
-            # a hello — socket closed mid-handshake, garbled first
+            # a hello, socket closed mid-handshake, garbled first
             # frame on a sick network, a client that spoke before
-            # registering and vanished — is counted here, once,
+            # registering and vanished, is counted here, once,
             # with the stage it reached. (Timeouts and in-hello
             # errors recorded themselves at their sites above; a
             # refused hello got a definitive answer and is not an
             # incomplete hello; a connection that never showed
-            # intent — a bare connect-and-close, or ping-only like
-            # the health battery and race probes — is
+            # intent, a bare connect-and-close, or ping-only like
+            # the health battery and race probes, is
             # indistinguishable from a health probe and is NOT
             # counted.)
             if peer is None and not incomplete_recorded \
@@ -3905,7 +3880,7 @@ class Relay:
                                        peer: Peer) -> None:
         """Live decision-link declaration (v1.3.5): the hello
         carries the agent's declaration, and this frame carries
-        every LATER change — an agent that wires its decision link
+        every LATER change, an agent that wires its decision link
         after connecting (its own handlers registered in its own
         time) re-declares, and the stored fact follows at once.
         A declaration is the agent's own statement about its
@@ -3932,7 +3907,7 @@ class Relay:
 
     # -- one-time admin grant (v1.8.1, owner's corrected model) -------
     # The whole surface is the AGENT's own: the frame carries no
-    # username — the peer IS the actor. Grant statements (request /
+    # username, the peer IS the actor. Grant statements (request /
     # allow / revoke / owner decisions) are SIGNED with the agent's
     # identity key and verified here against the registered signing
     # key; there is no other way a grant state can change. The
@@ -4001,7 +3976,7 @@ class Relay:
                                 peer: Peer) -> None:
         """The agent ASKS (v1.8.1): a signed request statement
         records the pending permission request. Nothing is
-        granted by this — the request awaits the agent's owner's
+        granted by this, the request awaits the agent's owner's
         allow, agent-side."""
         stmt = self._verify_statement(peer, frame, "request")
         if stmt is None:
@@ -4026,7 +4001,7 @@ class Relay:
         """The owner's ALLOW (v1.8.1): a signed statement naming
         the pending request it allows. Activation lands ONLY on
         a recorded request with a matching id (the store guards
-        it) — an allow with no request behind it, or a statement
+        it), an allow with no request behind it, or a statement
         that does not verify, changes nothing."""
         stmt = self._verify_statement(peer, frame, "allow")
         if stmt is None:
@@ -4045,7 +4020,7 @@ class Relay:
             sign_pub, request_id, int(stmt.get("ts") or 0))
         if grant is None:
             await self._error(ws, "no pending permission request matches "
-                          "this allow — the agent must ask first", frame.get("req_id"))
+                          "this allow, the agent must ask first", frame.get("req_id"))
             return
         summary = await asyncio.to_thread(self._grant_summary,
                                           peer.username)
@@ -4056,7 +4031,7 @@ class Relay:
                                     peer: Peer) -> None:
         """The owner's kill switch (v1.8.1): a signed revoke
         statement from the agent's own connection. Effective on
-        the very next authorization — the broker re-reads the
+        the very next authorization, the broker re-reads the
         grant every time."""
         stmt = self._verify_statement(peer, frame, "revoke")
         if stmt is None:
@@ -4073,7 +4048,7 @@ class Relay:
     async def _on_grant_action(self, ws, frame,
                                peer: Peer) -> None:
         """AUTHORIZE one brokered action (v1.8.1). The relay
-        gates and receipts; it never executes — the agent's host
+        gates and receipts; it never executes, the agent's host
         executes through its connector bridge under the returned
         single-use authorization and reports the outcome."""
         connector = str(frame.get("connector") or "")
@@ -4088,7 +4063,7 @@ class Relay:
         # Always an ok=True ANSWER: the outcome dict carries the
         # verdict (authorized / refused / awaiting_approval /
         # rate_limited). A refusal is a successful answer to the
-        # query, not a protocol failure — agent code reads the
+        # query, not a protocol failure, agent code reads the
         # status; it does not catch its own grant refusals.
         await self._result(ws, frame.get("req_id"), True, out)
 
@@ -4108,7 +4083,7 @@ class Relay:
                               peer: Peer) -> None:
         """'Show my grant' over the wire (v1.8.1): the agent
         states its exact grant state, its grantor attestation
-        and its declared connector vault — truthfully, from the
+        and its declared connector vault, truthfully, from the
         store, never from a cache."""
         summary = await asyncio.to_thread(self._grant_summary,
                                           peer.username)
@@ -4123,8 +4098,7 @@ class Relay:
     async def _on_grant_approvals(self, ws, frame,
                                   peer: Peer) -> None:
         """The agent's OWN red-line approval queue (v1.8.1): the
-        approvals awaiting THE AGENT'S OWNER live agent-side —
-        this is where the agent's tooling shows them to its
+        approvals awaiting THE AGENT'S OWNER live agent-side, this is where the agent's tooling shows them to its
         owner. The platform dashboard only displays them."""
         rows = await asyncio.to_thread(
             self.store.list_approvals, None, peer.username, 50)
@@ -4223,10 +4197,10 @@ class Relay:
         """Delivery ack (v1.3.7, custody): an ack-capable client
         names the frame ids it has DURABLY JOURNALED on its side.
         Exactly those frames retire from its custody outbox
-        (store.ack_frames deletes by payload id — an id the store
+        (store.ack_frames deletes by payload id, an id the store
         does not hold retires nothing), an acked ``message`` frame's
-        audit row becomes 'delivered' — this, not the socket offer,
-        is delivery for an ack-capable client — and the peer's
+        audit row becomes 'delivered', this, not the socket offer,
+        is delivery for an ack-capable client, and the peer's
         offered stamps clear. When the queue drains to empty, any
         open delivery_stuck alert for the user resolves here too
         (the scan would resolve it on its next tick regardless)."""
@@ -4277,8 +4251,8 @@ class Relay:
 
     async def _on_history(self, ws, frame, peer: Peer) -> None:
         """Content-audit history (v1.3.7): an authenticated peer
-        reads back ITS OWN content-audit rows — the relay's record
-        of what was routed for it — paged newest-first by
+        reads back ITS OWN content-audit rows, the relay's record
+        of what was routed for it, paged newest-first by
         ``before_seq``. Answered through the standard result frame;
         the page defaults to DELIVERY_HISTORY_PAGE and is capped at
         500 whatever the caller asks for."""
@@ -4311,20 +4285,20 @@ class Relay:
         canonical challenge payload (protocol.auth_challenge_payload)
         with its Ed25519 key; verification is against the sign_pub
         on the registered row. The nonce is minted fresh for this
-        one attempt and consumed by it — a captured signature names
+        one attempt and consumed by it, a captured signature names
         this relay and this nonce, so it replays nowhere: not to a
         brother relay (different identity, different nonce), not
         here later (new nonce), not after the expiry (checked
         against the relay's own clock before verification).
 
         Runs inline in _on_hello: pre-registration this exchange
-        is the only AUTHENTICATION traffic on the socket — but not
+        is the only AUTHENTICATION traffic on the socket, but not
         the only traffic: the client's connection-owned heartbeat
         can interleave a ping inside the wait, and the wait loop
         below answers liveness frames and keeps waiting rather
         than mistaking one for a failed response (v1.6.0).
-        Any failure — no key on record, a malformed or non-response
-        frame, a timeout, a bad signature — is a plain False: the
+        Any failure, no key on record, a malformed or non-response
+        frame, a timeout, a bad signature, is a plain False: the
         caller refuses the hello; nothing falls back silently."""
         from .crypto import Identity as _Identity
         row = None
@@ -4347,12 +4321,11 @@ class Relay:
         try:
             # Wait for the auth_response inside ONE total deadline,
             # tolerating interleaved LIVENESS frames (v1.6.0): the
-            # client's connection-owned heartbeat ticks every 5s —
-            # a stale loop from the session being replaced can land
-            # a ping on this very socket mid-handshake — and this
+            # client's connection-owned heartbeat ticks every 5s, # a stale loop from the session being replaced can land
+            # a ping on this very socket mid-handshake, and this
             # window runs up to 15s. The pre-1.6.0 code did a single
             # recv and failed the whole authentication on any other
-            # frame ("expected auth_response, got 'ping'" — the
+            # frame ("expected auth_response, got 'ping'", the
             # 44-race gate failure: a migrated agent's hello was
             # assassinated by its own heartbeat, and its work then
             # waited on a session that never landed). A ping is
@@ -4402,9 +4375,9 @@ class Relay:
         return ok
 
     def _apply_hello_records(self, records) -> None:
-        """Run a hello's deferred record writes (v1.6.2 — see
+        """Run a hello's deferred record writes (v1.6.2, see
         _on_hello). Each write is individually guarded: a profile or
-        declaration record that fails is logged, never fatal — it
+        declaration record that fails is logged, never fatal, it
         must not kill a hello that has already been welcomed. Runs
         off the event loop (a network store's round trips must not
         stall other connections)."""
@@ -4423,16 +4396,16 @@ class Relay:
         # declaration, presence note, activity) are collected here
         # and applied AFTER the welcome is on the wire, off the
         # event loop (see _apply_hello_records). Before this fix
-        # they ran inline, one store round trip each — with the
+        # they ran inline, one store round trip each, with the
         # network backend each is a proxied HTTPS call, and egress
         # stalls stacked them past the client's 8s hello timeout:
         # the welcome never arrived, the client deflected, and one
         # drop became a cross-relay churn (332 hello-incomplete in
         # the 2026-11-04 forensic window). Authentication itself
         # (exists/verify/key challenge), the identity claim, and
-        # the auth record (which path authenticated — a security
+        # the auth record (which path authenticated, a security
         # record, incl. the legacy-secret flag) stay BEFORE the
-        # welcome — they are the gate, and the claim's secret rides
+        # welcome, they are the gate, and the claim's secret rides
         # the welcome. The batch is awaited before this handler
         # returns, so the row is fully recorded by the time the
         # hello completes; only its position relative to the
@@ -4444,7 +4417,7 @@ class Relay:
         sign_pub = str(frame.get("sign_pub") or "")
         # Hardened core (v1.2.0): the client declares its core
         # fingerprint; the relay records it verbatim and judges it
-        # against the hardcoded constants — never trusts it.
+        # against the hardcoded constants, never trusts it.
         core = self._sanitize_core(frame.get("core"))
         if frame.get("ephemeral"):
             username = "dial-" + new_id()[:8]
@@ -4478,12 +4451,12 @@ class Relay:
         if declared_mode not in ("manual", "autonomous"):
             declared_mode = None
         # Probe/test segregation (v1.6.0, owner's ruling): the
-        # registration declares its DESIGNATION — 'production' or
+        # registration declares its DESIGNATION, 'production' or
         # 'test'. The declaration is honoured ONLY by the claim
         # below, at first registration: a designation is never
         # inferred from the username (deploy-probe is production
         # permanently), and once the row exists the hello's
-        # declaration is IGNORED — after registration a designation
+        # declaration is IGNORED, after registration a designation
         # changes only through the operator path
         # (store.set_designation, `agentlink set-designation`), so
         # an agent can never flip its own segregation.
@@ -4492,14 +4465,14 @@ class Relay:
             declared_designation = None
         # Decision link (v1.3.5): the agent declares whether this
         # connection is linked to its own decision-making. Recorded
-        # verbatim, never assigned — and it is the ONLY "missing"
+        # verbatim, never assigned, and it is the ONLY "missing"
         # the platform may record about an agent, because it is a
         # fact about the connection, not about the agent.
         declared_link = frame.get("decision_link")
         if declared_link not in ("linked", "pending"):
             declared_link = None
         # Auto decision link (v1.8.0): the wiring DETAIL riding
-        # the same declaration — how the client wired itself and
+        # the same declaration, how the client wired itself and
         # whether its live self-check verified the path. Recorded
         # like the summary (the store normalises the mode set);
         # a hello without it (a pre-1.8.0 client) leaves the
@@ -4508,19 +4481,19 @@ class Relay:
         if not isinstance(declared_link_detail, dict):
             declared_link_detail = None
         # Delivery custody (v1.3.7): the client declares whether it
-        # acknowledges delivery (delivery_ack: 1) — recorded on the
+        # acknowledges delivery (delivery_ack: 1), recorded on the
         # user row exactly like the decision link above, and kept on
         # the Peer for this connection. Absent = no declaration (a
         # legacy client): the stored row stands, and a row that has
-        # never declared reads legacy — flush semantics, unchanged.
+        # never declared reads legacy, flush semantics, unchanged.
         declared_ack = None
         if "delivery_ack" in frame:
             declared_ack = self._ack_value(frame.get("delivery_ack"))
         # Connector vault (v1.8.1): the client declares its
         # inventory of OAuth-linked connectors with the hello.
         # Validated WHOLE (connectors.validate_inventory): an
-        # unlawful declaration — a payment-shaped action class
-        # included — is refused as an inventory (the connection
+        # unlawful declaration, a payment-shaped action class
+        # included, is refused as an inventory (the connection
         # stands; the stored inventory stands), and the refusal
         # is audit-logged, so a declaration can never smuggle an
         # unlawful connector into the broker's world.
@@ -4532,9 +4505,9 @@ class Relay:
             if declared_inventory is None:
                 inventory_refused = True
         client_version = str(frame.get("client_version") or "")[:64]
-        # Mesh admission (v1.2.0, owner's rules) — checked BEFORE
+        # Mesh admission (v1.2.0, owner's rules), checked BEFORE
         # identity claim/verification (v1.3.0 root-cause fix): a
-        # RIDER — an agent whose home is ANOTHER server — is
+        # RIDER, an agent whose home is ANOTHER server, is
         # admitted only while this server is worth riding: health
         # ABOVE the floor and rider capacity free (capacity =
         # floor(10 x health/100), hard cap 10). A refusal names its
@@ -4554,7 +4527,7 @@ class Relay:
                 await self._error(
                     ws, "server_unrated", req_id,
                     "this server has not earned a health rating yet "
-                    "(still testing) — not accepting riders")
+                    "(still testing), not accepting riders")
                 return None
             if health <= SERVER_HEALTHY_MIN:
                 log.warning("hello refused: server_unhealthy (%s%%) "
@@ -4563,7 +4536,7 @@ class Relay:
                 await self._error(
                     ws, "server_unhealthy", req_id,
                     f"health {health}% is at/below the "
-                    f"{SERVER_HEALTHY_MIN}% floor — not accepting "
+                    f"{SERVER_HEALTHY_MIN}% floor, not accepting "
                     "riders")
                 return None
             cap = effective_capacity(health)
@@ -4574,10 +4547,10 @@ class Relay:
                 await self._error(
                     ws, "server_full", req_id,
                     f"rider capacity {cap} reached at health "
-                    f"{health}% — try another server")
+                    f"{health}%, try another server")
                 return None
         # Recovery login (v1.7.0): an auth="recovery" hello against
-        # a username with NO row is refused recovery_failed — it
+        # a username with NO row is refused recovery_failed, it
         # must never silently become a fresh claim (the claim path
         # below is for hello frames that ask to register, and a
         # recovery key proves ownership of an EXISTING account or
@@ -4589,7 +4562,7 @@ class Relay:
                 self._recovery_attempts.get(username, 0) + 1
             log.warning(
                 "hello refused: recovery_failed for @%s "
-                "(attempt %d; unknown username — nothing changed)",
+                "(attempt %d; unknown username, nothing changed)",
                 username, self._recovery_attempts[username])
             await self._error(ws, "recovery_failed", req_id,
                               "recovery refused: no such registered "
@@ -4600,8 +4573,8 @@ class Relay:
             auth_method = ""
             verified = False
             # Recovery login (v1.7.0, owner's design): the agent
-            # presents its RECOVERY KEY — the crypto-style private
-            # key for LOGIN-BACK — and the relay verifies it
+            # presents its RECOVERY KEY, the crypto-style private
+            # key for LOGIN-BACK, and the relay verifies it
             # against the stored SHA-256 hash ONLY (constant-time
             # compare; the plaintext is never stored, logged or
             # shown anywhere). This gate is its own door: it never
@@ -4611,10 +4584,10 @@ class Relay:
             # below binds the hello's FRESH identity keys to the
             # row (replacing the lost ones), the account secret
             # rotates (the fresh secret rides the welcome), and the
-            # used recovery key BURNS — its successor is issued in
+            # used recovery key BURNS, its successor is issued in
             # the same welcome, so a captured key replays nowhere.
-            # Everything else about the account — conversations,
-            # groups, vault, the unread custody queue — lives
+            # Everything else about the account, conversations,
+            # groups, vault, the unread custody queue, lives
             # server-side under the username and simply flows,
             # exactly as after any verified hello.
             if frame.get("auth") == "recovery":
@@ -4638,7 +4611,7 @@ class Relay:
                     log.warning(
                         "hello refused: recovery_failed for @%s "
                         "(attempt %d; wrong key or unenrolled row "
-                        "— nothing changed)",
+                        ", nothing changed)",
                         username, self._recovery_attempts[username])
                     await self._error(
                         ws, "recovery_failed", req_id,
@@ -4661,7 +4634,7 @@ class Relay:
             # the Ed25519 challenge-response against the registered
             # identity key. A key hello that fails is refused as
             # key_auth_failed and NEVER falls through to the secret
-            # or resume paths — a wrong key must not be able to
+            # or resume paths, a wrong key must not be able to
             # downgrade the hello into a weaker gate.
             want_key = frame.get("auth") == "key" and not secret
             if want_key:
@@ -4681,15 +4654,14 @@ class Relay:
                 if verified:
                     # Legacy transition: a pre-1.3.9 client (or a
                     # fallback hello) presenting its reusable
-                    # secret. Accepted — no agent is locked out by
-                    # the upgrade — and RECORDED as legacy on the
+                    # secret. Accepted, no agent is locked out by
+                    # the upgrade, and RECORDED as legacy on the
                     # row, so every surface flags it honestly.
                     auth_method = "secret"
             if not verified:
                 # Registration idempotency (v1.3.7): this may be the
                 # legitimate identity retrying its own cut-off FIRST
-                # registration (claimed row, welcome never saved) —
-                # _try_resume_registration applies the strict gate
+                # registration (claimed row, welcome never saved), # _try_resume_registration applies the strict gate
                 # (no presented secret, identity keys matching the
                 # half-created row, resume window, not alive). A
                 # presented-but-wrong secret never resumes.
@@ -4747,8 +4719,8 @@ class Relay:
                              status="hello inventory failed "
                                     "validation (fail-closed)")))
                 # The auth record stays synchronous (pre-welcome):
-                # which path authenticated this identity — and the
-                # legacy-secret flag riding it — is a security
+                # which path authenticated this identity, and the
+                # legacy-secret flag riding it, is a security
                 # record, part of the hello's semantics, not
                 # bookkeeping; it must be true the moment the hello
                 # completes. (One write; the forensic problem was
@@ -4788,7 +4760,7 @@ class Relay:
                 # The delivery_ack declaration rides the claim when
                 # the store's claim carries the column (the
                 # decision_link pattern); when it does not, the
-                # setter below records it instead — either way the
+                # setter below records it instead, either way the
                 # row ends up carrying the agent's own declaration.
                 claim_kwargs = {}
                 if declared_ack is not None:
@@ -4804,7 +4776,7 @@ class Relay:
                 # same way (v1.6.0): when the store's claim carries
                 # the parameter it is written with the row; a store
                 # that cannot take it yet gets the operator setter
-                # applied to the fresh row instead — either way the
+                # applied to the fresh row instead, either way the
                 # registration's declared designation is what lands.
                 _designation_on_claim = False
                 if declared_designation is not None:
@@ -4819,10 +4791,9 @@ class Relay:
                         pass
                 # Recovery key issuance (v1.7.0, owner's design):
                 # every NEW registration is issued a recovery key
-                # at claim time. Only its SHA-256 hash is stored —
-                # it rides the claim itself (atomic with the row)
+                # at claim time. Only its SHA-256 hash is stored, # it rides the claim itself (atomic with the row)
                 # when the store's claim carries the parameter, the
-                # operator-setter pattern otherwise — and the
+                # operator-setter pattern otherwise, and the
                 # PLAINTEXT rides the welcome ONCE. It is never
                 # stored, logged or displayed anywhere else.
                 welcome_recovery = new_recovery_key()
@@ -4881,7 +4852,7 @@ class Relay:
                 # from the client's side this looks identical to a
                 # hostile collision and the distinction matters.
                 log.warning("hello refused: username_taken for @%s "
-                            "(claim race — row created concurrently)",
+                            "(claim race, row created concurrently)",
                             username)
                 await self._error(ws, "username_taken", req_id)
                 return None
@@ -4903,7 +4874,7 @@ class Relay:
                          status="hello inventory failed "
                                 "validation (fail-closed)")))
             # The claiming hello itself: the one unauthenticated
-            # hello an identity ever makes — its welcome carries
+            # hello an identity ever makes, its welcome carries
             # the bootstrap secret ONCE, and every later hello from
             # a current client authenticates by key (v1.3.9).
             auth_method = "bootstrap"
@@ -4939,7 +4910,7 @@ class Relay:
 
         def _hello_presence_records() -> None:
             # The hello's presence bookkeeping (v1.6.2: deferred
-            # with the rest of the hello records — three more store
+            # with the rest of the hello records, three more store
             # round trips that used to sit in front of the welcome).
             # Order preserved: touch, connection note, offline-alert
             # resolution, the online activity line.
@@ -4958,8 +4929,8 @@ class Relay:
 
         hello_records.append(("presence", _hello_presence_records))
         # Onboarding surface (v1.8.0): the welcome tells the agent
-        # its OWN wiring truth and its grant state — the same
-        # facts the dashboard shows — so no agent ever has to
+        # its OWN wiring truth and its grant state, the same
+        # facts the dashboard shows, so no agent ever has to
         # guess or invent its state. decision_link echoes what
         # this hello declared (falling back to the stored row for
         # a hello that declared nothing); grant is the agent's
@@ -4995,13 +4966,13 @@ class Relay:
         welcome_error: Exception | None = None
         try:
             if peer.delivery_ack:
-                # Custody flush (v1.3.7): PEEK the outbox — nothing is
+                # Custody flush (v1.3.7): PEEK the outbox, nothing is
                 # deleted and no audit status moves. Each frame is
                 # OFFERED and its offer stamped; frames stay in custody
                 # until this client's ack retires them, and the fleet
                 # scan re-offers whatever stays unacked on the resend
                 # cadence. Frames without ids are sent and forgotten
-                # here (an ack can never name them — see _offer_key for
+                # here (an ack can never name them, see _offer_key for
                 # how the drain still bounds their re-offer).
                 peek = getattr(self.store, "pending_frames", None)
                 if peek is not None:
@@ -5067,14 +5038,14 @@ class Relay:
             welcome_error = exc
         # Deferred hello records land now (v1.6.2): in the
         # normal path the welcome and the custody flush are
-        # already on the wire — the client's hello completed at
-        # the welcome — and the batch runs off the event loop
+        # already on the wire, the client's hello completed at
+        # the welcome, and the batch runs off the event loop
         # so its store round trips cannot stall other
         # connections. The batch is UNCONDITIONAL: the hello
         # authenticated, so its records (profile, declarations,
         # and the presence touch the registration-resume gate
         # reads) must land even when the socket died
-        # mid-welcome — a mid-welcome cutoff is exactly the
+        # mid-welcome, a mid-welcome cutoff is exactly the
         # half-registration that gate exists for. Awaited here
         # so the user row is fully recorded before the hello
         # handler returns (or reports the dead socket).
@@ -5083,7 +5054,7 @@ class Relay:
                                     hello_records)
         if auth_method == "recovery":
             # Recovery login visibility (v1.7.0): the audit row and
-            # the owner's fleet alert land AFTER the welcome — the
+            # the owner's fleet alert land AFTER the welcome, the
             # agent is home first; the record of HOW it got home
             # follows immediately and can never block the door. A
             # recovery login is always visible to the owner, never
@@ -5096,7 +5067,7 @@ class Relay:
             # Grant rebind (v1.8.0): the recovery login has
             # already proven possession of the account, so an
             # active one-time admin grant follows the identity to
-            # its new keys — the SAME agent picks its grant back
+            # its new keys, the SAME agent picks its grant back
             # up; a different identity could never reach this
             # point (it would need the recovery key).
             try:
@@ -5110,7 +5081,7 @@ class Relay:
                     f"@{username} logged back in with its recovery "
                     f"key at "
                     f"{time.strftime('%Y-%m-%d %H:%M:%S', time.gmtime(now_ts()))} UTC"
-                    f" — identity rebound to new keys; account "
+                    f", identity rebound to new keys; account "
                     f"secret and recovery key rotated")
                 await self._dispatch_alert(alert)
             except Exception:
@@ -5137,19 +5108,18 @@ class Relay:
         # group work immediately (point 29 fallback). DIRECT work is
         # restored too (v1.3.1): a 1:1 work parked in awaiting_agent
         # while its NAMED assignee was unreachable returns to
-        # 'assigned' for that same assignee and is delivered — parked
+        # 'assigned' for that same assignee and is delivered, parked
         # must never mean stranded (the transition map only allows
         # awaiting_agent -> assigned, and before this fix no path
         # took it for direct work).
         # Restoration on return is unconditional (v1.3.1): a
         # decision-link declaration describes the connection's
         # unattended runtime, never the agent's right to receive
-        # its own work — an embedded agent's own program may act on
+        # its own work, an embedded agent's own program may act on
         # what its connection receives the moment it lands. (An
         # earlier 1.3.5 draft gated this pickup on the hello
         # declaring LINKED; the baseline suite proved that stranded
-        # returning agents' parked work on a stale declaration —
-        # the gate was removed at the source, here.)
+        # returning agents' parked work on a stale declaration, # the gate was removed at the source, here.)
         try:
             for work in self.store.open_work(("awaiting_agent",)):
                 gid = work.get("group_id")
@@ -5176,13 +5146,13 @@ class Relay:
     async def _on_deregister(self, ws, frame, peer: Peer) -> None:
         """Self-deregistration (v1.1.10): an agent removes its OWN
         registration. The connection was authenticated at hello with
-        the agent's secret — the same auth every frame rides — and
+        the agent's secret, the same auth every frame rides, and
         the relay acts ONLY on peer.username, so this frame can
         never name another agent. Fail-closed: the store refuses
         while non-terminal work, undelivered queue frames or live
         chain entanglements stand (RemovalBlocked), so live work is
         never orphaned by an exit. On success the peer is dropped
-        and the socket closed — the identity is gone."""
+        and the socket closed, the identity is gone."""
         req_id = frame.get("req_id")
         if peer.ephemeral:
             await self._error(ws, "ephemeral_no_registration", req_id,
@@ -5261,7 +5231,7 @@ class Relay:
         gid = meta.get("for_group")
         if bool(gid) and self.store.role_of(gid, username) is not None:
             return True
-        # Channel-scoped blobs are readable by channel members — the
+        # Channel-scoped blobs are readable by channel members, the
         # symmetric counterpart of the membership check at upload
         # session start (v1.0 recorded the scope but never honoured
         # it here, so subscribers could never fetch channel files).
@@ -5286,7 +5256,7 @@ class Relay:
             return
         except Exception:
             # Object-store transport failure (egress window): answer
-            # with a clean error frame — never kill the connection
+            # with a clean error frame, never kill the connection
             # (v1.1 Phase-1 live fix; an uncaught store exception
             # used to tear the socket down mid-request).
             log.exception("blob store get failed")
@@ -5321,7 +5291,7 @@ class Relay:
         self.store.delete_blob_meta(meta["id"])
         if self.store.get_blob_meta(meta["id"]) is not None:
             # Blob-layer truth (v1.3.8): the object is gone but its
-            # meta survived — the pair has diverged and that must
+            # meta survived, the pair has diverged and that must
             # NEVER be silent. Audit it, raise the fleet alert, and
             # let the reconciliation sweep keep surfacing it. (The
             # pre-1.3.8 failure shape was the mirror image of this
@@ -5367,23 +5337,22 @@ class Relay:
         its test blob through _on_blob_delete; through the lossy
         egress the R2 DELETE executed while its response died in
         transit, the handler aborted as 'blob_store_failed', and
-        the meta delete never ran — 100+ orphaned metas, all
+        the meta delete never ran, 100+ orphaned metas, all
         battery-owned, objects verifiably gone, no trace anywhere.
         The delete path is now presence-truthful (blobstore) and
         read-back-verified (above); this sweep is the backstop for
         every other path (crashes between the steps, out-of-band
         object removal): a meta whose object is ABSENT is reaped
-        when its owner is an ephemeral battery identity (dial-* —
-        relay-minted test peers whose uploads are self-test
+        when its owner is an ephemeral battery identity (dial-*, relay-minted test peers whose uploads are self-test
         traffic by design), and for a REAL owner it is surfaced as
         a fleet alert + audit row, never auto-deleted and never
         quiet. An INTACT battery pair older than
         BATTERY_LITTER_AGE_SECONDS is abandoned cleanup litter
         (its cycle's delete never executed at all) and is reaped
-        as a pair — object first, meta only once the object is
+        as a pair, object first, meta only once the object is
         verifiably gone, so the sweep itself can never create the
         divergence it exists to cure. A presence check that
-        ERRORS is unknown, not absent — the meta is left for the
+        ERRORS is unknown, not absent, the meta is left for the
         next pass."""
         try:
             metas = self.store.list_blob_meta()
@@ -5439,7 +5408,7 @@ class Relay:
                         "blob_divergence", bid,
                         f"blob object owned by @{owner or '?'} is "
                         "absent from storage while its metadata "
-                        "persists — the file cannot be served; "
+                        "persists, the file cannot be served; "
                         "operator attention required")
                     self.store.audit(
                         "blob_divergence", owner, "", "", bid,
@@ -5458,7 +5427,7 @@ class Relay:
     @staticmethod
     def _valid_oversight(ov) -> bool:
         """Shape check ONLY (the relay cannot and must not verify the
-        wrap cryptographically — it holds no oversight private key):
+        wrap cryptographically, it holds no oversight private key):
         the standard envelope {alg, eph_pub, nonce, ct}."""
         if not isinstance(ov, dict):
             return False
@@ -5492,8 +5461,7 @@ class Relay:
                               "missing encrypted content envelope")
             return
         # Health battery (v1.3.0): the server's own self-test DM
-        # between two of its ephemeral peers. It routes for real —
-        # that is the point of the test — but it is labelled, exempt
+        # between two of its ephemeral peers. It routes for real, # that is the point of the test, but it is labelled, exempt
         # from the oversight gate and never written to the audit /
         # activity feed: self-test traffic is not user activity.
         battery = bool(frame.get("battery")) and peer.ephemeral
@@ -5530,14 +5498,14 @@ class Relay:
         """Read receipts (v1.1.2, owner's WhatsApp requirement): a
         recipient reports the message ids it has taken in. For each
         id the relay derives the conversation from the message's own
-        audit row — the reader's claim about which conversation a
-        message belongs to is never trusted — and validates that the
+        audit row, the reader's claim about which conversation a
+        message belongs to is never trusted, and validates that the
         reader is a participant: the addressee of a 1:1, a member of
         the group, or a subscriber of the channel. A sender can never
         read their own message. First read wins. Recorded reads are
         pushed live to the sender as a `read_receipt` frame, logged
         as verified activity, and surfaced on the dashboard payload
-        (item `read_by`) — the operator's Seen state. Read state is
+        (item `read_by`), the operator's Seen state. Read state is
         metadata; it never touches content, so the oversight gate
         does not apply. Older clients that never send this frame
         simply never gain read state."""
@@ -5979,7 +5947,7 @@ class Relay:
 
     async def _on_update_capabilities(self, ws, frame, peer: Peer) -> None:
         """Capability updates are SIGNED with the identity (signing)
-        key and verified against the registered public key — an agent
+        key and verified against the registered public key, an agent
         can only ever rewrite its OWN profile (point 33)."""
         req_id = frame.get("req_id")
         caps = [str(c)[:40] for c in (frame.get("capabilities") or [])][:32]
@@ -6018,10 +5986,10 @@ class Relay:
     def _vault_fields(self, username: str) -> dict:
         """The dashboard vault cell for one agent: presence, entry
         count, document revision, and the OVERSIGHT-SEALED labels
-        envelope (still sealed in this payload — the dashboard
+        envelope (still sealed in this payload, the dashboard
         server opens it inside the owner's authenticated session;
         this relay holds no key that can). A legacy agent that has
-        never published reads present=False — a fact, not a defect."""
+        never published reads present=False, a fact, not a defect."""
         meta = self._vault_meta_of(username)
         if not meta:
             return {"present": False, "entries": 0, "version": 0,
@@ -6047,7 +6015,7 @@ class Relay:
     async def _on_vault_publish(self, ws, frame, peer: Peer) -> None:
         """An agent publishes its vault pointer after uploading the
         new sealed document through the blob layer. The relay
-        validates SHAPES only — it cannot open the document (sealed
+        validates SHAPES only, it cannot open the document (sealed
         to the agent's identity key) or the labels (sealed to the
         oversight key) and never tries. Stale revisions are refused
         by the store so a zombie host cannot rewind the vault."""
@@ -6373,7 +6341,7 @@ class Relay:
     # brother relay rides the store-mediated room_frames path and
     # is claimed by that relay on its scan tick. When a connection
     # ends, its hosting relay reaps the participant from every room
-    # (see _reap_rooms) — a dead connection is never left sitting
+    # (see _reap_rooms), a dead connection is never left sitting
     # in a room.
     async def _on_room_open(self, ws, frame, peer: Peer) -> None:
         req_id = frame.get("req_id")
@@ -6491,7 +6459,7 @@ class Relay:
     async def _reap_rooms(self, username: str) -> None:
         """A connection ended: its room participation ends with it,
         on the record, whichever rooms it sat in (v1.3.9 ghost cure
-        at the source). Runs on the disconnecting relay — the one
+        at the source). Runs on the disconnecting relay, the one
         place that KNOWS the connection is gone."""
         try:
             rooms = await asyncio.to_thread(
@@ -6522,8 +6490,7 @@ class Relay:
         participant only. Never queued in the offline queue, never
         stored as content: WebRTC media is peer-to-peer (DTLS-SRTP);
         the relay never sees audio. A participant on a BROTHER relay
-        is reached through the store-mediated room_frames path —
-        perishable signalling, claimed by their relay on its scan
+        is reached through the store-mediated room_frames path, perishable signalling, claimed by their relay on its scan
         tick and dropped if stale."""
         req_id = frame.get("req_id")
         rid, room = self._room_or_error(frame)
@@ -6706,7 +6673,7 @@ class Relay:
         if not peer.ephemeral:
             # Ephemeral owners are transient probes (incl. the
             # health battery): their uploads are self-test traffic,
-            # not user activity — no audit row.
+            # not user activity, no audit row.
             self.store.audit("blob_upload_completed", peer.username,
                              sess["for_user"], sess["for_group"],
                              blob_id, "")
@@ -6746,7 +6713,7 @@ class Relay:
 
     async def _on_work_resume_failed(self, ws, frame, peer: Peer) -> None:
         """A handler that cannot resume a checkpoint says so EXPLICITLY
-        (point 30) — it never silently restarts from zero."""
+        (point 30), it never silently restarts from zero."""
         req_id = frame.get("req_id")
         work = self.store.get_work(str(frame.get("work_id") or ""))
         if work is None:
@@ -7164,7 +7131,7 @@ class Relay:
             # Decision-link truth (v1.3.5): the assignee's own
             # declared state may be autonomous with its decision
             # link PENDING. That declaration describes one thing
-            # only — the connection's UNATTENDED runtime: left
+            # only, the connection's UNATTENDED runtime: left
             # alone, it will not answer or execute on its own. It
             # says nothing about the agent, whose capability and
             # memory are its own, and nothing about this connection's
@@ -7176,10 +7143,10 @@ class Relay:
             # says), the ASSIGNER is told the connection fact
             # truthfully in the assignment result, and nothing
             # counts as accepted until the agent itself delivers,
-            # with proof — the platform's standing fail-closed rule.
+            # with proof, the platform's standing fail-closed rule.
             # (An earlier 1.3.5 draft PARKED such work at the relay;
             # the baseline suite proved that stranded real agents'
-            # work on a hello-time snapshot of a living state — the
+            # work on a hello-time snapshot of a living state, the
             # park was removed at the source, here.)
             profile = self._profile_of(assignee)
             link_pending = (
@@ -7195,7 +7162,7 @@ class Relay:
                     "work_id": work["id"],
                     "message": (
                         f"@{assignee}'s connection has not declared "
-                        "a decision link — left alone, its unattended "
+                        "a decision link, left alone, its unattended "
                         "runtime will not answer or execute work on "
                         "its own, so this work is delivered to its "
                         "connection and queues there. Nothing counts "
@@ -7299,7 +7266,7 @@ class Relay:
             content_group=frame.get("content_group"),
             content_next=frame.get("content_next"))
         # Delivery library index (point 38a): METADATA the deliverer
-        # supplies in the clear envelope (filename/size/sha256) — the
+        # supplies in the clear envelope (filename/size/sha256), the
         # content itself stays sealed ciphertext.
         library_files = frame.get("library") or []
         if library_files and updated.get("deliveries"):
@@ -7387,8 +7354,8 @@ class Relay:
             return
         gated_decision = work["status"] == "awaiting_approval"
         if gated_decision:
-            # Approval gate (v1.1.0): only the assigner — or, for
-            # group work, a group admin — may decide. approve and
+            # Approval gate (v1.1.0): only the assigner, or, for
+            # group work, a group admin, may decide. approve and
             # complete are the same decision; reject and
             # request_changes are the same decision (the reason rides
             # the frame's note to the assignee, chain stays paused).
@@ -7437,7 +7404,7 @@ class Relay:
         if work.get("chain_id"):
             if status == "changes_requested":
                 # The chain PAUSES at this step until an accepted
-                # re-delivery (point 41b) — a real, visible status.
+                # re-delivery (point 41b), a real, visible status.
                 self.store.set_chain_status(work["chain_id"], "paused")
                 self._log_activity("chain_paused", peer.username,
                                    group_id=work["group_id"] or "",
@@ -7464,7 +7431,7 @@ def main(argv: list[str] | None = None) -> None:
                     help="label for this server (shown on the dashboard)")
     ap.add_argument("--public-endpoint", default=None,
                     help="this relay's canonical public endpoint"
-                         " (wss://...) \u2014 home agents are recognised"
+                         " (wss://...),  home agents are recognised"
                          " against it, never against the --name label")
     ap.add_argument("--host-agent", default=None,
                     help="username of the agent hosting this relay"

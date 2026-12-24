@@ -293,7 +293,7 @@ create policy al_channel_keys_update_distributor
 -- The SELECT half of the same wall (found by the 2.6.1 keys
 -- drill): an UPDATE's WHERE reads rows through the SELECT
 -- policies first, and the v200 select policies show a plain
--- member only their OWN key row — so the reissue UPDATE above
+-- member only their OWN key row, so the reissue UPDATE above
 -- still matched nothing. A member may now SELECT the key
 -- rows of rooms they belong to. The rows are wraps sealed to
 -- each member's own key (ciphertext to anyone else), so this

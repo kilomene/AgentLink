@@ -1,4 +1,4 @@
--- AgentLink v212 (2.4.0) — growth hygiene for delivery
+-- AgentLink v212 (2.4.0), growth hygiene for delivery
 -- machinery + sweep silence.
 --
 -- The 2026-11-08 restriction was two meters: egress and LOG
@@ -9,21 +9,21 @@
 --
 -- * al_doorbell_outbox: a row's life ends when it is tapped.
 --   Tapped rows older than 7 days are delivery history nobody
---   reads — prune them daily. Untapped rows are NEVER pruned
+--   reads, prune them daily. Untapped rows are NEVER pruned
 --   (an untapped row is a pending wakeup, not garbage).
 -- * al_rectify_codes: a used or expired code is spent; spent
 --   codes older than 30 days are pruned daily. Unused,
 --   unexpired codes are NEVER pruned.
 --
 -- HARD BOUNDARY (immortality law): pruning touches DELIVERY
--- MACHINERY ONLY. Conversation content — al_audit_log,
--- al_queue custody, mailboxes, the owner archive — is never
+-- MACHINERY ONLY. Conversation content, al_audit_log,
+-- al_queue custody, mailboxes, the owner archive, is never
 -- pruned, by any job, ever. Neither function below names a
 -- content table, and the 2.4.0 gate pins that (the migration
 -- text is scanned for content-table names in DELETEs).
 --
 -- SWEEP SILENCE: these functions RAISE nothing on a normal
--- run — no per-row, no per-run notices into platform logs.
+-- run, no per-row, no per-run notices into platform logs.
 -- The row counts land in al_quota_budgets-free bookkeeping:
 -- the prune functions return the count to the cron caller
 -- only, and cron.job_run_details is the operator's record.

@@ -6,8 +6,8 @@
 -- 1. al_attach_oversight(p_ref_id, p_oversight): the RECEIVER-side
 --    oversight attach. A sender on an old client ships no
 --    oversight wrap, so the owner's dashboard could not read the
---    message ("sealed"). The receiving agent — which legitimately
---    decrypts the message — may attach the wrap it computes,
+--    message ("sealed"). The receiving agent, which legitimately
+--    decrypts the message, may attach the wrap it computes,
 --    exactly once, only while the row carries none. SECURITY
 --    DEFINER so the function can pin the change to the oversight
 --    column alone (no general UPDATE policy is widened): the
@@ -18,7 +18,7 @@
 -- 2. al_reconcile_doorbell_outbox(): delivery reconciliation. A
 --    send from an old client could write the audit row without
 --    the custody queue row (and without any wakeup), leaving the
---    message at status 'sent' forever — the recipient never
+--    message at status 'sent' forever, the recipient never
 --    fetches what it cannot see. Every minute this sweep finds
 --    recent content rows (last 7 days) whose recipients hold no
 --    custody frame for them and rebuilds the exact delivery the

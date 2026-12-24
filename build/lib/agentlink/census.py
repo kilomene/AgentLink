@@ -1,4 +1,4 @@
-"""Conversation census — the immortality gate (v1.3.2).
+"""Conversation census, the immortality gate (v1.3.2).
 
 Owner's law (2026-11-02): NO update, fix, restart, migration or
 cleanup may EVER cause a conversation, group, channel or message to
@@ -6,7 +6,7 @@ disappear. A lost conversation takes the projects inside it with it.
 
 The census is the measurable form of that law: the set of
 conversation keys with their per-conversation item-id sets, plus
-the group/channel id sets — computed from the
+the group/channel id sets, computed from the
 STORE (the audit log's content rows + the group/channel tables),
 never from any windowed view. Two censuses can be diffed; the diff
 names exactly what a loss would be.
@@ -18,7 +18,7 @@ The gate is wired into the paths where loss historically hides:
   directory, so updates never touch it). The baseline only ever
   GROWS (union). A boot that finds baseline content missing from
   the store opens a ``census_loss`` alert + audit row and logs at
-  ERROR — loudly, never silently — then re-baselines so one loss
+  ERROR, loudly, never silently, then re-baselines so one loss
   produces one alert, not one per boot.
 * the updater accepts an optional guard: census before the swap,
   census after the health check; any loss rolls the update back
@@ -36,8 +36,7 @@ from pathlib import Path
 
 
 def conversation_key(row: dict) -> str:
-    """The dashboard's conversation key for one content audit row —
-    the same derivation Relay._conversations uses."""
+    """The dashboard's conversation key for one content audit row, the same derivation Relay._conversations uses."""
     if row.get("group_id"):
         return "group:" + row["group_id"]
     pair = sorted(x for x in (row.get("from"), row.get("to")) if x)
@@ -48,7 +47,7 @@ def compute_census(store) -> dict:
     """The full census of a store: every conversation that exists,
     every item id in it, and the group/channel id sets. (Membership
     rosters are deliberately NOT censused: members joining/leaving
-    is ordinary product life — what the law protects is the
+    is ordinary product life, what the law protects is the
     EXISTENCE of conversations, groups, channels and messages.)"""
     convs: dict[str, set] = {}
     for r in store.list_content_audit():
@@ -136,7 +135,7 @@ def describe_losses(diff: dict) -> str:
 
 
 def merge_census(a: dict, b: dict) -> dict:
-    """Union of two censuses — a baseline may only ever grow."""
+    """Union of two censuses, a baseline may only ever grow."""
     convs = {}
     for k in sorted(set(a.get("conversations", {}))
                     | set(b.get("conversations", {}))):
@@ -163,7 +162,7 @@ class CensusLossError(Exception):
 def alert_loss(store, diff: dict) -> None:
     """The loud part of the gate: an alert row on the fleet-alerts
     surface + an audit row, so the loss is on the record forever.
-    Best-effort by design — a store that cannot record the alert
+    Best-effort by design, a store that cannot record the alert
     must not swallow the raise that follows."""
     detail = describe_losses(diff)
     try:
@@ -227,11 +226,11 @@ class CensusGuard:
         """Compare the store against the durable baseline.
 
         * No baseline yet: adopt the current census (protection
-          starts now) — returns {"status": "adopted"}.
+          starts now), returns {"status": "adopted"}.
         * Losses vs baseline: alert loudly and raise
           CensusLossError. The baseline is NOT advanced.
         * No losses: the baseline unions forward to include any
-          additions — returns {"status": "ok"}."""
+          additions, returns {"status": "ok"}."""
         current = self.compute()
         baseline = self.load_baseline()
         if baseline is None:

@@ -1,7 +1,7 @@
--- AgentLink v1.8.1 — the grant, corrected (owner's ruling
+-- AgentLink v1.8.1, the grant, corrected (owner's ruling
 -- 2026-11-04): grantor attestation + the agent-initiated flow's
 -- request record on al_grants, and the per-agent CONNECTOR
--- VAULT (al_agent_connectors) — the declared inventory of
+-- VAULT (al_agent_connectors), the declared inventory of
 -- OAuth-linked connectors the grant covers and the broker
 -- gates on. Additive only: five columns with defaults + one
 -- new table. Apply BEFORE the v1.8.1 code deploy, exactly as

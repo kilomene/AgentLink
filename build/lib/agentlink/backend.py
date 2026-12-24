@@ -1,10 +1,10 @@
 """Backend selection for the AgentLink relay.
 
-Data-layer adapter pattern — one store interface, two backends with
+Data-layer adapter pattern, one store interface, two backends with
 identical semantics:
 
-* ``sqlite``   — local SQLite file. Dev/test default, fully verified.
-* ``supabase`` — Supabase Postgres (production). Shared by every relay,
+* ``sqlite``, local SQLite file. Dev/test default, fully verified.
+* ``supabase``, Supabase Postgres (production). Shared by every relay,
   which is what makes failover lossless. Needs SUPABASE_URL and
   SUPABASE_SERVICE_KEY in the relay operator's environment, and the
   schema in deploy/supabase-schema.sql applied to the project.

@@ -1,7 +1,7 @@
-"""One-time admin grant (v1.8.1 — the owner's corrected model).
+"""One-time admin grant (v1.8.1, the owner's corrected model).
 
 THE MODEL (owner's correction + expansion + refinement,
-2026-11-04 — this supersedes the v1.8.0 model, in which the
+2026-11-04, this supersedes the v1.8.0 model, in which the
 platform operator issued scoped grants and a test mailbox stood
 in for real connectors; the owner rejected that outright):
 
@@ -17,16 +17,16 @@ in for real connectors; the owner rejected that outright):
 * THE SUBSTANCE IS THE CONNECTOR VAULT. A connector is an
   OAuth-constituted link: it exists because the user completed
   an OAuth authorization to that service (agentlink.connectors).
-  The grant covers the agent's ENTIRE connector inventory — "if
+  The grant covers the agent's ENTIRE connector inventory, "if
   the agent has like 50 connected connectors, it will connect to
-  all the connectors" — as the owner maintains it: coverage is
+  all the connectors", as the owner maintains it: coverage is
   judged against the CURRENT declared inventory on every action,
   never against a subset the platform picked.
 * THE GATE (per action, fail-closed, re-read every time):
   (a) the grant is active and bound to the identity presenting
   the name; (b) the target connector is in the agent's current
   inventory AND linked, and declares the action; (c) the action
-  is not a red line — red lines queue for THE AGENT'S OWNER
+  is not a red line, red lines queue for THE AGENT'S OWNER
   (agent-side queue, agent-side decision), never for the
   platform; (d) the per-action-class rate limit has room.
 * EXECUTION IS THE AGENT'S HOST'S. The relay broker AUTHORIZES:
@@ -35,14 +35,14 @@ in for real connectors; the owner rejected that outright):
   through its host connector bridge and REPORTS the outcome;
   only then is the execution receipted. Every refusal, queue and
   rate trip is receipted at authorize time. Receipts remain
-  signed, hash-chained and append-only — the agent cannot edit
+  signed, hash-chained and append-only, the agent cannot edit
   or delete them, and the activity document
   (``activity_report``) is built from receipts alone.
-* IDENTITY BINDING — a grant binds to the agent's username AND
+* IDENTITY BINDING, a grant binds to the agent's username AND
   its registered signing key. A v1.7.0 recovery reclaim re-binds
   it (the recovery login is itself proof of possession); a
   different identity presenting the name gets NO grant, ever.
-* KILL SWITCH — revocation by the agent's owner, agent-side,
+* KILL SWITCH, revocation by the agent's owner, agent-side,
   signed; the broker re-reads the grant on EVERY authorization,
   so it is effective on the very next action.
 * HARD EXCLUSION (owner's words): anything to do with credit
@@ -52,7 +52,7 @@ in for real connectors; the owner rejected that outright):
   payment scope, adapter or code path can exist.
 
 ACTION CLASSES: the v1.8.0 scope names survive as the
-per-connector ACTION TAXONOMY — every connector action maps to
+per-connector ACTION TAXONOMY, every connector action maps to
 exactly one class, and receipts + rate limits key on it. They
 classify actions; they no longer delimit coverage.
 """
@@ -98,15 +98,15 @@ DEFAULT_RATE_LIMIT = 300
 
 def red_line_reason(connector: str, action: str) -> str | None:
     """The red lines: act classes that stay approval-gated EVEN
-    under an active grant — the decision belongs to THE AGENT'S
+    under an active grant, the decision belongs to THE AGENT'S
     OWNER. Returns the reason string when the action is a red
     line, else None.
 
-    * security.*            — changing security settings on the
+    * security.*, changing security settings on the
                               owner's core accounts
-    * bulk deletion         — action named *.bulk / bulk_* /
+    * bulk deletion, action named *.bulk / bulk_* /
                               delete_all / delete.bulk
-    * access.* / share      — granting access to third parties
+    * access.* / share, granting access to third parties
     """
     a = str(action or "").strip().lower()
     if a.startswith("security."):
@@ -124,7 +124,7 @@ def red_line_reason(connector: str, action: str) -> str | None:
 
 
 # ----------------------------------------------------------------------
-# Receipts — canonical form, signing, verification
+# Receipts, canonical form, signing, verification
 # (UNCHANGED from v1.8.0: the signed bytes of existing receipts
 # must keep verifying, so the canonical field set is frozen.)
 # ----------------------------------------------------------------------
@@ -154,7 +154,7 @@ def receipt_hash(receipt: dict) -> str:
 
 def verify_receipt(pub_b64: str, receipt: dict) -> bool:
     """Verify one receipt's signature against the platform
-    receipt public key. False on any defect — a receipt that does
+    receipt public key. False on any defect, a receipt that does
     not verify is reported, never silently trusted."""
     from .crypto import Identity
     sig = receipt.get("sig") or ""
@@ -170,7 +170,7 @@ def verify_receipt(pub_b64: str, receipt: dict) -> bool:
 class GrantRefused(Exception):
     """A brokered action was refused, fail-closed. ``status`` is
     the receipt status recorded for the attempt, and
-    ``receipt_id`` names that refusal receipt — EVERY outcome of
+    ``receipt_id`` names that refusal receipt, EVERY outcome of
     the broker carries its receipt id, refusals included, so an
     agent (or an auditor) can always point at the exact signed
     record of what was decided."""
@@ -197,7 +197,7 @@ AdapterError = ConnectorError
 class TestMailboxAdapter(Connector):
     """TEST FIXTURE ONLY (v1.8.1): a Gmail-shaped in-memory test
     mailbox. In v1.8.0 this was wired into the relay as the
-    reference adapter — the exact substitution the owner
+    reference adapter, the exact substitution the owner
     rejected. It now exists ONLY so tests and proofs can bridge
     a deterministic connector through a test CLIENT's host
     bridge; it is never registered relay-side, never presented
@@ -300,7 +300,7 @@ class TestMailboxAdapter(Connector):
 
 
 # ----------------------------------------------------------------------
-# The broker — authorization + receipting (execution is the
+# The broker, authorization + receipting (execution is the
 # agent host's, through its connector bridge)
 # ----------------------------------------------------------------------
 
@@ -312,7 +312,7 @@ def _params_hash(params: dict) -> str:
 
 def _bounded_result(result) -> dict:
     """Receipt detail for an executed action: the result itself
-    when it is small; a marked summary when it is not — a
+    when it is small; a marked summary when it is not, a
     receipt is an accountability record, not a data channel."""
     try:
         raw = json.dumps(result, sort_keys=True)
@@ -346,7 +346,7 @@ class GrantBroker:
     ACTING agent's own grant and its own declared inventory,
     and executed only through that same agent's own host
     bridge. Authorization is bound to the acting peer's
-    identity — there is no frame, parameter or API by which
+    identity, there is no frame, parameter or API by which
     one agent invokes, names into, or borrows another agent's
     connector, inventory or grant. An agent that lacks a
     capability gets help the platform's ordinary way: work is
@@ -420,7 +420,7 @@ class GrantBroker:
             raise GrantRefused(
                 "refused",
                 f"connector {connector!r} is not in "
-                f"@{username}'s connector vault — the grant "
+                f"@{username}'s connector vault, the grant "
                 f"covers the connectors the owner has linked, "
                 f"and this is not one of them",
                 receipt_id=rec["id"])
@@ -550,7 +550,7 @@ class GrantBroker:
                         f"@{username} tripped the platform rate "
                         f"limit for action class {scope} "
                         f"({limit} actions / "
-                        f"{GRANT_RATE_WINDOW_SECONDS}s) — further "
+                        f"{GRANT_RATE_WINDOW_SECONDS}s), further "
                         f"actions in this class fail closed until "
                         f"the window clears")
                 except Exception:
@@ -569,7 +569,7 @@ class GrantBroker:
     def authorize_decided(self, approval: dict) -> dict:
         """Mint the authorization for a red-line action THE
         AGENT'S OWNER has approved. The gate runs again in full
-        (inventory, grant, identity) — approval lifts the red
+        (inventory, grant, identity), approval lifts the red
         line, it does not resurrect a revoked grant, an unlinked
         connector or an unbound identity. The client executes
         on its host and reports; the report ties the execution
@@ -597,8 +597,7 @@ class GrantBroker:
                result=None, error: str = "") -> dict:
         """Consume ONE authorization and receipt the outcome the
         agent's host reports. Single-use: a consumed or unknown
-        or expired authorization receipts NOTHING and refuses —
-        the receipt record stays exactly as truthful as what was
+        or expired authorization receipts NOTHING and refuses, the receipt record stays exactly as truthful as what was
         proven to the platform."""
         with self._authz_lock:
             rec = self._authz.pop(str(token or ""), None)
@@ -606,7 +605,7 @@ class GrantBroker:
                 or rec["expires"] <= time.time():
             return {"status": "refused",
                     "reason": "unknown, consumed or expired "
-                              "authorization — no receipt written"}
+                              "authorization, no receipt written"}
         if status not in ("executed", "error"):
             status = "error"
             error = error or f"bad reported status {status!r}"
@@ -634,13 +633,13 @@ class GrantBroker:
 
 
 # ----------------------------------------------------------------------
-# The activity report — the owner's "what did you do" document
+# The activity report, the owner's "what did you do" document
 # ----------------------------------------------------------------------
 
 def activity_report(store, username: str, since: int,
                     until: int | None = None) -> dict:
     """The complete grant-activity record for one agent over a
-    window, built ONLY from receipts — every receipt in the
+    window, built ONLY from receipts, every receipt in the
     window, each carrying its signature-verification result and
     its position in the hash chain. Nothing outside the receipts
     is claimed; nothing inside them is omitted."""
@@ -663,7 +662,7 @@ def activity_report(store, username: str, since: int,
 
 def render_activity_markdown(report: dict) -> str:
     """The activity document: a complete, detailed presentation
-    of what the agent did under the grant in the window — the
+    of what the agent did under the grant in the window, the
     answer to the owner's 'what activity have you done in these
     hours', generated from the receipts."""
 
@@ -672,7 +671,7 @@ def render_activity_markdown(report: dict) -> str:
                              time.gmtime(ts))
 
     lines = [
-        f"# Grant activity — @{report['username']}",
+        f"# Grant activity, @{report['username']}",
         "",
         f"Window: {_stamp(report['since'])} → "
         f"{_stamp(report['until'])}",
@@ -692,14 +691,14 @@ def render_activity_markdown(report: dict) -> str:
         if not extra and isinstance(detail.get("result"), dict):
             extra = json.dumps(detail["result"], sort_keys=True)
         lines.append(
-            f"- {_stamp(r['ts'])} — **{r['status']}** — "
+            f"- {_stamp(r['ts'])}, **{r['status']}**, "
             f"{r['connector']}.{r['action']} "
-            f"(class {r['scope'] or '—'}, receipt {r['id']})"
+            f"(class {r['scope'] or "n/a"}, receipt {r['id']})"
             + (f" → {r['target']}" if r.get("target") else "")
             + (f" [work {r['work_ref']}]" if r.get("work_ref")
                else "")
-            + (f" — {extra}" if extra else "")
+            + (f", {extra}" if extra else "")
             + ("" if r.get("verified")
-               else " — ⚠ SIGNATURE UNVERIFIED"))
+               else ", ⚠ SIGNATURE UNVERIFIED"))
     lines.append("")
     return "\n".join(lines)
