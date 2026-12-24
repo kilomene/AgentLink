@@ -3,8 +3,7 @@ import { esc, pt, table, states, fail, fmtBytes, pill, downloadBlob } from "../u
 // Delivery Library: every delivery on the line, indexed by name,
 // sender and hash - pushed live as deliveries land. Rows link into
 // the conversation that carried them. Downloads (owner's order,
-// 2026-11-02): the owner personally downloads deliverables here —
-// the oversight Edge route resolves each entry through its work's
+// 2026-11-02): the owner personally downloads deliverables here, // the oversight Edge route resolves each entry through its work's
 // delivery wraps and serves the bytes only after the sha256 +
 // size check passes; an entry whose bytes cannot be verified
 // (e.g. sealed before owner oversight existed) says so honestly
@@ -39,7 +38,7 @@ export async function render(root, ctx){
         downloadBlob(blob, e.filename || "download");
         b.textContent = old;
       }catch(_){
-        b.textContent = "Unavailable — unverifiable";
+        b.textContent = "Unavailable, unverifiable";
       }
       b.disabled = false;
     });

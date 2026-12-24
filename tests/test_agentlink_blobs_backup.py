@@ -1,7 +1,7 @@
 """Sealed blob storage (R2 layer, local backend + signed R2 requests
 against a fake S3 endpoint) and encrypted backup create/verify.
 
-Real relay, real clients, real HTTP — no mocks of the system itself.
+Real relay, real clients, real HTTP, no mocks of the system itself.
 """
 
 from __future__ import annotations
@@ -231,7 +231,7 @@ def test_r2_get_falls_back_to_ranges_when_body_truncated():
                 self.connection.close()
                 return
             # Plain GET: headers promise the whole body, the wire
-            # delivers a prefix then drops — the observed proxy cut.
+            # delivers a prefix then drops, the observed proxy cut.
             self.send_response(200)
             self.send_header("Content-Length", str(len(data)))
             self.end_headers()

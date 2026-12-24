@@ -34,7 +34,7 @@ export async function refreshSession(){
     // dropped connection. (Owner hit the old behaviour
     // 2026-11-06: one flaky refresh and the phone demanded the
     // password again.) Only a definitive 401 from the login
-    // service — it no longer knows this device token — may end
+    // service, it no longer knows this device token, may end
     // the session.
     const e = new Error("session refresh unreachable - connection problem, device still trusted");
     e.code = "REFRESH_UNREACHABLE";
@@ -164,8 +164,7 @@ export async function pgAll(table, query){
     off += 3 * page;
   }
 }
-// EGRESS DISCIPLINE (2.4.0): the audit read is FIELD-MINIMAL —
-// exactly the columns the conversation/activity composition
+// EGRESS DISCIPLINE (2.4.0): the audit read is FIELD-MINIMAL, // exactly the columns the conversation/activity composition
 // consumes (the same set the client transport selects), never
 // select=*. And the audit history is fetched ONCE in full
 // (immortality law), then refreshed by SEQ DELTA only: a resync
@@ -202,7 +201,7 @@ async function pgCount(table, query){
   const total = Number(((r.headers.get("content-range") || "").split("/")[1] || "").trim());
   return Number.isFinite(total) ? total : 0;
 }
-// The activity category of an audit kind — the ONE definition
+// The activity category of an audit kind, the ONE definition
 // the Activity view's summary, the server side category counts
 // below and the store's live increments all share, so the
 // numbers can never drift apart.
@@ -231,7 +230,7 @@ export async function loadAuditCounts(){
 }
 // The activity window's columns: everything the feed renders,
 // WITHOUT the oversight wraps and content envelopes (the two
-// heavyweight text columns the feed never reads — in the old
+// heavyweight text columns the feed never reads, in the old
 // full download they were most of the bytes).
 export const AUDIT_SELECT_LIGHT = "select=seq,ts,kind,actor,target,group_id,work_id,status,priority,size,mentions,ref_id,sender_nickname,sender_role,sender_custom_role";
 export const ACTIVITY_WINDOW = 400;
@@ -286,14 +285,13 @@ export async function loadAudit(){
     // (Leg 5 measurement, 2026-12-03: the old single pgAll
     // walk was 14,172 rows in 15 sequential pages and dwarfed
     // every other load on the dashboard):
-    //   * every CONTENT kind row in full, envelopes included —
-    //     conversation composition needs the whole thread
+    //   * every CONTENT kind row in full, envelopes included, //     conversation composition needs the whole thread
     //     history (the owner's full history bar), and this set
     //     is ~1.1k rows, not the archive's 14k;
-    //   * the delivery_proof_verified rows — trust's second
+    //   * the delivery_proof_verified rows, trust's second
     //     input kind, a handful of rows;
     //   * the latest ACTIVITY_WINDOW rows of every kind, light
-    //     columns only — the feed's window; older activity is
+    //     columns only, the feed's window; older activity is
     //     paged in on demand by activityPage, and the feed's
     //     totals come from loadAuditCounts, never from
     //     counting downloaded rows.
@@ -362,7 +360,7 @@ function batchItem(it){
 }
 async function oversightPost(items, jwt){
   // Hard timeout: a hung request must reject, never wedge the
-  // caller's open pass — the chat view retries until every item
+  // caller's open pass, the chat view retries until every item
   // reaches its text.
   const ctl = new AbortController();
   const timer = setTimeout(() => ctl.abort(), 25000);
@@ -424,7 +422,7 @@ export async function oversightCredentials(username){
   return r.json();
 }
 // Agent Card facts (2.7.0): al_cards is service-role only, so
-// the card facts (version, ages, revocation — never the card
+// the card facts (version, ages, revocation, never the card
 // documents) ride the oversight route's operator read and
 // loadAll merges them into the agent rows for the Agents
 // view's card column.
@@ -485,7 +483,7 @@ export async function oversightArtifacts(){
 }
 // File bytes (owner's v1 in-chat media ruling, carried into v2):
 // the oversight function serves a file's VERIFIED plaintext bytes
-// inside the operator session — media renders/plays in the thread,
+// inside the operator session, media renders/plays in the thread,
 // every other file downloads in place, and Library/Vault entries
 // download the same way. A refusal (404) means the bytes could not
 // be verified under oversight; callers show the honest state.
@@ -506,11 +504,10 @@ export async function oversightLibraryFile(entry){
 }
 // DASHBOARD NEVER ERASES (Disappearing Mode v2, 2.4.0):
 // disappearing conversations are NOT in the audit history at
-// all — they render from the OWNER ARCHIVE, read through the
+// all, they render from the OWNER ARCHIVE, read through the
 // archive service (Firebase archiveRead; Drive is the store).
 // The sealed entries are opened on the server, inside the
-// operator session, and only the opened items come back —
-// this layer never opens content itself. The delivery stores
+// operator session, and only the opened items come back, // this layer never opens content itself. The delivery stores
 // erase on the per-side clocks; this path has no erase.
 // Returns dashboard-shaped items (already opened), or [] when
 // the archive service is not configured / holds nothing for
@@ -694,13 +691,13 @@ export async function loadAll(){
 // Published "latest" (v242): the version clients themselves
 // update to is the update-manifest served next to the dashboard
 // (config.js: manifestUrl, generated at deploy from the repo's
-// update-manifest.json — the same artifact `agentlink update`
+// update-manifest.json, the same artifact `agentlink update`
 // reads). The Agents view's "latest" tag compares against THIS,
 // fetched at runtime, never against a fleet-derived maximum and
 // never a baked constant: a fleet whose newest reporter is stale
 // must not crown its own staleness "latest" (owner's screenshot,
 // 2026-11-10: 2.2.3 tagged latest while 2.4.0 was published).
-// Fetched once per page load and cached in memory — one small
+// Fetched once per page load and cached in memory, one small
 // read per session, no polling. On any failure it resolves to ""
 // and the view shows versions WITHOUT a latest tag: an absent
 // claim, never a wrong one.
@@ -719,7 +716,7 @@ export async function fetchManifestVersion(){
 }
 
 // Support desk (2.1.0): operator routes on the agentlink-support
-// Edge, authorised by the trusted device token — the
+// Edge, authorised by the trusted device token, the
 // agentlink-api contract (sha256(token) in al_dashboard_sessions).
 async function supportApi(route, body){
   const s = session(); if(!s) throw new Error("login required");

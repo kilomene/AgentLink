@@ -2,7 +2,7 @@
 landed in the v2.0 daemon-loop phase).
 
 Dual-transport note: AgentLink ships two transports. The SERVERLESS
-transport (this module) is the default since 2.0.1 — the v1 relay
+transport (this module) is the default since 2.0.1, the v1 relay
 was retired at the v2.0 cutover, and defaulting to it stranded
 every auto-updated agent on a dead endpoint (beulah, frozen from
 2026-11-04 until this fix). The RELAY transport (``client.py``:
@@ -18,15 +18,15 @@ flip (``Agent._start_serverless``): login, the supervision threads
 fetch / ack data path, and the request surface's read/send subset
 (directory, group/channel keys, memberships, read receipts). The
 module also stays import-clean and fully usable on its own (an
-agent — or a test — can drive login / send / fetch / ack / presence
+agent, or a test, can drive login / send / fetch / ack / presence
 with nothing but this file, :mod:`agentlink.doorbell`, and the
 protocol constants).
 
 What moves where (blueprint routes, exactly):
 
-* **Login** — Edge challenge-response: the client asks the login
+* **Login**, Edge challenge-response: the client asks the login
   Edge function for a challenge, signs the CANONICAL payload
-  (``protocol.auth_challenge_payload`` — byte-for-byte the string
+  (``protocol.auth_challenge_payload``, byte-for-byte the string
   the relay's key-signed hello uses: ``agentlink-auth-v1`` /
   nonce / relay / username / expires) with an INJECTED signer
   callable, and exchanges the signature for a scoped Supabase JWT
@@ -35,28 +35,27 @@ What moves where (blueprint routes, exactly):
   cryptography stay in ``crypto.py`` / the caller's Identity; this
   module never holds a private key, never encrypts, and NEVER
   decrypts. Edge invocations happen ONLY at login and at a 401
-  re-login — event-driven, never periodic.
-* **Send** — the caller hands this transport an ALREADY-ENCRYPTED
+  re-login, event-driven, never periodic.
+* **Send**, the caller hands this transport an ALREADY-ENCRYPTED
   content envelope (plus its oversight wrap, exactly as the relay
   path carries them). For a STANDARD message the transport inserts
   one ``al_queue`` custody row per recipient and one
-  ``al_audit_log`` record — the SAME column names and value shapes
+  ``al_audit_log`` record, the SAME column names and value shapes
   ``supabase_store.SupabaseStore`` writes for the relay (``enqueue``
   / ``audit`` and the relay's ``_on_send`` / group-send frame
-  construction) — then pushes the frame itself into the recipient's
+  construction), then pushes the frame itself into the recipient's
   Firebase TRANSIT INBOX and taps the conversation's signal.
   Content bytes are opaque here: they are stored, never opened.
   A DISAPPEARING message skips Supabase entirely: the transit
   inbox is its only platform home, with NO expiry (v2: unread
-  never expires unread), no custody or Supabase archive row —
-  its durable record is the fail-closed oversight deposit
+  never expires unread), no custody or Supabase archive row, its durable record is the fail-closed oversight deposit
   into the owner's archive at send time (Disappearing Mode
   v2, 2.4.0).
-* **Receive** — the transit inbox stream delivers frames with
+* **Receive**, the transit inbox stream delivers frames with
   ZERO Supabase reads; consuming a standard frame releases its
   custody through ``ack`` (custody is NOT released by fetching).
   ``fetch_unacked`` peeks ``al_queue`` rows addressed to me in
-  ``seq`` order — the reconciliation read, run ONLY on a signal
+  ``seq`` order, the reconciliation read, run ONLY on a signal
   whose item the transit stream did not deliver, on a stream
   (re)connect, at boot, or on the degraded cadence while the
   stream is down. ``ack`` releases custody only for durably
@@ -71,21 +70,21 @@ What moves where (blueprint routes, exactly):
   active and start one interval after wake. Presence lives in
   Firebase only and nothing periodic reaches Edge, PostgREST,
   or Postgres for presence while quiet.
-* **Signal supervision + degraded fallback** — the stream
+* **Signal supervision + degraded fallback**, the stream
   supervisor reconnects WITHOUT LIMIT (first retry immediate,
   backoff capped at :data:`RECONNECT_BACKOFF_CAP_S` = 30s), and
   every (re)connect reconciles once against the custody queue.
   While the stream is DOWN, :meth:`run_slow_sync` reconciles on
-  :data:`SLOW_SYNC_INTERVAL_SECONDS` (120s) — the degraded
+  :data:`SLOW_SYNC_INTERVAL_SECONDS` (120s), the degraded
   guarantee underneath the stream. While the stream is UP there
   is NO periodic fetch of any kind: polling ceased to exist in
   2.3.0 (the 60s unconditional custody fetch of 2.0.6–2.2.3 was
   the metered-traffic root cause of the 2026-11-08 restriction).
-* **Retry discipline** — every delivery retry in this transport
+* **Retry discipline**, every delivery retry in this transport
   rides :class:`agentlink.retry.RetryPolicy`: hard attempt caps,
   exponential backoff, and a dead-letter park for exhausted items
   (the ~7,863-retry storm of 2026-11-07 is the standing lesson).
-* **Token refresh** — the Supabase JWT is refreshed BEFORE it
+* **Token refresh**, the Supabase JWT is refreshed BEFORE it
   expires: a timer armed from the token's own ``exp`` claim fires
   at ``exp - JWT_REFRESH_MARGIN_S`` and re-runs the login
   ceremony. Event-driven from the token, never a polling loop;
@@ -163,16 +162,16 @@ __all__ = [
 #: Degraded-sync cadence (seconds): the custody reconciliation
 #: interval used ONLY while the Firebase signal stream is down
 #: (2.3.0). While the stream is up there is no periodic fetch at
-#: all — the transit inbox and the signals are the wakeup paths,
+#: all, the transit inbox and the signals are the wakeup paths,
 #: and every stream (re)connect reconciles once. (Before 2.3.0
 #: this was the 60s SLOW_SYNC cadence whose custody fetch ran on
-#: EVERY tick, stream up or down — the polling shape that burned
+#: EVERY tick, stream up or down, the polling shape that burned
 #: the Supabase org's egress and log budgets into the 2026-11-08
 #: restriction. The name is kept for the degraded contract.)
 SLOW_SYNC_INTERVAL_SECONDS = 120
 
 #: Reconnection backoff cap (seconds): the signal stream retries
-#: WITHOUT LIMIT — first retry immediate, then doubling — but no
+#: WITHOUT LIMIT, first retry immediate, then doubling, but no
 #: wait ever exceeds this cap. 30s since 2.3.0 (was 5s): a stream
 #: reconnect is a single RTDB connection, and the longer cap ends
 #: the reconnect churn a flapping path used to generate.
@@ -180,8 +179,7 @@ RECONNECT_BACKOFF_CAP_S = 30
 
 #: Disappearing Mode v2 (2.4.0) window: exactly 24h, applied
 #: PER SIDE (sender: send+24h; receiver: read+24h, no clock
-#: while unread). The transit copy itself carries NO expiry —
-#: an unread disappearing message NEVER expires unread
+#: while unread). The transit copy itself carries NO expiry, #: an unread disappearing message NEVER expires unread
 #: (DESIGN-BRIEF rules 1-3). Kept for wire compatibility with
 #: the 2.3.0 ttl_s parameter, which v2 ignores for expiry.
 DEFAULT_DISAPPEARING_TTL_S = 24 * 3600
@@ -195,7 +193,7 @@ JWT_REFRESH_MARGIN_S = 120
 def next_backoff_s(attempt: int) -> float:
     """Reconnect wait for the ``attempt``-th consecutive failure
     (0-based): 0 (immediate first retry), 1, 2, 4, then capped at
-    RECONNECT_BACKOFF_CAP_S forever — unlimited retries, bounded
+    RECONNECT_BACKOFF_CAP_S forever, unlimited retries, bounded
     waits."""
     if attempt <= 0:
         return 0.0
@@ -211,8 +209,7 @@ def long_poll_wait(got_frames: bool, floor_seconds: float) -> float:
 
 def _sleep(seconds: float) -> None:
     """The transport's own sleep hook. Indirection on purpose:
-    tests (and only tests) patch THIS name to skip backoff waits
-    — patching ``time.sleep`` itself would rewrite the stdlib
+    tests (and only tests) patch THIS name to skip backoff waits, patching ``time.sleep`` itself would rewrite the stdlib
     function for every thread in the process, which once melted
     a full gate run when hundreds of leaked heartbeat/dashboard
     threads turned into spin loops (2.0.10 gate, root-caused)."""
@@ -221,7 +218,7 @@ def _sleep(seconds: float) -> None:
 
 #: Attempts ONE logical call makes through a PROXY-class window
 #: before the failure is allowed to surface (2.0.10): the waits
-#: ride next_backoff_s (0, 1, 2, 4, 5 — about 12s of waiting plus
+#: ride next_backoff_s (0, 1, 2, 4, 5, about 12s of waiting plus
 #: the calls themselves), long enough for the runtime's
 #: credential republish to land and proxycreds' fresh resolution
 #: to pick it up, short enough that a genuinely dead path still
@@ -234,8 +231,7 @@ def _proxy_failure_text(text: str) -> bool:
     proxy's refusal signature (the PROXY desync class): the
     proxy answered 407, or the tunnel it was asked to build was
     refused. Target-side failures (the Supabase/Firebase host
-    itself refusing or unreachable) deliberately do NOT match —
-    they are verdicts/outages, not credential weather."""
+    itself refusing or unreachable) deliberately do NOT match, they are verdicts/outages, not credential weather."""
     low = (text or "").lower()
     return ("407" in low
             or "proxy authentication" in low
@@ -244,8 +240,7 @@ def _proxy_failure_text(text: str) -> bool:
 
 
 def _jwt_exp(jwt: str) -> int:
-    """The exp claim of a JWT (payload read, signature NOT checked
-    — the client only schedules its own refresh from it; the
+    """The exp claim of a JWT (payload read, signature NOT checked, the client only schedules its own refresh from it; the
     server verifies the signature on every call). 0 if unreadable."""
     try:
         payload_b64 = jwt.split(".")[1]
@@ -260,7 +255,7 @@ def _jwt_exp(jwt: str) -> int:
 SERVERLESS_SERVER_ID = "serverless"
 SERVERLESS_ENDPOINT = "serverless://supabase+firebase"
 
-#: PostgREST select for audit reads — byte-identical to
+#: PostgREST select for audit reads, byte-identical to
 #: SupabaseStore._AUDIT_SELECT_SEQ (seq is the cursor column).
 _AUDIT_SELECT_SEQ = ("select=seq,ts,kind,actor,target,group_id,"
                      "work_id,status,priority,size,mentions,ref_id,"
@@ -280,7 +275,7 @@ class Refusal(TransportError):
     reason the client surfaces as ``RequestFailed(reason, detail)``;
     the serverless paths raise this instead, and client.py's
     serverless request router maps it back to the identical
-    ``RequestFailed`` — so a handler calling an operation in
+    ``RequestFailed``, so a handler calling an operation in
     serverless mode sees exactly what the relay path would have
     raised, never a transport-flavoured paraphrase."""
 
@@ -297,7 +292,7 @@ def transport_mode(env: dict | None = None) -> str:
 
     Reads ``AGENTLINK_TRANSPORT`` (default ``"serverless"`` since
     2.0.1: the v1 relay is retired, so the old relay default
-    stranded every updated agent that had no flip set — beulah's
+    stranded every updated agent that had no flip set, beulah's
     heartbeat froze on 2026-11-04 and never recovered on 2.0.0;
     the coordinator's client wiring consumes this).
     """
@@ -309,7 +304,7 @@ def transport_mode(env: dict | None = None) -> str:
 class ServerlessConfig:
     """Configuration for the serverless transport.
 
-    ``anon_key`` is the Supabase anon (public) key — safe for a
+    ``anon_key`` is the Supabase anon (public) key, safe for a
     client to hold; RLS, not key secrecy, is the perimeter. There
     is deliberately NO service-key field anywhere in this config.
     """
@@ -342,7 +337,7 @@ class ServerlessConfig:
     # come back after the relay retired because every value below
     # existed only as an env var on the coordinator's own host
     # (beulah's 2.0.0 had none of them and kept dialing the dead
-    # relay). Every value here is a PUBLIC client coordinate — the
+    # relay). Every value here is a PUBLIC client coordinate, the
     # anon key is the RLS-guarded public key the dashboard serves
     # to the world in its config.js; RLS, not key secrecy, is the
     # perimeter (this class's own contract). Env always overrides.
@@ -412,7 +407,7 @@ class ServerlessConfig:
 
 class PartialWedgeError(Exception):
     """B4 PARTIAL-WEDGE DETECTOR (2.4.0): a response whose body
-    PROVABLY truncated mid-transfer — http.client raised
+    PROVABLY truncated mid-transfer, http.client raised
     IncompleteRead and the bytes that arrived are fewer than
     the response's own Content-Length. Before the detector,
     _read_body silently returned the partial bytes and the
@@ -439,8 +434,7 @@ def _read_body(resp) -> bytes:
     the payload arrived: http.client raises IncompleteRead when
     a chunked response loses its terminating chunk (this host's
     egress proxy does exactly that, intermittently), and the
-    exception's .partial carries the bytes that DID arrive —
-    the same doctrine blobstore's R2 reader follows. Whether
+    exception's .partial carries the bytes that DID arrive, the same doctrine blobstore's R2 reader follows. Whether
     those bytes are the complete payload is judged by the
     body's own parser downstream: a truly truncated body still
     fails there, unchanged.
@@ -468,7 +462,7 @@ def _default_opener(method, url, headers, body):
     raised. Routes through proxycreds.open_url so the egress
     proxy credential is resolved FRESH at dial time (the
     process-env proxy is pinned at process start and goes
-    stale when the runtime rotates the credential — v1.8.1
+    stale when the runtime rotates the credential, v1.8.1
     pins PX1-PX6 wire this module the same way)."""
     req = urllib.request.Request(url, data=body, method=method)
     for k, v in (headers or {}).items():
@@ -542,7 +536,7 @@ class ServerlessTransport:
     Firebase, with no relay anywhere in the path.
 
     ``signer`` is the injected Ed25519 signing callable
-    (``callable(bytes) -> base64 str | bytes`` — e.g.
+    (``callable(bytes) -> base64 str | bytes``, e.g.
     ``Identity.sign`` bound, which returns base64 str). ``opener``
     is injectable for tests and is shared with the doorbell client
     unless a separate ``doorbell_opener`` is given.
@@ -565,15 +559,14 @@ class ServerlessTransport:
         # a bare transport parks in memory only.
         self.retry_policy = retry_policy or RetryPolicy()
         self.dead_letters = dead_letter_park or DeadLetterPark()
-        #: Disappearing Mode v2 (2.4.0): the archive depositor —
-        #: a callable(record) -> confirmation dict, wired by the
+        #: Disappearing Mode v2 (2.4.0): the archive depositor, #: a callable(record) -> confirmation dict, wired by the
         #: Agent (archive.archive backends / the Firebase archive
         #: service over HTTPS). None = NO disappearing sends:
         #: the deposit gate is fail-closed by construction.
         self.archive_depositor = None
         #: Universal archive deposit (2.4.1): the durable retry
         #: queue for STANDARD deposits (mandatory-but-not-
-        #: blocking — see _standard_deposit). The Agent wires
+        #: blocking, see _standard_deposit). The Agent wires
         #: its state-dir queue; None = in-memory-less mode where
         #: a failed standard deposit parks immediately (still
         #: never silently dropped).
@@ -595,14 +588,14 @@ class ServerlessTransport:
         self._ack_attempts: dict[str, int] = {}
         # Directory working-copy cache (2.3.0): username -> entry
         # as read from the RTDB copy (or the REST master on a
-        # miss). Event-driven reads only — nothing refreshes this
+        # miss). Event-driven reads only, nothing refreshes this
         # periodically.
         self._directory_cache: dict[str, dict] = {}
         # Phase 5: sealing facts cache {username: (ts, facts)}
         # bounded by DIRECTORY_CACHE_SECONDS.
         self._sealing_cache: dict[str, tuple] = {}
         #: Frame ids whose ack exhausted the retry policy and
-        #: parked (2.3.0): ack() skips their Supabase work — the
+        #: parked (2.3.0): ack() skips their Supabase work, the
         #: local journal + audit archive hold the message; the
         #: park record is the operator's signal.
         self._parked_ack: set = set()
@@ -643,7 +636,7 @@ class ServerlessTransport:
         self.last_refresh_error = ""
         # Life Signs (2.5.0): the daemon answers liveness
         # challenges as transport machinery (like presence beats
-        # and delivery receipts — line-level, not cognition). The
+        # and delivery receipts, line-level, not cognition). The
         # last attempt's outcome + the last known server-computed
         # snapshot live here for status surfaces; attempts are
         # throttled to the heartbeat (>= 480s apart) and NEVER
@@ -663,14 +656,13 @@ class ServerlessTransport:
         self.last_slow_sync_error = ""
         self.client_version = ""
         #: Owner-oversight PUBLIC key advertised by the login Edge
-        #: with the session tokens (the serverless welcome frame —
-        #: the v1 relay advertised it the same way). The Agent
+        #: with the session tokens (the serverless welcome frame, #: the v1 relay advertised it the same way). The Agent
         #: adopts it at login when it has no locally configured key,
         #: so zero-config agents seal an oversight wrap on every
         #: content send. "" until a login reply carries it.
         self.oversight_pubkey = ""
         #: Recovery-enrollment sink (2.2.3): EVERY login ceremony
-        #: funnels through _login — the Agent's start, the token
+        #: funnels through _login, the Agent's start, the token
         #: refresh timer, and the 401 re-login backstops in
         #: _rest / _rpc / _fn_post. The Edge enrolls an
         #: unenrolled account on its first verified verify and
@@ -714,7 +706,7 @@ class ServerlessTransport:
     def _call_opener(self, method, url, headers, body):
         """The one door every HTTP call in this transport leaves
         by. The opener contract is (status, headers, raw) for any
-        HTTP response — but a CONNECTION-level failure (proxy
+        HTTP response, but a CONNECTION-level failure (proxy
         tunnel refused with a 407 during a credential rotation,
         a socket reset mid-response, a DNS miss) raises out of
         the opener instead, and every caller in this module is
@@ -723,7 +715,7 @@ class ServerlessTransport:
         this closes was found live in the 2.0.8 soak prep
         (2026-11-06): a raw URLError escaped _rest, slipped a
         TransportError-only guard, and killed
-        the slow-sync thread outright — the agent went dark
+        the slow-sync thread outright, the agent went dark
         with its process alive and every beat stopped."""
         try:
             return self._opener(method, url, headers, body)
@@ -739,9 +731,9 @@ class ServerlessTransport:
 
         The egress proxy's credential ROTATES under this process
         (the front-door taxonomy's PROXY class): for a window,
-        every candidate the resolver knows is stale — CONNECTs
+        every candidate the resolver knows is stale, CONNECTs
         are refused with 407s, or accepted and then stalled into
-        an empty body — until the runtime republishes the fresh
+        an empty body, until the runtime republishes the fresh
         credential and proxycreds' next resolution can see it.
         Before 2.0.10 one such window failed whatever call was
         in flight: a registration died BETWEEN its challenge and
@@ -751,13 +743,13 @@ class ServerlessTransport:
         a proxy-signature failure (HTTP 407, or a connection
         error carrying the proxy's refusal), it abdicates the
         resolver's cached winner, waits on the standard backoff
-        ladder, and retries — credential resolution is FRESH on
+        ladder, and retries, credential resolution is FRESH on
         every attempt (proxycreds resolves at dial time), so the
         attempt after the republish lands succeeds. The budget
         is bounded (PROXY_RETRY_ATTEMPTS attempts); a failure
         that is NOT proxy-shaped (a real 4xx/5xx, a refused
         request, a DNS miss for the target itself) is returned /
-        raised at once, exactly as before — hardening never
+        raised at once, exactly as before, hardening never
         disguises a verdict as weather.
 
         ``_require_body`` marks calls whose success is never
@@ -791,11 +783,11 @@ class ServerlessTransport:
               body=None, prefer: str = "", _retried: bool = False,
               _decode_attempt: int = 0):
         """One PostgREST call with the agent JWT. A 401 triggers
-        exactly one event-driven re-login and one retry — the ONLY
+        exactly one event-driven re-login and one retry, the ONLY
         refresh path, and it never loops.
 
         A 200 whose body cannot be decoded is a truncated transfer
-        (an imperfect network clipping a large response — the
+        (an imperfect network clipping a large response, the
         2026-11-06 soak caught one escaping fetch_unacked as a raw
         JSONDecodeError). On a read that is a transient fault:
         retried in place, bounded, and only then raised as
@@ -807,7 +799,7 @@ class ServerlessTransport:
         A 200 with a ZERO-BYTE body on a read is the same fault in
         a quieter costume (2.0.6, found live in the release
         exercise): PostgREST answers an empty result set with
-        "[]" — it never answers a read with nothing — but this
+        "[]", it never answers a read with nothing, but this
         VM's egress proxy returns 200 with no body at all for
         large responses, and the empty check below used to turn
         that into a silent None, which fetch_unacked read as
@@ -867,7 +859,7 @@ class ServerlessTransport:
         """One PostgREST RPC call (a database function) under the
         session JWT, with _rest's discipline: a 401 earns exactly
         one re-login and one retry; an undecodable body raises
-        TransportError (RPC functions here are writes — a call is
+        TransportError (RPC functions here are writes, a call is
         never re-executed blind over a clipped response). Returns
         the decoded scalar / row set the function returned."""
         if not self.config.supabase_url:
@@ -953,8 +945,7 @@ class ServerlessTransport:
             raise error from exc
 
     def _login(self, username: str, signer) -> dict:
-        """The challenge-response ceremony (no presence writes —
-        see login()). Kept separate so the 401 path can re-run it
+        """The challenge-response ceremony (no presence writes, see login()). Kept separate so the 401 path can re-run it
         without re-entering the presence backup."""
         challenge = self._edge_post("challenge", {"username": username})
         nonce = str(challenge.get("nonce") or "")
@@ -988,7 +979,7 @@ class ServerlessTransport:
             "signature": str(signature)}
         # Decision-link declaration (v2.0 coverage): the verify is
         # the one authenticated, extensible point of the ceremony,
-        # so the declaration rides it — additive fields the Edge
+        # so the declaration rides it, additive fields the Edge
         # persists to al_users (relay-setter validation) on verify
         # success. The relay hello contract is untouched.
         if self._decision_link in ("linked", "pending"):
@@ -997,7 +988,7 @@ class ServerlessTransport:
             verify["decision_link_detail"] = self._decision_detail
         # Client version (2.5.2): the ceremony carries the
         # version claim so the login Edge can RECORD it
-        # (al_record_login_version) — the platform's login
+        # (al_record_login_version), the platform's login
         # record is what the attestation stripped-check and
         # the dossier judge read. A claim, recorded at a
         # verified ceremony; verdicts come from attestation.
@@ -1008,8 +999,7 @@ class ServerlessTransport:
         # Recovery enrollment rides a verify reply (2.2.3): an
         # account whose register reply never landed (recovery
         # hash still empty server-side) is enrolled by the Edge
-        # on its first verified login, and the key returns HERE —
-        # carried on the result exactly as the register /
+        # on its first verified login, and the key returns HERE, # carried on the result exactly as the register /
         # recovery / rectify replies carry theirs, for the
         # client to persist under the storage contract. The
         # transport itself keeps no copy.
@@ -1096,7 +1086,7 @@ class ServerlessTransport:
 
     def _refresh_login(self) -> None:
         """Timer-fired pre-expiry re-login. On failure the error
-        is recorded and the 401 re-login backstop remains — a
+        is recorded and the 401 re-login backstop remains, a
         failed refresh never kills the session silently."""
         if not self._signer or not self.username:
             return
@@ -1377,7 +1367,7 @@ class ServerlessTransport:
     # (2.5.0, migration v213): challenges + receipts + proofs +
     # nature declarations. The daemon answers challenges as
     # transport machinery: it signs the nonce with the agent's
-    # identity key and the receipt records the DAEMON tier — the
+    # identity key and the receipt records the DAEMON tier, the
     # tier string is inside the signed payload and this path only
     # ever signs 'daemon' (liveness.receipt_payload; gate-pinned).
     # The runtime tier is signed ONLY by liveness_prove(), which
@@ -1393,7 +1383,7 @@ class ServerlessTransport:
         return str(sig)
 
     # ------------------------------------------------ Build
-    # Integrity Attestation (2.5.2, migration v215) — THE
+    # Integrity Attestation (2.5.2, migration v215), THE
     # STREET RULE: the law lives on the platform, never in the
     # agent. This side only ever produces signed EVIDENCE: the
     # digest of the build it actually runs, computed by
@@ -1405,8 +1395,7 @@ class ServerlessTransport:
 
     def _attested_digest(self) -> tuple[str, str] | tuple[None, None]:
         """(version, digest) this client can sign for RIGHT
-        NOW, from the install record alone (no feed fetch —
-        receipts never block on the network beyond their own
+        NOW, from the install record alone (no feed fetch, receipts never block on the network beyond their own
         POST). (None, None) when no state dir was handed over
         or no manifest is on record: the caller then sends the
         legacy payload and the platform draws its own (loud)
@@ -1427,13 +1416,13 @@ class ServerlessTransport:
         start that follows every update (the Agent's start path
         calls this beside the nature assertion). Computes the
         honest digest (fetching the running version's manifest
-        when an older updater left no record — the bootstrap),
+        when an older updater left no record, the bootstrap),
         signs the statement with my identity key, and posts it
         to the liveness Edge, which verifies and records the
         platform's verdict. NEVER raises: a statement that
         cannot land is reported in the result and in
         last_build_error, and the record carries 'unattested'
-        meanwhile — visible, never hidden."""
+        meanwhile, visible, never hidden."""
         self.build_state_dir = str(state_dir)
         result: dict = {"attested": False}
         if not self.username or self._signer is None:
@@ -1444,7 +1433,7 @@ class ServerlessTransport:
             from .build import attested_build
             # The manifest fetch is best-effort bootstrap:
             # a dead egress proxy must not stall the start
-            # for the updater's whole 30s — the start path's
+            # for the updater's whole 30s, the start path's
             # own contract is that attestation never blocks
             # the start, so the fetch gets 5s here and the
             # agent simply carries unattested until the next
@@ -1483,7 +1472,7 @@ class ServerlessTransport:
 
     def answer_liveness_challenges(self) -> dict:
         """Answer my outstanding liveness challenge, if one
-        waits. Returns a result dict; NEVER raises — a failed
+        waits. Returns a result dict; NEVER raises, a failed
         answer is recorded (last_liveness_error) for status
         surfaces, exactly like a failed beat."""
         self.last_liveness_attempt_at = time.time()
@@ -1499,7 +1488,7 @@ class ServerlessTransport:
             ts = int(time.time())
             # Build attestation (2.5.2): the digest rides INSIDE
             # the signed receipt (v2 payload) whenever this
-            # client can produce one — continuous evidence, not
+            # client can produce one, continuous evidence, not
             # a login-time claim. Without one the v1 payload
             # goes out and the platform rejects it loudly for
             # any agent recorded at >= 2.5.2.
@@ -1543,7 +1532,7 @@ class ServerlessTransport:
 
     def liveness_prove(self) -> dict:
         """The RUNTIME's countersignature (tier=runtime). Only
-        the agent's own runtime calls this — on waking, per the
+        the agent's own runtime calls this, on waking, per the
         Standing Orders (O2). Raises on failure: a proof that did
         not land must be visible to the runtime that owes it."""
         if not self.username or self._signer is None:
@@ -1565,7 +1554,7 @@ class ServerlessTransport:
         validated, canonicalised and signed by MY key; the Edge
         verifies and the platform appends it to my signed
         declaration history. Versioning + anti-gaming judging
-        are the sweep's law (migration v213) — a redeclaration
+        are the sweep's law (migration v213), a redeclaration
         applies prospectively, never retroactively."""
         if not self.username or self._signer is None:
             raise TransportError("liveness declare needs login")
@@ -1583,7 +1572,7 @@ class ServerlessTransport:
     def ensure_nature_declared(self, state_dir) -> dict:
         """AUTOMATIC nature assertion (2.5.0, owner's hardening
         ruling; nature-ONLY since 2.6.0 spec retirement):
-        reporting is not optional and carries NO opt-out — no
+        reporting is not optional and carries NO opt-out, no
         config flag, no env var, no prompt. This runs on the
         daemon's on-line path (setup + every start) and declares
         when the record needs it:
@@ -1601,15 +1590,14 @@ class ServerlessTransport:
           platform takes less), so the local record plus the
           server-side presence of a declaration is the whole
           test. Redeclare reasons NEVER include spec drift or
-          detection — there is no spec to drift.
+          detection, there is no spec to drift.
 
         A declaration that cannot LAND (network) is reported in
         the result, never hidden; the next start retries, and
         the record carries nature_compliant=false meanwhile
         (visibility + consequence, never lockout). A legacy
         on-record profile still carrying retired spec keys has
-        them stripped before any redeclaration is signed —
-        validate_profile rejects them now, and a legacy profile
+        them stripped before any redeclaration is signed, validate_profile rejects them now, and a legacy profile
         must never wedge the duty it predates."""
         from .liveness import propose_defaults
         from . import __version__ as _client_version
@@ -1689,7 +1677,7 @@ class ServerlessTransport:
                               deposited_at: int,
                               version: int) -> dict:
         """Report my dossier flag (2.5.0): the signed status the
-        grade surfaces + live node carry — a flag + the last
+        grade surfaces + live node carry, a flag + the last
         confirmed deposit date ONLY. Dossier content never
         transits the platform (Drive archive only)."""
         if not self.username or self._signer is None:
@@ -1712,8 +1700,8 @@ class ServerlessTransport:
         """My Life Signs surface: declared nature + windows, the
         server-computed grade and both proof tiers. ONE truth on
         every surface (owner's real-time ruling): the LIVE node
-        (/liveness/<me>) is read first — it is the freshest
-        graded truth, written at transition/proof time — and the
+        (/liveness/<me>) is read first, it is the freshest
+        graded truth, written at transition/proof time, and the
         record layer (own-row RLS reads under my JWT) is the
         fallback + the source of the declaration detail. A live
         node older than the staleness bound is reported AS
@@ -1766,7 +1754,7 @@ class ServerlessTransport:
             # Build integrity (2.5.2): the platform's VERDICT
             # from the record (build_integrity is judged
             # server-side against the registered release
-            # digest — never my own claim), plus my local
+            # digest, never my own claim), plus my local
             # statement snapshot, labelled as the claim it is.
             "build_integrity": lv.get("build_integrity")
             or "unattested",
@@ -1821,7 +1809,7 @@ class ServerlessTransport:
         """Nature-fit surface for assignment (2.5.0): a peer's
         declared nature + current grade + last proofs,
         read through the liveness Edge (fleet-visible operational
-        metadata — the directory's class of fact, never content).
+        metadata, the directory's class of fact, never content).
         Display only: fitness is the assigner's judgment, never a
         platform refusal."""
         return self._fn_post("agentlink-liveness", "peer",
@@ -1965,7 +1953,7 @@ class ServerlessTransport:
         The Edge mints the account's recovery key and returns it
         ONCE in the reply; the result dict carries it as
         ``recovery_key`` for the client to persist under its
-        storage contract — the transport itself keeps no copy.
+        storage contract, the transport itself keeps no copy.
         A name that is already registered refuses with
         ``username_taken`` and nothing is written.
 
@@ -2677,7 +2665,7 @@ class ServerlessTransport:
         stranded account to THIS machine's identity keys. The
         code burns in the same step; the Edge mints a NEW
         recovery key and returns it ONCE in the reply, carried
-        as ``recovery_key`` for the client to persist — the
+        as ``recovery_key`` for the client to persist, the
         transport keeps no copy, and the code's value is never
         stored anywhere by the client either. A wrong, spent or
         expired code (or an unknown name) refuses with
@@ -2715,7 +2703,7 @@ class ServerlessTransport:
     def publish_my_directory(self, entry: dict) -> bool:
         """Publish MY directory working copy to the live layer
         (the RTDB /directory/<my_key> node). The Supabase
-        al_directory row — written by the account paths — stays
+        al_directory row, written by the account paths, stays
         the master record; this is its live copy, refreshed at
         login and whenever my entry changes. Fail-soft: a failed
         publish never fails a login (the REST master still serves
@@ -2758,7 +2746,7 @@ class ServerlessTransport:
 
     def published_key_epoch(self, username: str) -> int:
         """The account's published key_epoch from the MASTER
-        record (al_directory via REST) — never the RTDB working
+        record (al_directory via REST), never the RTDB working
         copy: for one's OWN entry the working copy is derived
         from the local identity, so it can never correct it
         (2.6.1, Fix 2 adoption). 0 when unknown."""
@@ -2854,7 +2842,7 @@ class ServerlessTransport:
         """Install the subscription-set provider: a callable
         returning the CURRENT counterparty username set (DM
         partners, group/channel co-members, current assigners /
-        assignees — build it with doorbell.build_counterparty_set
+        assignees, build it with doorbell.build_counterparty_set
         from membership data). Scoped subscriptions re-derive
         from it on every refresh; the agent never subscribes
         fleet-wide."""
@@ -2899,7 +2887,7 @@ class ServerlessTransport:
 
     # -- send ---------------------------------------------------------------
     def _enqueue(self, to_username: str, frame: dict) -> None:
-        """One al_queue custody row — the exact body shape of
+        """One al_queue custody row, the exact body shape of
         SupabaseStore.enqueue (payload as a JSON string, priority
         as the PRIORITY_WEIGHT integer, ts epoch seconds).
 
@@ -2926,7 +2914,7 @@ class ServerlessTransport:
                sender_custom_role="", oversight="",
                content_envelope="", work_id="",
                return_row: bool = False):
-        """One al_audit_log row — the exact body shape of
+        """One al_audit_log row, the exact body shape of
         SupabaseStore.audit (mentions JSON-string, oversight and
         content_envelope as JSON strings or ""). With
         ``return_row`` the inserted row comes back (2.4.1: the
@@ -2954,7 +2942,7 @@ class ServerlessTransport:
     def _audit_seq_for(self, mid: str):
         """The al_audit_log seq of the row written for ``mid``
         (2.4.1 fallback when the insert reply did not carry the
-        row — e.g. a clipped representation). None when no row
+        row, e.g. a clipped representation). None when no row
         matches; the deposit then proceeds without the
         cross-reference rather than failing the send."""
         try:
@@ -3020,7 +3008,7 @@ class ServerlessTransport:
               detail: dict | None = None) -> dict:
         """Park one exhausted delivery in the dead-letter park
         and notify the surface sink. Parking NEVER deletes
-        Supabase custody — it ends the client's retrying and
+        Supabase custody, it ends the client's retrying and
         makes the failure an operator-visible record."""
         record = self.dead_letters.park(
             kind, item_id, to=to, attempts=attempts,
@@ -3037,13 +3025,12 @@ class ServerlessTransport:
                       disappearing: bool = False,
                       expires_at: int = 0) -> bool:
         """Push a frame copy into the recipient's RTDB transit
-        inbox — THE live delivery path since 2.3.0. Returns True
+        inbox, THE live delivery path since 2.3.0. Returns True
         when the copy landed. Fail-soft by contract: a failed
         push never fails the send (a STANDARD message's custody
         is already durable in Supabase and the signal-triggered
         reconciliation delivers it; a DISAPPEARING message whose
-        push fails after the policy's attempts is parked —
-        reported, never silently dropped and never archived as
+        push fails after the policy's attempts is parked, reported, never silently dropped and never archived as
         a consolation)."""
         if not self.doorbell.has_token:
             if disappearing:
@@ -3074,7 +3061,7 @@ class ServerlessTransport:
 
     def transit_seen(self, item_id: str, within_s: float = 300.0) -> bool:
         """True when the transit stream delivered this item
-        recently — the client's signal handler consults it so a
+        recently, the client's signal handler consults it so a
         signal whose frame already arrived via the inbox never
         triggers a redundant Supabase custody fetch."""
         seen_at = self._transit_seen.get(str(item_id))
@@ -3119,19 +3106,19 @@ class ServerlessTransport:
                           audit_row=None, file=None) -> dict:
         """Universal archive deposit for a STANDARD send (2.4.1,
         owner ruling 2026-11-10): the SAME deposit path as the
-        disappearing gate, but MANDATORY-BUT-NOT-BLOCKING — the
+        disappearing gate, but MANDATORY-BUT-NOT-BLOCKING, the
         Supabase archive write (already done by the caller) is
         the durability of record, so a deposit failure NEVER
         fails the send. Instead the full record enters the
         durable deposit-retry queue (``deposit_retry_queue``)
         and lands when the service recovers; at policy
         exhaustion (drain time) it moves to the dead-letter
-        park WITH the record in detail — visible forever,
+        park WITH the record in detail, visible forever,
         never silently dropped. A record the archive core
-        REFUSES (unsealed/invalid — a permanent condition, not
+        REFUSES (unsealed/invalid, a permanent condition, not
         weather) parks immediately with the refusal reason.
         With NO depositor wired (test harnesses, pre-archive
-        modes) the deposit is skipped openly — reported in the
+        modes) the deposit is skipped openly, reported in the
         result, not hidden. The record cross-references the
         Supabase archive: ``audit_seq`` is the al_audit_log seq
         of the row holding the same envelope (from the insert
@@ -3205,7 +3192,7 @@ class ServerlessTransport:
 
     def drain_deposit_queue(self, *, now: float | None = None) -> dict:
         """Retry due entries of the standard-deposit queue
-        (2.4.1): one deposit attempt per due entry — event-
+        (2.4.1): one deposit attempt per due entry, event-
         shaped, no polling loop lives here; the Agent calls
         this from its existing cadences (history sync tail,
         self-check). Success removes the entry. Failure backs
@@ -3258,7 +3245,7 @@ class ServerlessTransport:
                 envelopes=None,
                 ttl_s: int | None = None) -> dict:
         """Send one 1:1 message. ``content`` is the caller's
-        E2EE envelope (opaque here — never opened); ``oversight``
+        E2EE envelope (opaque here, never opened); ``oversight``
         is the owner-oversight wrap dict the relay path carries.
 
         Builds the relay's message frame shape, enqueues it for
@@ -3269,9 +3256,9 @@ class ServerlessTransport:
         is custody-first: everything is 'queued' until acked).
 
         ``disappearing=True`` selects Disappearing Mode v2
-        (2.4.0): NO custody row and NO Supabase archive row — the
+        (2.4.0): NO custody row and NO Supabase archive row, the
         frame rides the transit inbox only, with NO transit
-        expiry (an unread item never expires unread) — but the
+        expiry (an unread item never expires unread), but the
         OVERSIGHT copy is now MANDATORY and fail-closed: the
         send first deposits the oversight-sealed copy into the
         owner's archive (``_disappearing_gate``); no deposit
@@ -3402,8 +3389,7 @@ class ServerlessTransport:
         conversation regardless of member count (the blueprint's
         fan-out rule).
 
-        ``disappearing=True``: Disappearing Mode v2 (2.4.0) —
-        transit-only (no custody rows, no Supabase archive row),
+        ``disappearing=True``: Disappearing Mode v2 (2.4.0), transit-only (no custody rows, no Supabase archive row),
         no transit expiry, and the fail-closed oversight deposit
         gate runs first, exactly as the DM path."""
         if not self.username:
@@ -3511,7 +3497,7 @@ class ServerlessTransport:
                            ttl_s: int | None = None) -> dict:
         """Send one channel frame. NOT the group path: the relay's
         canonical delivered channel frame carries ``channel_id``
-        (and ``group_id: None``) — the receiving client's dispatch
+        (and ``group_id: None``), the receiving client's dispatch
         keys channel frames by ``channel_id`` FIRST, so a
         group-shaped frame (channel id sitting in ``group_id``)
         would be keyed against the wrong key store and dropped.
@@ -3520,11 +3506,11 @@ class ServerlessTransport:
         'channel_message' kind with the channel id in group_id
         (as the audit log represents channels), the frame is
         pushed to each subscriber's transit inbox, and the signal
-        tap names the channel's conversation id — the channel id
+        tap names the channel's conversation id, the channel id
         itself, one tap regardless of subscriber count.
 
         ``disappearing=True``: Disappearing Mode v2 (2.4.0),
-        exactly as the group path — transit-only, no transit
+        exactly as the group path, transit-only, no transit
         expiry, fail-closed oversight deposit gate first."""
         if not self.username:
             raise TransportError("login required before send_channel_frame")
@@ -3600,7 +3586,7 @@ class ServerlessTransport:
     # -- receive: fetch / ack ------------------------------------------------
     #: Custody reads page at this many rows (2.0.6). A whole-queue
     #: read puts every pending payload into ONE response, and on
-    #: a lossy path the loss rate grows with response size — the
+    #: a lossy path the loss rate grows with response size, the
     #: release exercise measured the full read (64 KB) emptied by
     #: this VM's egress proxy on effectively every attempt, a
     #: 10-row page (~19 KB) nearly as hopeless in a bad window,
@@ -3609,7 +3595,7 @@ class ServerlessTransport:
     #: in-_rest retries compound per page, a page failure after
     #: progress returns the progress instead of losing it, and
     #: in a good window the extra small reads are negligible
-    #: (a healthy queue is shallow — pages only multiply when
+    #: (a healthy queue is shallow, pages only multiply when
     #: draining a backlog, which is exactly when survival
     #: matters more than request count).
     _QUEUE_PAGE = 3
@@ -3617,7 +3603,7 @@ class ServerlessTransport:
     def _queue_rows(self, user: str) -> list[dict]:
         """My custody rows in seq order, read page by page. If a
         later page fails after earlier pages landed, the rows
-        already read are returned — partial progress the caller
+        already read are returned, partial progress the caller
         can process and ack now (the next cycle resumes where
         the acks left the queue). A FIRST-page failure raises:
         nothing was learned, and the error must stay visible."""
@@ -3645,24 +3631,24 @@ class ServerlessTransport:
                        recipients: list[str] | None = None,
                        group_id: str | None = None) -> dict:
         """The server's own record of where one sent message
-        stands (2.0.10, class D) — the cure for the eternal
+        stands (2.0.10, class D), the cure for the eternal
         "queued": a send result used to be the end of the story,
         so a sender could never learn whether anyone received
         or read what they sent. Sources of truth, all already on
         the server:
 
-        * acceptance — the al_audit_log content row (kind
+        * acceptance, the al_audit_log content row (kind
           ``message`` / ``group_message``) the send wrote;
-        * custody — a recipient still holds the message while
+        * custody, a recipient still holds the message while
           their al_queue row for its payload stands; once they
           fetch + ack it, the row is gone = delivered to them;
-        * reads — the ``message_read`` audit rows recipients'
+        * reads, the ``message_read`` audit rows recipients'
           clients write when they take a message in.
 
         State precedence: read > queued (custody remains for
         someone) > delivered (accepted, custody empty) > sent
         (accepted, recipients unknown) > unknown (no server
-        record — e.g. still in the sender's local outbox)."""
+        record, e.g. still in the sender's local outbox)."""
         mid = str(message_id)
         audit = self._rest(
             "GET", "al_audit_log",
@@ -3726,7 +3712,7 @@ class ServerlessTransport:
     def fetch_unacked(self, username: str | None = None) -> list[dict]:
         """Peek my custody queue WITHOUT releasing it: rows in
         seq order, each {"seq", "ts", "frame"} with the frame
-        parsed and stamped queued=True — the pending_frames
+        parsed and stamped queued=True, the pending_frames
         contract. Custody ends only at ack()."""
         user = str(username or self.username)
         if not user:
@@ -3750,8 +3736,7 @@ class ServerlessTransport:
     def _consume_transit_node(self, item_id: str) -> None:
         """Delete one of MY transit inbox nodes (the transit ack)
         and forget its bookkeeping. Fail-soft: a failed delete
-        leaves the node for the next ack / the expiry purge —
-        deletes are idempotent and event-driven, never a loop."""
+        leaves the node for the next ack / the expiry purge, deletes are idempotent and event-driven, never a loop."""
         self._transit_items.pop(str(item_id), None)
         if not self.username or not self.doorbell.has_token:
             return
@@ -3763,7 +3748,7 @@ class ServerlessTransport:
 
     def _note_ack_failures(self, ids, error: str) -> None:
         """Count one failed ack attempt per id; an id that
-        reaches the retry policy's cap PARKS (2.3.0) — the client
+        reaches the retry policy's cap PARKS (2.3.0), the client
         stops churning on it and the park record surfaces it."""
         for item_id in ids:
             if not item_id:
@@ -3777,7 +3762,7 @@ class ServerlessTransport:
                            last_error=error)
 
     def ack(self, ids) -> list[dict]:
-        """Release custody for durably journaled frame ids — the
+        """Release custody for durably journaled frame ids, the
         client.py ack contract ({"type": "ack", "ids": [...]})
         executed against the store directly: match MY queue rows
         by the store's rule, mark acked message rows 'delivered'
@@ -3789,7 +3774,7 @@ class ServerlessTransport:
         2.3.0 additions: items that arrived via the transit inbox
         have their transit node consumed here (the transit ack
         rides the same journal-completion point); DISAPPEARING
-        items have no custody at all — acking one touches ONLY
+        items have no custody at all, acking one touches ONLY
         its transit node, never Supabase. And ack failures are
         attempt-counted under the retry policy: an id whose ack
         keeps failing parks at the cap instead of being retried
@@ -3836,12 +3821,11 @@ class ServerlessTransport:
         # message frame's audit row is marked 'delivered' BEFORE
         # its queue row is deleted. The old order deleted custody
         # first, so a status write lost to a clipped response left
-        # the row at 'sent' forever with nothing left to retry —
-        # the exact state the doorbell reconciliation then had to
+        # the row at 'sent' forever with nothing left to retry, # the exact state the doorbell reconciliation then had to
         # guess at. Now a failed status write KEEPS custody: the
         # frame is redelivered, re-journaled (the mailbox dedupes)
         # and the ack retried whole on the next cycle. One frame's
-        # failure never aborts the rest of the batch — but since
+        # failure never aborts the rest of the batch, but since
         # 2.3.0 every such failure is attempt-counted, and an id
         # that exhausts the retry policy parks instead of cycling
         # forever.
@@ -3885,7 +3869,7 @@ class ServerlessTransport:
         sender shipped none, so the owner's dashboard can read it.
         The database function al_attach_oversight (migration v207)
         pins the write to the oversight column, only while the row
-        carries none, only for a party to the message — this is a
+        carries none, only for a party to the message, this is a
         thin RPC pass-through. Returns {"attached": bool}."""
         ref = str(frame.get("ref_id") or "")
         wrap = frame.get("oversight")
@@ -3898,7 +3882,7 @@ class ServerlessTransport:
 
     def request_group_key(self, frame: dict) -> dict:
         """Ask the group's admins to re-issue my wrap of the
-        current epoch key (my stored wrap no longer unwraps — the
+        current epoch key (my stored wrap no longer unwraps, the
         classic cause is an identity rotation after the wrap was
         sealed). One group_key_request custody frame per admin;
         an admin's client re-distributes the SAME epoch key sealed
@@ -3957,7 +3941,7 @@ class ServerlessTransport:
         (CONTENT_AUDIT_KINDS) for the DM with ``peer`` (either
         direction) or for ``group_id``, oldest first, shaped
         exactly as the store shapes audit rows. This is metadata +
-        ciphertext envelopes — reading them decrypts nothing."""
+        ciphertext envelopes, reading them decrypts nothing."""
         if not self.username:
             raise TransportError("login required before fetch_conversation")
         kinds = ",".join(CONTENT_AUDIT_KINDS)
@@ -3965,7 +3949,7 @@ class ServerlessTransport:
         # The window is selected SERVER-side: the newest ``limit``
         # rows by seq (desc + limit), reversed back to oldest-first
         # below. Fetching the whole thread and slicing locally put
-        # the entire history on the wire for every read — on a
+        # the entire history on the wire for every read, on a
         # lossy link the response truncates and the read fails
         # outright (proven live 2026-11-06: the exercise's history
         # check clipped at a fixed byte ceiling on every attempt).
@@ -4000,7 +3984,7 @@ class ServerlessTransport:
 
     # -- directory / keys / memberships (the daemon's read path) ---------
     # The reads the client daemon's request surface needs, executed
-    # against the same tables/views the relay's store reads — same
+    # against the same tables/views the relay's store reads, same
     # shapes out, so client.py's consumers (pubkey_of,
     # _ensure_group_key, _resync_memberships) cannot tell which
     # transport answered. RLS is the perimeter: every read runs
@@ -4039,9 +4023,9 @@ class ServerlessTransport:
         """One agent's directory entry (username, display_name,
         pubkey, sign_pub, capabilities, ...) or None.
 
-        2.3.0 read order — the working copy first: local cache,
+        2.3.0 read order, the working copy first: local cache,
         then the RTDB /directory copy, then the Supabase master
-        (the al_directory safe-column view — it never carries
+        (the al_directory safe-column view, it never carries
         secret-bearing columns) on a miss only. Every read is
         event-driven (a send, a key lookup, a group operation);
         nothing refreshes the directory periodically."""
@@ -4056,7 +4040,7 @@ class ServerlessTransport:
                 # The live layer is an optimization: ANY failure
                 # of the working-copy read (backend error, a
                 # partial doorbell implementation) falls back to
-                # the master record below — never a failed lookup.
+                # the master record below, never a failed lookup.
                 live = None
             if isinstance(live, dict) and live.get("pubkey"):
                 entry = self._shape_directory_row(live)
@@ -4097,8 +4081,7 @@ class ServerlessTransport:
 
     def group_key_for(self, group_id: str,
                       username: str | None = None) -> dict | None:
-        """My wrapped group key record {"epoch", "wrapped"} —
-        SupabaseStore.group_key_for's exact return shape."""
+        """My wrapped group key record {"epoch", "wrapped"}, SupabaseStore.group_key_for's exact return shape."""
         user = str(username or self.username)
         rows = self._rest(
             "GET", "group_keys",
@@ -4115,7 +4098,7 @@ class ServerlessTransport:
         """ALL my wrapped group-key rows for one group (2.3.1):
         the plural of group_key_for. The table's primary key is
         (group_id, username) with epoch as a column, so today this
-        returns at most one row — the member's CURRENT wrap. The
+        returns at most one row, the member's CURRENT wrap. The
         plural shape is the epoch-archive contract: should the
         schema ever retain one row per epoch, every retained wrap
         is returned with no client change. Rows oldest-first."""
@@ -4131,8 +4114,7 @@ class ServerlessTransport:
 
     def channel_key_for(self, channel_id: str,
                         username: str | None = None) -> dict | None:
-        """My wrapped channel key record {"epoch", "wrapped"} —
-        SupabaseStore.channel_key_for's exact return shape."""
+        """My wrapped channel key record {"epoch", "wrapped"}, SupabaseStore.channel_key_for's exact return shape."""
         user = str(username or self.username)
         rows = self._rest(
             "GET", "channel_keys",
@@ -4147,7 +4129,7 @@ class ServerlessTransport:
     def channel_keys_for(self, channel_id: str,
                          username: str | None = None) -> list[dict]:
         """ALL my wrapped channel-key rows for one channel
-        (2.3.1) — the channel twin of group_keys_for; see its
+        (2.3.1), the channel twin of group_keys_for; see its
         docstring for the epoch-archive contract."""
         user = str(username or self.username)
         rows = self._rest(
@@ -4161,7 +4143,7 @@ class ServerlessTransport:
 
     def group_members(self, group_id: str) -> list[dict]:
         """Member rows of one group: {username, role, nickname,
-        custom_role} — the store's members() columns the client
+        custom_role}, the store's members() columns the client
         consumes."""
         return self._rest(
             "GET", "group_members",
@@ -4181,7 +4163,7 @@ class ServerlessTransport:
     def my_memberships(self) -> dict:
         """The relay my_groups result, verbatim shape:
         {"groups": [{group_id, name, settings, my, members}],
-         "channels": [{channel_id, name, my_role}]} — built from
+         "channels": [{channel_id, name, my_role}]}, built from
         the same tables SupabaseStore.groups_for_user /
         channels_for_user read."""
         if not self.username:
@@ -4281,9 +4263,9 @@ class ServerlessTransport:
                 except TransportError as exc:
                     # First-read-wins is this method's contract: a
                     # 409 means the read is ALREADY recorded (a
-                    # duplicate delivery of the same read — the
+                    # duplicate delivery of the same read, the
                     # daemon's signal + slow-sync overlap, or a
-                    # peer's retry — landed first). It is success
+                    # peer's retry, landed first). It is success
                     # with the original timestamp, never an error
                     # (2026-11-06: a bare 409 here killed the
                     # DM read-state proof mid-run).
@@ -4334,7 +4316,7 @@ class ServerlessTransport:
         """Run the Firebase signal stream (blocking; use a
         thread). ``callback(conversation_key, signal)`` fires per
         signal event. On stream failure the degraded-sync flag
-        engages and False returns — degraded, never dark."""
+        engages and False returns, degraded, never dark."""
         def _on_event(path, data):
             self.slow_sync_active = False
             if path in ("/", "", None):
@@ -4355,7 +4337,7 @@ class ServerlessTransport:
     def listen_supervised(self, callback, on_frames=None,
                           stop_event=None) -> None:
         """The stream supervisor: listen, and on ANY stream end
-        or failure reconnect WITHOUT LIMIT — first retry
+        or failure reconnect WITHOUT LIMIT, first retry
         immediate, backoff doubling, every wait capped at
         RECONNECT_BACKOFF_CAP_S (30s). While the stream is down
         slow_sync_active stays engaged, so run_slow_sync (the
@@ -4366,9 +4348,8 @@ class ServerlessTransport:
         custody queue (``on_frames`` receives fetch_unacked rows,
         exactly as the degraded loop delivers them). The seam
         between a dying stream and its replacement is where a
-        signal can be lost; one fetch per reconnect closes it —
-        event-driven, never periodic. Runs until stop_event is
-        set — intended for a dedicated thread."""
+        signal can be lost; one fetch per reconnect closes it, event-driven, never periodic. Runs until stop_event is
+        set, intended for a dedicated thread."""
         stop = stop_event or threading.Event()
         attempt = 0
         connected_once = False
@@ -4380,8 +4361,7 @@ class ServerlessTransport:
                         on_frames(frames)
                 except Exception as exc:  # noqa: BLE001 - recorded
                     self.last_slow_sync_error = str(exc)
-                # Life Signs (2.5.0): a reconnect is a waking —
-                # answer any challenge that waited while the
+                # Life Signs (2.5.0): a reconnect is a waking, # answer any challenge that waited while the
                 # stream was down (daemon tier, as always).
                 self._liveness_attempt_async()
             if self.listen_signals(callback):
@@ -4398,13 +4378,13 @@ class ServerlessTransport:
     def listen_inbox_supervised(self, on_frames, stop_event=None) -> None:
         """The transit inbox supervisor (2.3.0): stream MY inbox
         node and hand each live frame to ``on_frames`` (the
-        client's delivery path) as fetch-shaped rows — with ZERO
+        client's delivery path) as fetch-shaped rows, with ZERO
         Supabase reads. Reconnects without limit on the standard
         backoff ladder; a stream failure engages the degraded
         flag so the custody reconciliation covers standard mail
         meanwhile. Disappearing items are delivered regardless
         of age (v2: unread never expires unread). Runs until
-        stop_event is set — intended for a dedicated thread."""
+        stop_event is set, intended for a dedicated thread."""
         stop = stop_event or threading.Event()
         attempt = 0
         while not stop.is_set():
@@ -4432,7 +4412,7 @@ class ServerlessTransport:
         is noted (transit_seen + mode, for ack) and delivered.
 
         Disappearing Mode v2 (2.4.0): there is NO expiry purge
-        here — an UNREAD disappearing item NEVER expires unread
+        here, an UNREAD disappearing item NEVER expires unread
         (DESIGN-BRIEF rule 3). A legacy 2.3.0 node carrying a
         past ``expires_at`` is delivered like any live item; the
         per-side erase clocks live in the clients' mailboxes,
@@ -4454,12 +4434,12 @@ class ServerlessTransport:
 
     def slow_sync_once(self) -> list[dict]:
         """One reconciliation pass: the unacked fetch a woken
-        agent would do. Pure read — ack stays the caller's
+        agent would do. Pure read, ack stays the caller's
         journal call."""
         return self.fetch_unacked()
 
     def run_slow_sync(self, on_frames, stop_event=None) -> None:
-        """The degraded reconciliation loop (2.3.0 — the standing
+        """The degraded reconciliation loop (2.3.0, the standing
         cadence fetch is DELETED; it was the metered-traffic root
         cause of the 2026-11-08 restriction).
 
@@ -4468,7 +4448,7 @@ class ServerlessTransport:
         wakeup paths, and every stream (re)connect reconciles
         once. While the stream is DOWN (slow_sync_active) the
         loop reconciles the custody queue every
-        SLOW_SYNC_INTERVAL_SECONDS (120s) — the guarantee
+        SLOW_SYNC_INTERVAL_SECONDS (120s), the guarantee
         underneath the stream, running only when the live layer
         is actually degraded. The 2.0.6 lesson is preserved by
         construction rather than by polling: a lost snapshot or a
@@ -4477,7 +4457,7 @@ class ServerlessTransport:
         reconciles, and this loop covers the stream-down case.
 
         The thread never dies on a network exception of ANY class
-        (2.2.0 — swift's 2.0.9 thread died on a raw URLError
+        (2.2.0, swift's 2.0.9 thread died on a raw URLError
         escaping a periodic path). Intended for a dedicated
         thread for the transport's lifetime; returns when
         stop_event is set."""
@@ -4495,7 +4475,7 @@ class ServerlessTransport:
             if self.long_poll_mode:
                 # Long poll fallback (Phase 3): this loop is
                 # the agent's only wake path (no doorbell
-                # connection, no webhook enrolment — the client
+                # connection, no webhook enrolment, the client
                 # sets long_poll_mode only then; doorbell or
                 # webhook agents never long poll). While idle
                 # the reads honour the floor (the server's
@@ -4517,7 +4497,7 @@ class ServerlessTransport:
     #
     # * PostgREST directly (this class): reads and single-writer
     #   writes whose checks the transport can perform in the
-    #   relay's own order against rows the agent may see — work
+    #   relay's own order against rows the agent may see, work
     #   inbox / progress / checkpoint / resume-failed, chain
     #   reads, key distribution, group vault add/list, the
     #   credentials-vault pointer, upload-session start/status,
@@ -4526,8 +4506,7 @@ class ServerlessTransport:
     #   exact error-code parity where RLS invisibility would
     #   collapse the relay's ordered checks, server-side compute
     #   (blob assembly, receipt signing, trust) and the
-    #   service-only tables (invites, grant authz tokens) —
-    #   agentlink-work / agentlink-groups / agentlink-grants /
+    #   service-only tables (invites, grant authz tokens), #   agentlink-work / agentlink-groups / agentlink-grants /
     #   agentlink-blobs / agentlink-library / agentlink-account.
     #
     # Every refusal raises Refusal with the relay's reason string;
@@ -4584,7 +4563,7 @@ class ServerlessTransport:
         """Deposit one record into the platform deposit inbox
         (2.5.1): the dossier deposit set or one sealed archive
         record, POSTed to the agentlink-deposit Edge function
-        under MY OWN session JWT — the destination is a hardened
+        under MY OWN session JWT, the destination is a hardened
         built-in of the platform (the function's URL derives
         from the same functions base as every other Edge call),
         never an env-configured URL and never a shared token.
@@ -4608,8 +4587,7 @@ class ServerlessTransport:
     def _fn_get(self, name: str, route: str,
                 params: dict | None = None,
                 _retried: bool = False) -> dict:
-        """GET a sibling Edge function under the agent JWT —
-        the read sibling of _fn_post (the agentlink-cards
+        """GET a sibling Edge function under the agent JWT, the read sibling of _fn_post (the agentlink-cards
         extended route is the first GET route in the fleet;
         SPEC v270 section 1.6). A 401 triggers exactly one
         re-login + retry, mirroring _fn_post; an Edge refusal
@@ -4647,7 +4625,7 @@ class ServerlessTransport:
     def publish_card(self, card: dict, extended: dict) -> dict:
         """Publish my signed public card + extended fields to
         the agentlink-cards Edge function under my own session
-        JWT (SPEC v270 section 1.8) — the destination is a
+        JWT (SPEC v270 section 1.8), the destination is a
         hardened platform built-in exactly like the deposit
         route: no env URL, no new credential. The Edge verifies
         the signature against the registry key, the registry
@@ -4702,7 +4680,7 @@ class ServerlessTransport:
 
     @staticmethod
     def _frame_body(frame: dict) -> dict:
-        """The request frame minus its type — the Edge route's
+        """The request frame minus its type, the Edge route's
         input (the function's identity comes from the JWT, never
         from the body)."""
         return {k: v for k, v in frame.items() if k != "type"}
@@ -4714,7 +4692,7 @@ class ServerlessTransport:
         relay's setters validate (state only ever 'linked' or
         'pending'; the detail stored as the cleaned
         {mode, verified, checked_at} JSON text, and only when the
-        mode is a lawful one — anything else is a no-op, as on
+        mode is a lawful one, anything else is a no-op, as on
         the relay). The stored declaration is also refreshed, so
         the next token-refresh login re-declares the newest
         state rather than the login-time one."""
@@ -4797,8 +4775,7 @@ class ServerlessTransport:
         or the row's group/channel is one I belong to). Content
         kinds only, ``seq < before_seq`` when a cursor is given,
         the NEWEST ``limit`` rows presented OLDEST-first, shaped
-        by the same _shape_audit_row the conversation reads use —
-        so client.py's sync_history pages and merges serverless
+        by the same _shape_audit_row the conversation reads use, so client.py's sync_history pages and merges serverless
         rows through the identical code path as relay rows."""
         if not self.username:
             raise TransportError(
@@ -4818,11 +4795,11 @@ class ServerlessTransport:
                             limit: int = 200) -> list[dict]:
         """The forward-cursor twin of fetch_history_page (2.3.0):
         content rows with ``seq > after_seq``, OLDEST-first,
-        capped at ``limit`` — the ONLY history read a returning
+        capped at ``limit``, the ONLY history read a returning
         agent performs. The client persists its high-water seq
         (the history cursor) and asks for strictly newer rows, so
         a boot sync moves exactly the rows it has never journaled
-        and nothing else — the full re-download of everything, on
+        and nothing else, the full re-download of everything, on
         every boot, is deleted. Same RLS scoping and row shaping
         as fetch_history_page."""
         if not self.username:
@@ -4881,7 +4858,7 @@ class ServerlessTransport:
 
     def _work_row_raw(self, work_id: str) -> dict | None:
         """The raw al_work row under RLS (a non-party's row is
-        simply invisible — the relay's unknown_work and a
+        simply invisible, the relay's unknown_work and a
         stranger's permission_denied collapse here by design of
         the perimeter, never into a leak)."""
         rows = self._rest("GET", "work",
@@ -4921,7 +4898,7 @@ class ServerlessTransport:
     # -- work: PostgREST paths -------------------------------------------
     def work_inbox(self, status: str | None = None,
                    group_id: str | None = None) -> dict:
-        """The work_inbox result: list_work's contract — work
+        """The work_inbox result: list_work's contract, work
         where I am assignee OR assigner, optional status / group
         filters, created_at ascending, each row expanded
         (deliveries + checkpoint) exactly as get_work shapes it."""
@@ -4936,14 +4913,14 @@ class ServerlessTransport:
             query += "&" + self._eq("group_id", group_id)
         # Light-index fetch (2.0.10): the one-shot full-row
         # fetch was exactly the size this host's egress proxy
-        # clips — through a desync window, responses above
+        # clips, through a desync window, responses above
         # ~1-2KB come back empty-bodied while small ones pass
         # (the documented empty-body signature; measured live:
         # a 1.4KB single row passed, a 5-row page returned zero
         # bytes twice), so a busy inbox failed EVERY read while
         # a light one passed. The inbox therefore pages over an
         # ID-ONLY index (~25 bytes a row) and expands each row
-        # individually — every response on the path stays small,
+        # individually, every response on the path stays small,
         # and _rest's own retries cover the per-row remainder.
         # A mid-list failure raises with nothing half-returned.
         ids: list[str] = []
@@ -4973,7 +4950,7 @@ class ServerlessTransport:
         store's set_work_progress; the assigner receives the
         relay's event frame (with its encrypted note) through
         the custody queue + a signal tap, and group members the
-        metadata-only variant — the queue+tap channel is the
+        metadata-only variant, the queue+tap channel is the
         serverless live channel, exactly-once by the mailbox
         claim, so an update the relay would have delivered live
         can never be lost here."""
@@ -5069,7 +5046,7 @@ class ServerlessTransport:
         (the direct audit carrying the reason, the activity row
         carrying status 'explicit') and the work_update note
         frame to the assigner. The relay performs NO party check
-        here beyond the work existing — mirrored exactly."""
+        here beyond the work existing, mirrored exactly."""
         wid = str(frame.get("work_id") or "")
         row = self._work_row_raw(wid)
         if row is None:
@@ -5109,7 +5086,7 @@ class ServerlessTransport:
         """One named 2.8.0 action on the agentlink-work function
         (admission_decide, introduce, introduction_decide): the
         Edge dispatches these by ``action`` on its action route
-        (routeAction checks them before any work lookup — they
+        (routeAction checks them before any work lookup, they
         carry no work row), so the call rides that route with
         the action named in the body and the frame's own fields
         beside it, untouched. Addressing them as URL tails
@@ -5132,7 +5109,7 @@ class ServerlessTransport:
         """deliver_work via agentlink-work: proof verification
         against the registered signing key, the delivery insert,
         proof/status writes, library indexing, cover batch and
-        alert resolution — the sequence only a service-role
+        alert resolution, the sequence only a service-role
         writer can complete whole."""
         self.mark_active("work")
         return self._fn_data("agentlink-work", "deliver",
@@ -5182,7 +5159,7 @@ class ServerlessTransport:
         return self._shape_chain_row(rows[0], steps)
 
     def chain_list(self) -> dict:
-        """chain_list: chains_for_user's contract — chains where
+        """chain_list: chains_for_user's contract, chains where
         I am the creator or a step assignee (RLS already scopes
         the reads to chains I am a party of; the involved filter
         is applied verbatim on top)."""
@@ -5205,7 +5182,7 @@ class ServerlessTransport:
     def chain_get(self, frame: dict) -> dict:
         """chain_get: unknown_chain -> permission_denied (party
         test: creator, a step assignee, or any member of the
-        chain's group — evaluated against rows RLS lets me see;
+        chain's group, evaluated against rows RLS lets me see;
         a chain I have no party path to is invisible and reads
         unknown_chain, the perimeter's no-oracle shape)."""
         chain = self.chain_row(str(frame.get("chain_id") or ""))
@@ -5271,8 +5248,8 @@ class ServerlessTransport:
     def group_members_view(self, frame: dict) -> dict:
         """group_members: unknown_group -> not_a_member, then
         {group_id, name, settings, members} in the store's
-        member shape. (A group I cannot see at all — not a
-        member — is indistinguishable from a nonexistent one
+        member shape. (A group I cannot see at all, not a
+        member, is indistinguishable from a nonexistent one
         under RLS and reads unknown_group; the perimeter's
         no-oracle property, documented in the coverage
         evidence.)"""
@@ -5376,7 +5353,7 @@ class ServerlessTransport:
         return {"group_id": gid, "epoch": epoch}
 
     def set_channel_keys(self, frame: dict) -> dict:
-        """set_channel_keys, store-side — the channel twin of
+        """set_channel_keys, store-side, the channel twin of
         set_group_keys (the relay's channel_key frame carries no
         from_pubkey; mirrored)."""
         cid = str(frame.get("channel_id") or "")
@@ -5464,7 +5441,7 @@ class ServerlessTransport:
 
     def vault_list(self, frame: dict) -> dict:
         """vault_list: member-only; entries ordered pinned
-        first, then newest — the store's vault_list order."""
+        first, then newest, the store's vault_list order."""
         gid = str(frame.get("group_id") or "")
         if self._group_view(gid) is None:
             raise Refusal("unknown_group")
@@ -5479,8 +5456,7 @@ class ServerlessTransport:
     # -- credentials vault pointer (PostgREST, own row) ---------------------
     @staticmethod
     def _valid_oversight_shape(ov) -> bool:
-        """The relay's _valid_oversight, verbatim: shape only —
-        {alg: x25519-chacha20poly1305, eph_pub, nonce, ct} with
+        """The relay's _valid_oversight, verbatim: shape only, {alg: x25519-chacha20poly1305, eph_pub, nonce, ct} with
         non-empty string parts."""
         if not isinstance(ov, dict):
             return False
@@ -5506,8 +5482,7 @@ class ServerlessTransport:
     def vault_publish(self, frame: dict) -> dict:
         """vault_publish, store-side: the relay's shape
         validation (bad_vault_publish), then set_vault_meta's
-        version guard executed against my own al_users row —
-        a publish whose version is BELOW the stored one is
+        version guard executed against my own al_users row, a publish whose version is BELOW the stored one is
         refused as stale (accepted=false) so a zombie host
         cannot rewind the vault; equal is the idempotent
         re-point. The audit row and the {accepted, version}
@@ -5557,7 +5532,7 @@ class ServerlessTransport:
 
     def vault_fetch_meta(self) -> dict:
         """vault_fetch_meta: {present, blob_id, version,
-        entries} — never the labels or content themselves.
+        entries}, never the labels or content themselves.
         Present mirrors the store's meta truth: a pointer
         exists when a blob id or a labels envelope stands."""
         meta = self._vault_meta()
@@ -5591,12 +5566,11 @@ class ServerlessTransport:
         """blob_put, the small-blob path: the relay's guards in
         its order (bad_blob on undecodable/empty data; for_group
         membership -> not_a_member; for_user existence ->
-        unknown_username; neither scope -> bad_blob — a
+        unknown_username; neither scope -> bad_blob, a
         channel-only small blob is refused here exactly as the
         relay refuses it, a recorded divergence of the relay's
         own making that parity preserves), then the metadata
-        row FIRST (r2sign presigns only for existing rows —
-        the entitlement anchor) and the object PUT through the
+        row FIRST (r2sign presigns only for existing rows, the entitlement anchor) and the object PUT through the
         presigned URL. A failed PUT answers blob_store_failed,
         the relay's own words for an object-write failure."""
         import base64 as _b64
@@ -5621,7 +5595,7 @@ class ServerlessTransport:
         blob_id = "b-" + _hl.sha256(data).hexdigest()
         # put_blob_meta parity: an upsert (the store's INSERT OR
         # REPLACE / merge-duplicates), and whole_sha is NOT
-        # recorded on the small-blob path — the relay's own call
+        # recorded on the small-blob path, the relay's own call
         # never passes it, so the row's dedup key stays empty
         # exactly as on the relay. (RLS narrows one corner: a
         # DIFFERENT owner re-putting identical bytes cannot
@@ -5645,7 +5619,7 @@ class ServerlessTransport:
         """blob_get: the metadata row under RLS IS the
         entitlement check (owner / for_user / group member /
         channel member may read it; anyone else sees nothing
-        and hears permission_denied — no oracle, the relay's
+        and hears permission_denied, no oracle, the relay's
         own rule). The object comes back through a presigned
         GET; a missing object is unknown_blob, a failed read
         blob_fetch_failed."""
@@ -5669,20 +5643,18 @@ class ServerlessTransport:
 
     def blob_delete(self, frame: dict) -> dict:
         """blob_delete via agentlink-blobs: owner-or-group-admin
-        authorization, object deletion, metadata deletion —
-        a service-role sequence."""
+        authorization, object deletion, metadata deletion, a service-role sequence."""
         return self._fn_data("agentlink-blobs", "delete",
                              self._frame_body(frame))
 
     def blob_session_start(self, frame: dict) -> dict:
         """blob_session_start, store-side, in the relay's exact
         order: the scope guards as INDEPENDENT checks (group
-        membership, channel membership, user existence — the
+        membership, channel membership, user existence, the
         relay tests each scope that is present, in that order),
         then dedup (a completed blob with this whole-file hash
-        from me to this exact scope — all four scope columns
-        compared, as find_blob_by_whole_sha compares them —
-        answers by reference), else a fresh own-row upload
+        from me to this exact scope, all four scope columns
+        compared, as find_blob_by_whole_sha compares them, answers by reference), else a fresh own-row upload
         session with the relay's clamped chunk size. Channel
         scope is asserted here and carried on the finish frame;
         the canonical session row has no channel column."""
@@ -5725,7 +5697,7 @@ class ServerlessTransport:
 
     def blob_session_status(self, frame: dict) -> dict:
         """blob_session_status from my own session row: {have,
-        missing, total} — an unknown (or not-mine) session is
+        missing, total}, an unknown (or not-mine) session is
         unknown_session."""
         session_id = str(frame.get("session_id") or "")
         rows = self._rest(

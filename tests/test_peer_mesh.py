@@ -1,4 +1,4 @@
-"""Peer mesh tests (v1.2.0) — the NO GOING DARK peer-server law,
+"""Peer mesh tests (v1.2.0), the NO GOING DARK peer-server law,
 made real.
 
 The owner's scenario: agents online, everybody's server healthy;
@@ -14,7 +14,7 @@ welcome) and from the PERSISTED server list in their state dirs.
 
 Exactly-once is proven by message-id set comparison, not eyeballs:
 every id sent is tracked, every id received is collected, and the
-sets must match exactly — nothing lost, nothing duplicated — across
+sets must match exactly, nothing lost, nothing duplicated, across
 the kill, the ride, and the migration home.
 """
 
@@ -185,7 +185,7 @@ def test_peer_mesh_kill_drill(state_root, tmp_path):
             assert boss.current_endpoint == home_url
             assert worker.current_endpoint == home_url
 
-            # DISCOVERY: no fallbacks were configured — both agents
+            # DISCOVERY: no fallbacks were configured, both agents
             # learned BOTH servers from the welcome payload alone.
             # The peer starts UNRATED (earned health, v1.3.0): it
             # joins the race set only once its battery has earned a
@@ -234,7 +234,7 @@ def test_peer_mesh_kill_drill(state_root, tmp_path):
             assert prow["riders"] == 2, prow
             assert prow["capacity"] == (10 * prow["health"]) // 100
 
-            # FULL CAPABILITY while riding — DM round-trip:
+            # FULL CAPABILITY while riding, DM round-trip:
             s2 = await boss.send_message("worker", "riding the peer")
             sent_ids.add(s2["id"])
             r2 = await boss.wait_reply(s2["id"], timeout=15)
@@ -310,7 +310,7 @@ def test_peer_mesh_kill_drill(state_root, tmp_path):
                 received.extend(ids)
             # Brain replies to counted traffic count as sent too
             # (the worker's brain answers the group post and the
-            # file DM as well) — close the set over in_reply_to.
+            # file DM as well), close the set over in_reply_to.
             for a in (boss, worker):
                 for m in a.messages:
                     if m.get("in_reply_to") in sent_ids:
@@ -391,8 +391,7 @@ def test_boot_onto_peer_from_persisted_list(state_root):
             assert await wait_for(
                 lambda: home.relay and "booter" in home.relay.peers)
             # Discovery lands with the welcome/refresh a beat after
-            # the server-side registration the line above waits on —
-            # wait for the condition meant (a bare sample raced it:
+            # the server-side registration the line above waits on, # wait for the condition meant (a bare sample raced it:
             # the endpoint arrives ~0.5s after boot, measured in
             # arb_mesh_probe.py during the v1.4.4 gate arbitration).
             assert await wait_for(lambda: peer_url in first.endpoints)
@@ -411,7 +410,7 @@ def test_boot_onto_peer_from_persisted_list(state_root):
         # The persisted list is also HOURS old by the time of this
         # boot (learned_at backdated past the TTL): restored entries
         # are the agent's memory of the mesh and must NOT be pruned
-        # before the first live learn — that was the second half of
+        # before the first live learn, that was the second half of
         # the v1.2.0 production drill failure.
         import json as _json
         p = state_root / "booter" / "servers.json"
@@ -452,8 +451,7 @@ from agentlink.relay import compute_server_health, effective_capacity  # noqa: E
 
 def test_health_formula_is_deterministic_and_real():
     # Earned health (v1.3.0): the percentage comes ONLY from
-    # measured test evidence. No evidence at all earns NOTHING —
-    # the score is 0, and a server in that state publishes UNRATED,
+    # measured test evidence. No evidence at all earns NOTHING, # the score is 0, and a server in that state publishes UNRATED,
     # never a friendly static 100.
     assert compute_server_health() == 0
     full = dict(probe_ok=10, hello_ok=10, reg_ok=10, msg_ok=10,
@@ -492,7 +490,7 @@ def test_health_formula_is_deterministic_and_real():
 
 def _craft_events(relay, spec):
     """Shape a relay's measured-evidence window directly (the
-    events ARE the health currency in v1.3.0 — there is no override
+    events ARE the health currency in v1.3.0, there is no override
     to pin). spec maps event kind -> count; the battery keeps
     adding its own trickle on top, so counts are large."""
     import collections as _c
@@ -520,7 +518,7 @@ def test_unhealthy_peer_is_never_selected(state_root):
             lambda: good.relay._rated and sick.relay._rated,
             timeout=40)
         # The sick peer's MEASURED evidence collapses (probe, hello
-        # and message round-trips failing in its window) — its
+        # and message round-trips failing in its window), its
         # percentage falls to the floor on real failures, never by
         # an operator pin (v1.3.0: no health override exists).
         _craft_events(sick.relay, {
@@ -556,7 +554,7 @@ def test_unhealthy_peer_is_never_selected(state_root):
         finally:
             await agent.close()
         # Backstop: even a client that tries the sick server
-        # directly is refused as a rider — server_unhealthy.
+        # directly is refused as a rider, server_unhealthy.
         rider = Agent("hopeful", endpoint=home_url,
                       state_dir=str(state_root / "hopeful"))
         with pytest.raises(RegistrationFailed) as ei:
@@ -580,8 +578,7 @@ def test_rider_capacity_cap_and_deflection(state_root):
     async def _t():
         # Earned health in the 60s -> capacity floor(10 x h/100) = 6
         # riders. The percentage is shaped by MEASURED evidence
-        # (hello + message round-trips failing in the window) —
-        # v1.3.0 has no health pin to set.
+        # (hello + message round-trips failing in the window), # v1.3.0 has no health pin to set.
         assert await wait_for(lambda: peer.relay._rated, timeout=40)
         _craft_events(peer.relay, {
             "probe_ok": 2000, "hello_fail": 2000, "reg_ok": 2000,
@@ -608,7 +605,7 @@ def test_rider_capacity_cap_and_deflection(state_root):
         # Through the daemon path, a refusal is a DEFLECTION, not a
         # death: the agent learns the mesh while home is alive, home
         # dies, the agent races to the peer, gets deflected, keeps
-        # trying — and boards the moment a slot frees.
+        # trying, and boards the moment a slot frees.
         late = Agent("cap-late", endpoint=home_url,
                      state_dir=str(state_root / "cap-late"))
         await late.start()   # connects home, discovers the peer
@@ -646,7 +643,7 @@ def test_rider_capacity_cap_and_deflection(state_root):
 
 # ---------------------------------------------------------------------------
 # Phantom endpoints (v1.2.2): the production shape the staging drill
-# could not see — an endpoint fronted by a tunnel completes the WS
+# could not see, an endpoint fronted by a tunnel completes the WS
 # handshake even when the relay behind it is dead, then closes. A
 # bare-open race probe crowns the phantom forever (the v1.2.0
 # production kill-drill failure). Probes now dwell.
@@ -654,7 +651,7 @@ def test_rider_capacity_cap_and_deflection(state_root):
 
 class PhantomHandle:
     """A WS server that accepts the handshake, then closes within
-    ~0.2s — exactly what a tunnel fronting a dead relay looks like
+    ~0.2s, exactly what a tunnel fronting a dead relay looks like
     to a client."""
 
     def __init__(self):
@@ -729,8 +726,7 @@ def test_phantom_home_never_wins_the_race(state_root):
             # on the real peer. Under earned health (v1.3.0) the
             # peer starts UNRATED: the first boarding attempt is
             # deflected (server_unrated) and the agent boards for
-            # real once the peer's battery has earned its rating —
-            # so the wait is on actual peer membership, not on the
+            # real once the peer's battery has earned its rating, # so the wait is on actual peer membership, not on the
             # endpoint label (which flips at attempt time).
             assert await wait_for(
                 lambda: peer.relay

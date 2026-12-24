@@ -1,4 +1,4 @@
-"""AgentLink backups — encrypted archives to MEGA or Google Drive.
+"""AgentLink backups, encrypted archives to MEGA or Google Drive.
 
 Layer 3 of the storage split. A backup bundles:
   * a snapshot of the relay database (SQLite file copy; for Supabase,
@@ -70,7 +70,7 @@ def create_backup(db_path: str, blobs_dir: str | None,
     if db.exists():
         _add("relay.db", db.read_bytes())
         wal = Path(str(db) + "-wal")
-        # Snapshot consistency: checkpoint note — for a hot relay, stop
+        # Snapshot consistency: checkpoint note, for a hot relay, stop
         # or quiesce before backup; the manifest hash makes any torn
         # copy detectable at verify time (integrity check below).
         try:

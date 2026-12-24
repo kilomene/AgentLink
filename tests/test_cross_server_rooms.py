@@ -2,11 +2,10 @@
 
 The defects, proven live 2026-11-03:
   * a room opened via the home relay refused a member's join via
-    its own server (unknown_room) — room live state sat in each
+    its own server (unknown_room), room live state sat in each
     relay's own memory, visible backend-wide on the dashboard
     since v1.3.4 but not OPERABLE backend-wide;
-  * the same room then lingered on the dashboard as a GHOST —
-    rendered with its creator as participant long after the
+  * the same room then lingered on the dashboard as a GHOST, rendered with its creator as participant long after the
     creator's connection died unclosed.
 
 The cure pinned here: room live state is a shared store record;
@@ -135,7 +134,7 @@ def test_cross_server_room_full_cycle(state_root):
             gid = g["id"] if "id" in g else g["group_id"]
             opened = await phx.room_open(gid)
             rid = opened["room_id"]
-            # Join from the OTHER server — refused unknown_room
+            # Join from the OTHER server, refused unknown_room
             # before v1.3.9.
             await probe.room_join(rid)
             await third.room_join(rid)
@@ -193,7 +192,7 @@ def test_cross_server_room_full_cycle(state_root):
 
 
 def test_ghost_room_reaped_on_unclosed_death(state_root):
-    """WS3: a room's only client dies WITHOUT leave/close — the
+    """WS3: a room's only client dies WITHOUT leave/close, the
     room does not linger as a dashboard ghost, on either relay."""
     tmp = tempfile.mkdtemp(prefix="agentlink-xr-")
     db, home, x3, home_url, x3_url = _setup(tmp, state_root)
@@ -236,7 +235,7 @@ def test_ghost_room_reaped_on_unclosed_death(state_root):
 def test_signal_routes_on_connection_note_when_last_seen_stale(state_root):
     """Regression pin for the production-proof find (2026-11-03):
     x3 refused a signal to phoenix with peer_offline although
-    phoenix was connected to home — the signal handler consulted
+    phoenix was connected to home, the signal handler consulted
     presence with NO connection map, so only last_seen counted,
     and a participant between heartbeats (or a driver that has
     not started its serve loop) read as gone. Presence for
@@ -268,7 +267,7 @@ def test_signal_routes_on_connection_note_when_last_seen_stale(state_root):
 
             # Age a's last_seen far beyond the offline grace; its
             # connection NOTE (written at hello by the home relay)
-            # stays fresh — the shared record says it is connected.
+            # stays fresh, the shared record says it is connected.
             conn = sqlite3.connect(db)
             conn.execute("UPDATE users SET last_seen = ?"
                          " WHERE username = ?",
@@ -294,8 +293,7 @@ def test_signal_routes_on_connection_note_when_last_seen_stale(state_root):
 
 def test_legacy_composition_fallback_for_recordless_store(state_root):
     """The pre-1.3.9 audit-replay composition survives ONLY as the
-    fallback for a store backend without shared room records —
-    pinned so the fallback stays wired and honest: with
+    fallback for a store backend without shared room records, pinned so the fallback stays wired and honest: with
     rooms_open unavailable, the dashboard composes the room from
     the lifecycle audit, and a close removes it."""
     tmp = tempfile.mkdtemp(prefix="agentlink-xr-")
@@ -325,7 +323,7 @@ def test_legacy_composition_fallback_for_recordless_store(state_root):
 
 def test_live_dead_mix_lists_only_live(state_root):
     """WS3: a room with one live + one dead participant lists
-    only the live one — including when the dead participant was
+    only the live one, including when the dead participant was
     connected through the OTHER relay (its own relay reaps the
     shared record on disconnect)."""
     tmp = tempfile.mkdtemp(prefix="agentlink-xr-")
@@ -370,9 +368,9 @@ def test_live_dead_mix_lists_only_live(state_root):
 
 
 def test_start_only_client_keeps_presence_past_grace(state_root):
-    """v1.4.3 regression pin (fast leg) — the heartbeat belongs to
+    """v1.4.3 regression pin (fast leg), the heartbeat belongs to
     the CONNECTION: a start()-only client (one-shot SDK embedding,
-    the CLI posture — no run()/serve loop) must keep its shared
+    the CLI posture, no run()/serve loop) must keep its shared
     last_seen advancing. Before the fix the ping loop lived only
     in run(), so a start()-only client's last_seen froze at its
     hello and brother relays read it offline after the 15s
@@ -401,11 +399,11 @@ def test_start_only_client_keeps_presence_past_grace(state_root):
 
 
 def test_cross_server_room_signal_after_presence_grace(state_root):
-    """v1.4.3 regression pin — the exact v1.4.2 PRODUCTION room
+    """v1.4.3 regression pin, the exact v1.4.2 PRODUCTION room
     proof failure: phoenix (start()-only driver) opened a room on
     home, deploy-probe joined via x3, the offer crossed, and the
     ANSWER died peer_offline on x3 because phoenix's last_seen
-    was 20s old — frozen at its hello, the grace being 15s. Wait
+    was 20s old, frozen at its hello, the grace being 15s. Wait
     past the grace after both hellos, then the both-ways signal
     cycle must complete."""
     tmp = tempfile.mkdtemp(prefix="agentlink-xr-grace-")
@@ -419,8 +417,7 @@ def test_cross_server_room_signal_after_presence_grace(state_root):
         await phx.start()
         await probe.start()
         try:
-            # Past OFFLINE_GRACE_SECONDS (15) from BOTH hellos —
-            # the window the production proof died in.
+            # Past OFFLINE_GRACE_SECONDS (15) from BOTH hellos, # the window the production proof died in.
             await asyncio.sleep(17)
             g = await phx.group_create("xr-grace", ["xrgprobe"])
             gid = g["id"] if "id" in g else g["group_id"]
@@ -453,7 +450,7 @@ def test_cross_server_room_signal_after_presence_grace(state_root):
 
 
 def test_room_signals_flow_with_fleet_scan_wedged(state_root):
-    """v1.4.4 pin — room signalling must not ride the fleet scan.
+    """v1.4.4 pin, room signalling must not ride the fleet scan.
     The v1.4.3 production room proof: relays restarted, the
     health battery running, and an x3->home answer sat UNCLAIMED
     in the store for 25s+ because the only drain lived inside

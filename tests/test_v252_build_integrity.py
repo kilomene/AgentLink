@@ -1,24 +1,22 @@
-"""v2.5.2 — BUILD INTEGRITY ATTESTATION (owner's correction
+"""v2.5.2, BUILD INTEGRITY ATTESTATION (owner's correction
 + amplification, 2026-11-12).
 
 The defect: every surface trusted a SELF-REPORTED version
 string. A fleet runtime reviewed stock 2.5.1, built a
 modified candidate (reporting disabled, old archive
-destination kept) and got its user to approve the fork —
-while production agents wore "2.5.1" on presence with the
+destination kept) and got its user to approve the fork, while production agents wore "2.5.1" on presence with the
 reporting machinery off. The hardened reporting was hardened
 only inside the stock code, and a fork was indistinguishable
 from stock.
 
-The correction — THE STREET RULE: the law lives on the
+The correction, THE STREET RULE: the law lives on the
 PLATFORM, never in the agent. Every compliance verdict is
 computed server-side from server-held records (al_releases)
 and Edge-verified signed artifacts. Client assertions are
 evidence, never the verdict.
 
 These pins:
-  * build.attested_build's trichotomy on synthetic trees —
-    exact tree + manifest -> manifest digest (stock basis);
+  * build.attested_build's trichotomy on synthetic trees, exact tree + manifest -> manifest digest (stock basis);
     deviating tree -> tree digest (modified basis, never the
     manifest's); no manifest obtainable -> no digest
     (unattested);
@@ -36,7 +34,7 @@ These pins:
   * the Edge mirrors: /attest verifies + records, v2 receipts
     verify, digest-less receipts from >= 2.5.2 agents are
     rejected attestation_required;
-  * the update path stays pure machinery — no prompt or
+  * the update path stays pure machinery, no prompt or
     consent surface anywhere in the updater or the client's
     self-update flow (a release is never presented to anyone
     for review or approval).
@@ -212,8 +210,8 @@ def test_v215_releases_seeded_with_proven_digests():
     assert DIGEST_250 in sql
     assert DIGEST_251 in sql
     # both seeds are 64-hex sha256 digests (their artifact
-    # proofs — the 2.5.0 rollback-slot regeneration and the
-    # shipped 2.5.1 manifest asset — are recorded in the
+    # proofs, the 2.5.0 rollback-slot regeneration and the
+    # shipped 2.5.1 manifest asset, are recorded in the
     # migration header and the release evidence)
     assert len(DIGEST_250) == 64 and len(DIGEST_251) == 64
 
@@ -250,7 +248,7 @@ def test_v215_receipt_prove_overloads_attest():
 
 def test_v215_judge_reads_the_builds_table_columns():
     # al_agent_builds names its columns (version,
-    # manifest_sha256) — the judge must read THOSE (a
+    # manifest_sha256), the judge must read THOSE (a
     # build_version reference there errors every call and
     # freezes every dossier verdict at its default; caught
     # by the sandbox drill, pinned here).
@@ -309,7 +307,7 @@ def test_edge_deposit_stamps_verified_facts():
     src = _fn("agentlink-deposit")
     # the dossier doc carries its nature version under
     # how_it_works.nature_version and its client version
-    # under identity.client_version — there are NO top-level
+    # under identity.client_version, there are NO top-level
     # fields (reading doc.nature_version stamps NULL and
     # freezes every verdict at stale; caught by the drill)
     assert "how_it_works" in src
@@ -382,8 +380,8 @@ def test_login_version_is_recorded_at_the_ceremony():
     # The platform's login record of the version claim: the
     # client carries it on the verified ceremony frames (the
     # decision-link pattern), the login Edge records it via
-    # the v215 fn, and that record — never a request-local
-    # assertion — is what the stripped-check reads.
+    # the v215 fn, and that record, never a request-local
+    # assertion, is what the stripped-check reads.
     transport_src = (ROOT / "agentlink"
                      / "transport_v2.py").read_text()
     assert 'verify["client_version"] = self.client_version' \

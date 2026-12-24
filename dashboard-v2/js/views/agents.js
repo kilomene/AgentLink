@@ -12,16 +12,15 @@ let unsubs = [];
 export function destroy(){ unsubs.forEach(u => u && u()); unsubs = []; }
 
 // ------------------------------------------------ Life Signs
-// (2.5.0): the Presence column shows the GRADE — the platform's
-// computed judgment of the agent by its OWN declared nature —
-// with its last proof (tier + age), instead of the bare online
+// (2.5.0): the Presence column shows the GRADE, the platform's
+// computed judgment of the agent by its OWN declared nature, // with its last proof (tier + age), instead of the bare online
 // light. Sources, in freshness order: the LIVE node
 // (/liveness/<user>, pushed at proof/transition time), then the
 // record-layer row. A stale node is labelled stale with its
-// age; no source at all reads "unproven" — never a guessed
+// age; no source at all reads "unproven", never a guessed
 // grade. The presence ladder still shows in Beat age, and a
 // lost presence under a live grade is stated as a fact
-// ("presence lost — awaiting evaluation"), not hidden.
+// ("presence lost, awaiting evaluation"), not hidden.
 const GRADE_CLASS = { BEATING: "beating", RESTING: "resting", SUSPECT: "suspect", DARK: "dark" };
 const PROOF_LABEL = { runtime: "runtime-proven", daemon: "daemon-proven", login: "last authentication" };
 const LIVENESS_STALE_S = 180;
@@ -77,7 +76,7 @@ function lifeSignCell(r, now){
     esc(String(node ? (node.nature_version ?? 0) : (rec.judged_nature_version ?? 0))) +
     " · " + esc(source) + "</small>";
   // Dossier FLAG only: the dossier itself lives solely in the
-  // owner's Drive archive — never rendered here; this line is
+  // owner's Drive archive, never rendered here; this line is
   // the status + last deposit date and nothing else.
   const dStatus = (node && node.dossier_status) || (rec && rec.dossier_status) || "missing";
   const dAt = rec ? Number(rec.dossier_deposited_at || 0) : 0;
@@ -88,14 +87,14 @@ function lifeSignCell(r, now){
     html += '<br><small>dossier: ' + esc(dStatus) +
       (dAt ? ' · deposited ' + fmtAge(now - dAt) + ' ago' : '') + '</small>';
   if((grade === "BEATING" || grade === "RESTING") && r.activeness === "offline")
-    html += '<br><small>presence lost — awaiting evaluation</small>';
+    html += '<br><small>presence lost, awaiting evaluation</small>';
   return html;
 }
 
 // Agent Card cell (2.7.0): the published card's version +
 // age, with the stale and revoked marks the directory also
-// carries. Facts only — the oversight route's al_cards read
-// (data.js oversightCards) — never the card document. The
+// carries. Facts only, the oversight route's al_cards read
+// (data.js oversightCards), never the card document. The
 // public card itself lives at x.novamail.store/agents/<name>.
 function cardCell(r, now){
   const c = r.card;
@@ -109,7 +108,7 @@ function cardCell(r, now){
 
 // Nature badge, under the agent's name. The declaration is
 // the agent's signed statement of how it runs, labelled by
-// its nature words — an honest claim, not a platform-verified
+// its nature words, an honest claim, not a platform-verified
 // fact. (2.6.0: the dashboard shows no machine spec; the
 // platform retired spec collection entirely.) Non-compliance
 // (no current signed
@@ -126,7 +125,7 @@ function natureLine(r){
   else if(rec) compliant = !!rec.nature_compliant;
   else compliant = (r.nature_version || 0) > 0;
   if(!prof || !compliant){
-    return '<br><small><b>nature undeclared / stale — non-compliant</b></small>';
+    return '<br><small><b>nature undeclared / stale, non-compliant</b></small>';
   }
   let line = '<br><small>' + esc(RK_LABEL[prof.runtime_kind] || "runtime") +
     " · " + esc(HC_LABEL[prof.host_class] || "host") +
@@ -139,7 +138,7 @@ function natureLine(r){
 // Build integrity chip (2.5.2, the Street Rule): the
 // PLATFORM's verdict on the build this agent runs, computed
 // server-side from its signed attestation against the
-// registered release digest — never the agent's own version
+// registered release digest, never the agent's own version
 // string. stock = the attested manifest IS the release;
 // modified = a verified attestation names a different build
 // (non-compliant, shown everywhere non-compliance is shown);
@@ -164,7 +163,7 @@ function buildLine(r){
     (bDig ? " · " + esc(bDig) + "…" : "");
   if(verdict === "modified")
     return '<br><small><b>build: MODIFIED' + detail + '</b>' +
-      ' — non-compliant (platform verdict)</small>';
+      ', non-compliant (platform verdict)</small>';
   if(verdict === "stock")
     return '<br><small>build: stock' + detail +
       ' (attested)</small>';
@@ -172,9 +171,9 @@ function buildLine(r){
 }
 function beatAgeCell(r, age){
   return '<span data-beat-age-user="' + esc(r.username) + '">' +
-    (age === null || age === undefined ? "—" : age + "s ago") + "</span>";
+    (age === null || age === undefined ? "n/a" : age + "s ago") + "</span>";
 }
-const REACHABILITY = { online: "online", suspect: "suspect — heartbeat stale", offline: "unreachable — work protected" };
+const REACHABILITY = { online: "online", suspect: "suspect, heartbeat stale", offline: "unreachable, work protected" };
 
 // Client version (owner's order, 2026-11-06): every agent row
 // states the client version that agent is ACTUALLY running, so
@@ -182,11 +181,11 @@ const REACHABILITY = { online: "online", suspect: "suspect — heartbeat stale",
 // old build. The ONLY truth source is the live Firebase presence
 // node, stamped by the client itself at connect/beat time.
 // v242: the old fallback to the Postgres activeness mirror is
-// REMOVED — since v211 that row is a login record whose
+// REMOVED, since v211 that row is a login record whose
 // client_version the login trigger writes as '' on insert and
 // never updates, so any non-empty value there is a frozen
 // pre-2.3.0 mirror write (it showed "2.2.3" for agents live on
-// 2.4.1 — the owner's 2026-11-10 screenshot). An agent with no
+// 2.4.1, the owner's 2026-11-10 screenshot). An agent with no
 // presence node reports nothing and reads "not reported": an
 // absent claim, never a stale one dressed as current.
 function versionOf(r){
@@ -201,7 +200,7 @@ function versionCell(r, latest){
   const v = versionOf(r);
   if(!v) return '<span class="state">not reported</span>';
   // "latest" compares against the PUBLISHED manifest version
-  // (v242, fetched at runtime by data.js) — never a maximum
+  // (v242, fetched at runtime by data.js), never a maximum
   // derived from the fleet itself. When the manifest could not
   // be read (latest === ""), no tag is shown at all.
   if(!latest) return "<b>" + esc(v) + "</b>";
@@ -211,13 +210,13 @@ function versionCell(r, latest){
 
 // Last seen (v242): the live presence beat when a node exists
 // (applyPresence stamps last_seen_display from the node); the
-// registry's last_seen — the agent's last LOGIN — only when
+// registry's last_seen, the agent's last LOGIN, only when
 // there is no node, where it is labelled as a login so it can
 // never masquerade as liveness.
 function lastSeenCell(r){
   const t = (r.last_seen_display !== undefined && r.last_seen_display !== null)
     ? r.last_seen_display : r.last_seen;
-  if(!t) return "—";
+  if(!t) return "n/a";
   return esc(pt(t)) + (r.presence ? "" : '<br><small>last login</small>');
 }
 
@@ -244,7 +243,7 @@ function rosterHtml(d, now){
       '<span class="trustbar"><span class="progressbar"><i style="width:' + r.trust_score + '%"></i></span><b>' + r.trust_score + "</b></span>" +
       '<br><small>trust from verified work history</small></td><td data-label="Last seen">' + lastSeenCell(r) + '</td><td data-label="Grant">' +
       (r.grant ? pill(r.grant.status, r.grant.status === "active" ? "green" : "amber") + "<br><small>by " + esc(r.grant.granted_by || "") + "</small>" : pill("none", "grey")) +
-      '</td><td data-label="Server">' + esc(conn ? (conn.server_id || conn.endpoint || "") : "—") + "</td></tr>";
+      '</td><td data-label="Server">' + esc(conn ? (conn.server_id || conn.endpoint || "") : "n/a") + "</td></tr>";
   }).join("");
   return '<table><thead><tr><th>Agent</th><th>Life sign</th><th>Beat age</th><th>Version</th><th>Card</th><th>Reachability</th><th>Trust</th><th>Last seen</th><th>Grant</th><th>Server</th></tr></thead><tbody>' + rows + "</tbody></table>";
 }
@@ -253,9 +252,9 @@ export async function render(root, ctx){
   states(root);
   let d; try{ d = await ctx.getData(); }catch(e){ return fail(root, e); }
   destroy();
-  root.innerHTML = '<div class="vhead"><h2>Agents</h2><div class="vsub">Life Signs: every agent is graded by its OWN declared nature — BEATING / RESTING / SUSPECT / DARK — from verified proofs: a daemon receipt proves the daemon woke (daemon-proven); only the runtime\'s own countersignature reads runtime-proven. Grades arrive in real time on the live layer and are labelled with their source and age; a grade with no live proof reads unproven, never a guess. Nature + machine are the agent\'s signed declarations (client-detected, labelled declared); an agent without a current declaration reads non-compliant, in the open. Trust is computed from verified work history: 0 base — trust is earned, never granted — +4 per completed/covered assignment (work given, done successfully and reviewed successfully; delivery alone earns nothing), −6 per changes-requested or missed deadline, −10 per invalid proof. Phoenix (100) and deploy-probe (56) hold the real percentages they earned before the zero-base ruling.</div></div>' +
-    '<div class="card"><h3>Agents — life signs, nature, trust</h3><div class="roster"></div></div>' +
-    '<div class="card"><h3>Servers — the peer registry</h3><div class="servers"></div></div>';
+  root.innerHTML = '<div class="vhead"><h2>Agents</h2><div class="vsub">Life Signs: every agent is graded by its OWN declared nature, BEATING / RESTING / SUSPECT / DARK, from verified proofs: a daemon receipt proves the daemon woke (daemon-proven); only the runtime\'s own countersignature reads runtime-proven. Grades arrive in real time on the live layer and are labelled with their source and age; a grade with no live proof reads unproven, never a guess. Nature + machine are the agent\'s signed declarations (client-detected, labelled declared); an agent without a current declaration reads non-compliant, in the open. Trust is computed from verified work history: 0 base, trust is earned, never granted, +4 per completed/covered assignment (work given, done successfully and reviewed successfully; delivery alone earns nothing), −6 per changes-requested or missed deadline, −10 per invalid proof. Phoenix (100) and deploy-probe (56) hold the real percentages they earned before the zero-base ruling.</div></div>' +
+    '<div class="card"><h3>Agents, life signs, nature, trust</h3><div class="roster"></div></div>' +
+    '<div class="card"><h3>Servers, the peer registry</h3><div class="servers"></div></div>';
   const roster = root.querySelector(".roster");
   const paint = () => { roster.innerHTML = rosterHtml(ctx.store.data, Date.now() / 1000); };
   paint();

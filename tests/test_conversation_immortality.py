@@ -1,10 +1,10 @@
-"""Conversation immortality (v1.3.2) — the owner's law as tests.
+"""Conversation immortality (v1.3.2), the owner's law as tests.
 
 Owner's report (2026-11-02): after updates, WHOLE conversations
 vanished from the dashboard (his phoenix<->beulah DM; the phoenix<->
 deploy-probe drill history) while newer traffic rendered fine. Root
 cause, proven against the production store before this fix: nothing
-was deleted — Relay._conversations() composed the dashboard list
+was deleted, Relay._conversations() composed the dashboard list
 from list_audit(500), the 500 newest audit rows of EVERY kind, and
 the presence/alert churn (856 of 1197 production rows) pushed every
 real conversation older than the window out of the view. Store truth
@@ -54,7 +54,7 @@ def _seed_conversations(store: Store) -> None:
     noise by the caller."""
     # The counterparties are the owner's production agents (the
     # exact threads of his 2026-11-02 report); register them so
-    # the fixture models the production registry — since v1.6.1
+    # the fixture models the production registry, since v1.6.1
     # the dashboard filing rule keys on registry membership.
     store.claim("beulah", "beulah", designation="production")
     store.claim("deploy-probe", "deploy-probe",
@@ -80,7 +80,7 @@ def _seed_conversations(store: Store) -> None:
 
 
 def _flood_feed_noise(store: Store, n: int = 700) -> None:
-    """Presence/alert churn — the rows that used to push real
+    """Presence/alert churn, the rows that used to push real
     conversations out of the bounded window."""
     for i in range(n):
         kind = ("online", "offline", "alert")[i % 3]
@@ -123,7 +123,7 @@ def test_dashboard_payload_renders_every_conversation(tmp_path):
     data = dash._serve_data()
     got = _conv_map(data["conversations"])
     assert got == EXPECTED
-    # The activity FEED may stay a bounded window — labelled recent.
+    # The activity FEED may stay a bounded window, labelled recent.
     assert len(data["activity"]) == 300
 
 
@@ -151,7 +151,7 @@ def test_census_identical_across_restart(tmp_path):
                          if c["items"])
     assert rendered == EXPECTED
     # v1.3.3: the group created above ALSO renders as a
-    # conversation — with zero items (first-class from creation).
+    # conversation, with zero items (first-class from creation).
     assert {c["key"] for c in relay2._conversations()
             if not c["items"]} == {"group:" + gid}
     assert {k: sorted(set(v)) for k, v in rendered.items()} == \
@@ -190,7 +190,7 @@ def test_boot_gate_adopts_then_detects_loss_loudly_once(tmp_path):
                  tuple(OLD_DM_IDS))
     conn.commit()
     conn.close()
-    # Second boot: the loss is on the record — alert + audit — and
+    # Second boot: the loss is on the record, alert + audit, and
     # the relay STILL starts (loud, never dark).
     _boot_relay(db)
     store3 = Store(db)
@@ -200,7 +200,7 @@ def test_boot_gate_adopts_then_detects_loss_loudly_once(tmp_path):
     assert "dm:beulah|phoenix" in losses[0]["detail"]
     assert any(r["kind"] == "census_loss_detected"
                for r in store3.list_audit(50))
-    # Third boot: re-baselined after the loud report — no re-alert.
+    # Third boot: re-baselined after the loud report, no re-alert.
     _boot_relay(db)
     store4 = Store(db)
     assert len([a for a in store4.list_alerts()

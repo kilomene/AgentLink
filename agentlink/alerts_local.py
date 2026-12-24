@@ -3,7 +3,7 @@ OUTSIDE the relay process (auto-update rollbacks, backup failures)
 are recorded as append-only alert records in the agent's state dir.
 `agentlink alerts list` reads these together with the relay backend's
 alert table, so an alert exists and is queryable even with zero
-dispatch channels configured — nothing depends on a channel working.
+dispatch channels configured, nothing depends on a channel working.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-"""v1.8.1 — the grant, corrected (owner's ruling 2026-11-04).
+"""v1.8.1, the grant, corrected (owner's ruling 2026-11-04).
 
 The v1.8.0 grant model (platform operator issues named-scope
 grants; a relay-side test mailbox executes) was rejected by the
@@ -38,19 +38,19 @@ these pins hold it:
       verbatim under its restricted name. Nothing rounds up.
   C11. NARROWING UPDATES THE PROFILE: re-registering a
       connector with a narrowed action table re-synthesizes
-      the advertised profile — the dropped capability leaves
+      the advertised profile, the dropped capability leaves
       the store row the moment the narrower declaration lands.
   C5. RED LINES BELONG TO THE AGENT'S OWNER: the approval waits
       in the agent's own queue; the owner's agent-side rejection
       means the action NEVER executes; approval executes it.
   C6. THE HARD EXCLUSION AT THE BOUNDARY: a payment-shaped
-      action class cannot be declared — CallableConnector
+      action class cannot be declared, CallableConnector
       raises at construction, and a hello smuggling one in an
       inventory is refused whole (stored inventory stands,
       audit row written).
   C7. DASHBOARD PAYLOAD = LINKAGE: grant state + grantor, the
       per-connector linked state with OAuth scopes, derived
-      capabilities — and NO platform connector list.
+      capabilities, and NO platform connector list.
   C8. REQUESTED IS NOT GRANTED: while a request merely pends,
       actions refuse and every surface says "requested".
 
@@ -169,7 +169,7 @@ async def ceremony(a, grantor="the agent's owner"):
 
 def gmail_connector():
     """A Gmail-shaped OAuth-linked connector over a plain
-    callable — the host-bridge shape the production proof uses
+    callable, the host-bridge shape the production proof uses
     with the real CLI."""
     return CallableConnector(
         "gmail",
@@ -182,13 +182,13 @@ def gmail_connector():
 
 
 # ---------------------------------------------------------------------
-# C1 — no operator path can create a grant
+# C1, no operator path can create a grant
 # ---------------------------------------------------------------------
 
 def test_c1_cli_has_no_issuance_path(relay_env, state_root):
     store = relay_env["relay"].store
     # The v1.8.0 operator commands are gone: unknown subcommands,
-    # exit 2, and — the point — nothing is created anywhere.
+    # exit 2, and, the point, nothing is created anywhere.
     assert cli_grant(["issue", "anyone", "--scopes",
                       "mail.read"]) == 2
     assert cli_grant(["approve", "appr-whatever"]) == 2
@@ -199,7 +199,7 @@ def test_c1_cli_has_no_issuance_path(relay_env, state_root):
 
 
 # ---------------------------------------------------------------------
-# C2 — the signed, agent-initiated flow
+# C2, the signed, agent-initiated flow
 # ---------------------------------------------------------------------
 
 def test_c2_request_then_allow_is_the_only_way(
@@ -312,7 +312,7 @@ def test_c2_forged_statement_is_refused(relay_env, state_root,
 
 
 # ---------------------------------------------------------------------
-# C3 — coverage is the vault
+# C3, coverage is the vault
 # ---------------------------------------------------------------------
 
 def test_c3_coverage_follows_the_vault(relay_env, state_root,
@@ -357,7 +357,7 @@ def test_c3_coverage_follows_the_vault(relay_env, state_root,
 
 
 # ---------------------------------------------------------------------
-# C4 — capability synthesis
+# C4, capability synthesis
 # ---------------------------------------------------------------------
 
 def test_c4_capabilities_synthesized_from_connectors(
@@ -404,7 +404,7 @@ def test_c4_capabilities_synthesized_from_connectors(
 
 
 # ---------------------------------------------------------------------
-# C5 — red lines belong to the agent's owner
+# C5, red lines belong to the agent's owner
 # ---------------------------------------------------------------------
 
 def test_c5_red_line_owner_decides(relay_env, state_root,
@@ -456,7 +456,7 @@ def test_c5_red_line_owner_decides(relay_env, state_root,
 
 
 # ---------------------------------------------------------------------
-# C6 — the hard exclusion at the declaration boundary
+# C6, the hard exclusion at the declaration boundary
 # ---------------------------------------------------------------------
 
 def test_c6_payment_class_cannot_be_declared(relay_env,
@@ -507,7 +507,7 @@ def test_c6_payment_class_cannot_be_declared(relay_env,
 
 
 # ---------------------------------------------------------------------
-# C7 + C8 — payload linkage; requested is not granted
+# C7 + C8, payload linkage; requested is not granted
 # ---------------------------------------------------------------------
 
 def test_c7_c8_payload_linkage_and_requested_state(
@@ -531,7 +531,7 @@ def test_c7_c8_payload_linkage_and_requested_state(
             assert "no active grant" in (out.get("reason")
                                          or ""), out
             # C7: after the allow, the payload carries the full
-            # linkage picture — and no platform connector list.
+            # linkage picture, and no platform connector list.
             await a.allow_permission("clink's owner")
             payload = relay._dashboard_data()
             assert "grant_connectors" not in payload, payload
@@ -563,7 +563,7 @@ def test_c7_c8_payload_linkage_and_requested_state(
 
 
 # ---------------------------------------------------------------------
-# C9 — per-agent connector isolation (owner's doctrine)
+# C9, per-agent connector isolation (owner's doctrine)
 # ---------------------------------------------------------------------
 
 def test_c9_cross_agent_connector_use_is_not_routable(
@@ -593,7 +593,7 @@ def test_c9_cross_agent_connector_use_is_not_routable(
             a_receipts = {r["id"] for r in store.list_receipts(
                 username="isoa", limit=100)}
             assert a_receipts, "baseline: A has its own receipts"
-            # B aims at A's connector by name: refused — the
+            # B aims at A's connector by name: refused, the
             # name lives in A's vault, not B's; B's active grant
             # does not reach it.
             out = await b.connector_action("testmail", "list", {})
@@ -602,7 +602,7 @@ def test_c9_cross_agent_connector_use_is_not_routable(
                                          or ""), out
             # B smuggles A's username into a raw authorize ask:
             # the relay binds the ask to the authenticated peer
-            # (B) — still refused, and any receipt is B's.
+            # (B), still refused, and any receipt is B's.
             out = await b._request(
                 {"type": "grant_action", "connector": "testmail",
                  "action": "list", "params": {},
@@ -625,13 +625,13 @@ def test_c9_cross_agent_connector_use_is_not_routable(
 
 
 # ---------------------------------------------------------------------
-# C10 — synthesis is granular and truthful (owner's doctrine)
+# C10, synthesis is granular and truthful (owner's doctrine)
 # ---------------------------------------------------------------------
 
 def test_c10_synthesis_is_granular_and_truthful(
         relay_env, state_root, dead_convention):
     from agentlink.connectors import derived_capabilities_for
-    # Pure derivation, exactly as declared — nothing rounds up.
+    # Pure derivation, exactly as declared, nothing rounds up.
     recv_only = {"name": "gmail", "linked": True,
                  "capabilities": [],
                  "actions": {"search": "mail.read",
@@ -650,7 +650,7 @@ def test_c10_synthesis_is_granular_and_truthful(
     async def _t():
         # Live: a receive-only agent's advertised profile (and
         # the store row work-matching reads) carries receive and
-        # NOT send — as-is, no inference.
+        # NOT send, as-is, no inference.
         recv = CallableConnector(
             "gmail", lambda act, p: {"ok": True},
             actions={"search": "mail.read"}, service="gmail",
@@ -674,7 +674,7 @@ def test_c10_synthesis_is_granular_and_truthful(
 
 
 # ---------------------------------------------------------------------
-# C11 — narrowing a connector updates the advertised profile
+# C11, narrowing a connector updates the advertised profile
 # ---------------------------------------------------------------------
 
 def test_c11_narrowing_a_connector_updates_the_profile(

@@ -1,8 +1,8 @@
-// AgentLink v2.5.0 — liveness Edge Function (Life Signs,
+// AgentLink v2.5.0, liveness Edge Function (Life Signs,
 // migration v213). The verification seat for the proof machinery:
 // the sweep issues challenges (Postgres), daemons answer them by
 // signing the nonce with their identity key, runtimes countersign
-// proofs and nature declarations — THIS function verifies every
+// proofs and nature declarations, THIS function verifies every
 // Ed25519 signature against the registry key and records the
 // verdict through the v213 apply functions. The platform verifies
 // and keeps time; it never signs or answers on an agent's behalf.
@@ -11,13 +11,12 @@
 //   The JWT's username claim is the only identity.
 //
 //   POST /challenge  my outstanding challenge (or none)
-//   POST /answer     daemon receipt: {challenge_id, ts, sig} —
-//                    sig over receipt_payload(username,
+//   POST /answer     daemon receipt: {challenge_id, ts, sig}, //                    sig over receipt_payload(username,
 //                    challenge_id, nonce, 'daemon', ts); the tier
 //                    is inside the signed bytes and this route
 //                    only ever records the DAEMON tier
 //   POST /prove      runtime proof: {ts, sig} over
-//                    prove_payload(username, ts) — the stronger
+//                    prove_payload(username, ts), the stronger
 //                    tier, recorded only here
 //   POST /declare    nature declaration: {profile, ts, sig} over
 //                    declare_payload(username, canonical profile,
@@ -26,13 +25,13 @@
 //   POST /drift      RETIRED (2.6.0, Part 1): the machine spec
 //                    is no longer collected, stored or judged.
 //                    Legacy drift reports are accepted and
-//                    DISCARDED ({ok:true, retired:true}) — no
-//                    state write, no spec_drift update — so a
+//                    DISCARDED ({ok:true, retired:true}), no
+//                    state write, no spec_drift update, so a
 //                    legacy client never error-loops on a door
 //                    the platform deliberately closed.
 //   POST /dossier-status  the daemon's signed dossier flag:
 //                    {status, deposited_at, version, ts, sig}
-//                    over dossier_status_payload(...) — a FLAG
+//                    over dossier_status_payload(...), a FLAG
 //                    + a date only; dossier content lives solely
 //                    in the owner's Drive archive, never here
 //   POST /peer       nature-fit surface for assignment:
@@ -80,7 +79,7 @@ const supabase = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
 );
 
-/** Canonical JSON: sorted keys, compact separators — the mirror
+/** Canonical JSON: sorted keys, compact separators, the mirror
  * of liveness.py canonical_json. */
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
@@ -106,12 +105,12 @@ function provePayload(username: string, ts: number): string {
   return `agentlink-liveness-prove-v1|${username}|${ts}`;
 }
 
-// Build Integrity Attestation (2.5.2, v215) — mirrors of
+// Build Integrity Attestation (2.5.2, v215), mirrors of
 // agentlink/liveness.py. The manifest digest rides INSIDE
 // the signed bytes (v2 payloads): a build that strips
 // attestation cannot produce these signatures' meaning, and
 // a digest-less receipt from an agent recorded at >= 2.5.2
-// is rejected outright (attestation_required) — a visible
+// is rejected outright (attestation_required), a visible
 // state, never a silent pass. The verdict itself is computed
 // in the database from the registered release digest (THE
 // STREET RULE: the platform judges; clients supply signed
@@ -159,7 +158,7 @@ function semverGte(a: string, b: string): boolean {
 /** The version a digest BELONGS to, per the platform's own
  * register; falls back to the login-recorded version when
  * the digest is registered nowhere (a modified build of the
- * running version — the attestation fn judges it). */
+ * running version, the attestation fn judges it). */
 async function versionForDigest(username: string,
   digest: string): Promise<string> {
   const row = await selectOne(supabase, "al_releases",
@@ -194,7 +193,7 @@ function dossierStatusPayload(username: string, status: string,
 // propagates on the live layer at the moment it is verified.
 // The /liveness/<user> RTDB node is composed HERE (and by the
 // doorbell tapper at sweep transitions) from the RECORD layer's
-// truth — the sweep-computed grade + proof summary + as_of
+// truth, the sweep-computed grade + proof summary + as_of
 // server stamp. The mirror of liveness.py compose_liveness_node.
 
 async function rtdb(token: string, method: string, path: string,
@@ -257,8 +256,7 @@ function composeNode(
 
 /** Push the agent's live node from the record. Fail-soft: the
  * record has landed; a failed push is retried by the tapper /
- * next event, and surfaces mark the node stale by its as_of —
- * a stale node is never dressed as current. */
+ * next event, and surfaces mark the node stale by its as_of, * a stale node is never dressed as current. */
 async function pushLiveNode(username: string): Promise<void> {
   try {
     const lv = await selectOne(supabase, "al_liveness", "*",
@@ -276,7 +274,7 @@ async function pushLiveNode(username: string): Promise<void> {
   }
 }
 
-/** Evaluate the agent's grade NOW (the scoped sweep — the same
+/** Evaluate the agent's grade NOW (the scoped sweep, the same
  * function the pg_cron fleet sweep loops) and push the node:
  * proof → verified → graded → live, in one request. */
 async function evaluate(username: string): Promise<void> {
@@ -317,7 +315,7 @@ Deno.serve(async (req) => {
   const me = claims.username as string;
   // Containment (2.6.0, Part 4): suspension switch (support is
   // the only exempt Edge; this is not it), then the payload
-  // cap, then the per-agent rate limit — all before any route
+  // cap, then the per-agent rate limit, all before any route
   // touches state. The rate limit is 240/min: proof cadences
   // are minutes-scale, so this is headroom, not a squeeze.
   const suspended = await suspendedRefusal(supabase, me);
@@ -376,8 +374,7 @@ Deno.serve(async (req) => {
       // Build attestation (2.5.2): the digest rides inside
       // the signed receipt (v2 payload). A digest-less
       // receipt from an agent the platform recorded at
-      // >= 2.5.2 is a build with attestation stripped —
-      // rejected loudly, never silently beating.
+      // >= 2.5.2 is a build with attestation stripped, // rejected loudly, never silently beating.
       const digest = String(body.build_digest ?? "");
       const hasDigest = DIGEST_RE.test(digest);
       if (!hasDigest) {
@@ -385,7 +382,7 @@ Deno.serve(async (req) => {
         if (recorded && semverGte(recorded, "2.5.2")) {
           return errorResponse("attestation_required",
             "this agent is recorded at client " + recorded +
-            " but its receipt carries no build digest — " +
+            " but its receipt carries no build digest, " +
             "attestation is part of the signed receipt since " +
             "2.5.2 and cannot be stripped quietly", 403);
         }
@@ -434,7 +431,7 @@ Deno.serve(async (req) => {
         if (recorded && semverGte(recorded, "2.5.2")) {
           return errorResponse("attestation_required",
             "this agent is recorded at client " + recorded +
-            " but its proof carries no build digest — " +
+            " but its proof carries no build digest, " +
             "attestation is part of the signed proof since " +
             "2.5.2 and cannot be stripped quietly", 403);
         }
@@ -488,8 +485,7 @@ Deno.serve(async (req) => {
           "declaration timestamp is outside the acceptance "
           + "window", 400);
       }
-      // The signature is verified over the profile AS SENT —
-      // a legacy client's signature covers its whole profile,
+      // The signature is verified over the profile AS SENT, // a legacy client's signature covers its whole profile,
       // spec fields included, and must still verify.
       const ok = await verified(me,
         declarePayload(me, profile, ts), body.sig);
@@ -528,7 +524,7 @@ Deno.serve(async (req) => {
       // that still report drift on their start cadence do not
       // error-loop against a door the platform closed on
       // purpose. NO signature check (the report is not
-      // believed, recorded or acted on — verifying it would
+      // believed, recorded or acted on, verifying it would
       // only give a dead concept a live code path), NO state
       // write, NO spec_drift update, NO live-node push.
       return jsonResponse({ ok: true, retired: true });
@@ -536,7 +532,7 @@ Deno.serve(async (req) => {
 
     if (route === "dossier-status") {
       // Dossier flag: the daemon's signed report of its Drive
-      // dossier state (flag + deposit date ONLY — dossier
+      // dossier state (flag + deposit date ONLY, dossier
       // content never transits this platform; it lives solely
       // in the owner's Drive archive).
       const ts = Number(body.ts ?? 0);
@@ -577,7 +573,7 @@ Deno.serve(async (req) => {
     if (route === "attest") {
       // The BUILD STATEMENT (2.5.2): signed at login and on
       // the start that follows every update. The statement is
-      // EVIDENCE — the digest of the manifest the client
+      // EVIDENCE, the digest of the manifest the client
       // installed from, signed with its identity key. The
       // verdict is computed in the database against the
       // registered release digest (al_build_apply_attestation)
@@ -600,7 +596,7 @@ Deno.serve(async (req) => {
           "the registry key", 403);
       }
       // Replay (2.6.0, Part 4; hostile case 7): the identical
-      // signed statement is claimed once — a captured build
+      // signed statement is claimed once, a captured build
       // statement replayed inside its ±600s window is refused,
       // never re-judged.
       if (!await claimOnce(supabase, "build_attest", me,

@@ -1,4 +1,4 @@
-// AgentLink v2.0 — dashboard operator-auth Edge Function (Phase 7).
+// AgentLink v2.0, dashboard operator-auth Edge Function (Phase 7).
 // Source directory: supabase/functions/agentlink-dashboard/.
 // DEPLOY SLUG: the static frontend (dashboard-v2/js/data.js) calls
 // POST {edgeBase}/dashboard-login, so this function is deployed
@@ -32,7 +32,7 @@
 //             supabase_jwt, expires_in, session_expires_in}
 //     -> 401 uniform {ok:false, error:"invalid_credentials"} on ANY
 //             mismatch (missing / empty / wrong password are the
-//             same answer — no oracle about which part failed)
+//             same answer, no oracle about which part failed)
 //     -> 429 {ok:false, error:"rate_limited"} past the failure cap
 //   Refresh {action:"refresh", device_token}   (the README's
 //             "second route": re-mint the JWT from the device
@@ -45,10 +45,10 @@
 //     -> 401 uniform, when the session is unknown or expired
 //   Logout  {action:"logout", session_token}   (device_token is
 //             accepted as an alias for the same field)
-//     -> 200 {ok:true} — idempotent: an unknown token is already
+//     -> 200 {ok:true}, idempotent: an unknown token is already
 //             logged out, so it gets the same answer
 //
-// FIELD NAMES — the frontend wins (Phase 7 instruction): data.js
+// FIELD NAMES, the frontend wins (Phase 7 instruction): data.js
 // reads j.device_token and j.access_token, so those are the
 // canonical response names. session_token / supabase_jwt are the
 // same two values under the Phase 7 brief's names, returned as
@@ -66,12 +66,12 @@
 // field, hashed immediately and compared in constant time). The
 // presented password is hashed with the same SHA-256 and the two
 // hex digests are compared with constantTimeEqual from the shared
-// module — raw passwords are never compared, stored or returned.
+// module, raw passwords are never compared, stored or returned.
 //
 // THE OPERATOR JWT is minted by a LOCAL variant of the shared
 // mintSupabaseJwt (the shared file is reused, not edited): same
 // HS256 scheme, same AGENTLINK_JWT_SECRET, same stable `sub`
-// derivation, same 3600s TTL — plus the operator claims this
+// derivation, same 3600s TTL, plus the operator claims this
 // phase's RLS helper (al_jwt_is_operator) reads: the boolean claim
 // operator=true AND the string claim app_role="operator" (the two
 // documented spellings; see migration-v200-operator.sql), with
@@ -186,7 +186,7 @@ async function mintOperatorJwt(): Promise<string> {
 function tokenResponse(deviceToken: string, accessToken: string): Response {
   return jsonResponse({
     ok: true,
-    // Canonical names — the ones dashboard-v2/js/data.js reads.
+    // Canonical names, the ones dashboard-v2/js/data.js reads.
     device_token: deviceToken,
     access_token: accessToken,
     // Phase 7 brief names for the same two values.
@@ -200,8 +200,8 @@ function tokenResponse(deviceToken: string, accessToken: string): Response {
 }
 
 function invalidCredentials(): Response {
-  // One uniform refusal for every credential failure — missing,
-  // empty, malformed or wrong — so the wire reveals nothing about
+  // One uniform refusal for every credential failure, missing,
+  // empty, malformed or wrong, so the wire reveals nothing about
   // which part failed (dashboard.py answers every bad login with
   // the same "Wrong password." page; this is its JSON shape).
   return errorResponse(
@@ -299,7 +299,7 @@ Deno.serve(async (req: Request) => {
     const configuredHash = env("DASHBOARD_PASSWORD_SHA256").trim().toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(configuredHash)) {
       // A missing or malformed function secret is a deploy defect,
-      // never a credential failure — name the env NAME only.
+      // never a credential failure, name the env NAME only.
       throw new Error(
         "DASHBOARD_PASSWORD_SHA256 is not set (or is not a SHA-256 hex digest) in this function's env",
       );
@@ -326,7 +326,7 @@ Deno.serve(async (req: Request) => {
     });
     return tokenResponse(deviceToken, await mintOperatorJwt());
   } catch (e) {
-    // Config defects surface as a named 500 — never as a fake
+    // Config defects surface as a named 500, never as a fake
     // credential failure, and the message names env NAMES only,
     // never values.
     return errorResponse(

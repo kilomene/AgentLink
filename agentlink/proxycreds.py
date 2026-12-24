@@ -1,7 +1,7 @@
 """Dial-time egress-proxy credential resolution and racing.
 
 THE DEFECT THIS KILLS: outbound transports used to take the
-egress-proxy credential from the PROCESS ENVIRONMENT — a value
+egress-proxy credential from the PROCESS ENVIRONMENT, a value
 pinned at process start. When the runtime rotates the proxy
 token, the environment of every already-running process keeps
 the dead credential, and the transport strands until a restart
@@ -12,24 +12,23 @@ processes had no way to adopt the fresh one).
 
 THE PATTERN (the platform-wide contract, shared with the
 tunnel client): every outbound connection attempt RESOLVES
-credentials fresh, races the candidates in parallel —
-first success wins — caches the winner, and invalidates the
+credentials fresh, races the candidates in parallel, first success wins, caches the winner, and invalidates the
 cache on failure. Adoption of a rotated credential never
 needs a restart. Resolution order (canonical contract):
 
-  1. the CANONICAL VERIFIED-CREDENTIAL FILE — proxy_watch
+  1. the CANONICAL VERIFIED-CREDENTIAL FILE, proxy_watch
      publishes the currently-verified working credential to
      ~/workspace/agentlink-deploy/proxy-current.env
      (atomically, 0600, KEY=value env format;
      $AGENTLINK_PROXY_CANONICAL may name another path). It
      outranks everything, including the local winner cache:
      it is verified evidence, not a guess. The chain is
-     complete without it — an absent file is skipped.
+     complete without it, an absent file is skipped.
   2. the cached winner (locally verified by a completed
      dial; dropped the moment it fails),
   3. a proxy override ($AGENTLINK_PROXY_OVERRIDE names a
      proxy.env-style file or a file holding one proxy URL),
-  4. the current ~/.vm-agent/proxy.env — re-read at every
+  4. the current ~/.vm-agent/proxy.env, re-read at every
      resolution, so a rotation that lands on disk is seen,
   5. harvested candidates: proxy values found in process
      environments under /proc (a sibling started after the
@@ -189,7 +188,7 @@ def _proxy_env_paths() -> list[str]:
     each /home/*/.vm-agent/proxy.env. The /home sweep is not
     decoration: a process running as root resolves "~" to
     /root and would otherwise never see the deployment
-    user's file — the exact trap that bit tunnel_watch's
+    user's file, the exact trap that bit tunnel_watch's
     first systemd runs."""
     paths = [os.path.expanduser(os.path.join("~", PROXY_ENV_NAME))]
     try:
@@ -255,9 +254,9 @@ def open_url(req, timeout: float = 30.0):
     """Open a urllib Request, racing the freshly resolved
     proxy candidates through explicit ProxyHandlers (urllib's
     default opener would take the proxy from the process
-    environment — pinned at process start). Returns the
+    environment, pinned at process start). Returns the
     response (the caller owns closing it). An HTTPError means
-    the request REACHED a server — that candidate worked, so
+    the request REACHED a server, that candidate worked, so
     it is crowned and the error propagates untouched; only
     transport failures move the race to the next candidate.
     With no proxy in play this is exactly urlopen."""

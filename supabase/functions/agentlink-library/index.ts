@@ -1,10 +1,9 @@
-// AgentLink v2.0 — library Edge Function (coverage phase). The
+// AgentLink v2.0, library Edge Function (coverage phase). The
 // delivery-library reads cross users, groups and chains, so
 // their visibility rule (sender OR recipient OR chain-next OR
 // group member, evaluated over the newest 1000 entries) is a
 // service-role computation, mirroring store.search_library /
-// store.get_library_entry + relay._on_library_fetch exactly —
-// including WHICH content column a caller receives (the
+// store.get_library_entry + relay._on_library_fetch exactly, // including WHICH content column a caller receives (the
 // recipient's copy, the sender's own copy, the chain-next copy,
 // or the group copy, picked by the caller's relation to the
 // delivery; the client decrypts).

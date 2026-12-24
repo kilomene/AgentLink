@@ -1,21 +1,21 @@
-"""Owner archive — Disappearing Mode v2 (2.4.0); universal
+"""Owner archive, Disappearing Mode v2 (2.4.0); universal
 deposit (2.4.1).
 
 2.4.1 (owner ruling 2026-11-10): the Drive deposit is no longer
-disappearing-only — EVERY send (standard + disappearing, DM +
+disappearing-only, EVERY send (standard + disappearing, DM +
 group + channel) deposits its oversight-sealed envelope here at
 send time, through this same core. The asymmetry the ruling
 keeps: disappearing deposits stay FAIL-CLOSED (no deposit, no
-send — transport._disappearing_gate), while STANDARD deposits
-are mandatory-but-not-blocking — the Supabase archive write
+send, transport._disappearing_gate), while STANDARD deposits
+are mandatory-but-not-blocking, the Supabase archive write
 (al_audit_log) remains the durability of record, so a failed
 standard deposit retries through the durable DepositRetryQueue
 below (visible in diagnostics; permanent failure parks loudly
 in the dead-letter park, never silently drops) and lands when
 the service recovers. A standard record cross-references the
 Supabase archive: it carries ``mode: "standard"`` plus
-``audit_seq`` — the al_audit_log ``seq`` of the row holding the
-same envelope — so the Drive chain and the Supabase archive
+``audit_seq``, the al_audit_log ``seq`` of the row holding the
+same envelope, so the Drive chain and the Supabase archive
 point at each other by construction.
 
 The durable record of every disappearing chat lives in the
@@ -25,11 +25,11 @@ never erases. This module is the PLATFORM-PORTABLE CORE of the
 archive service (owner's compute-diversification ruling,
 2026-11-10): deposit validation, the per-agent folder layout,
 and the append-only hash chain are pure functions of a record
-dict plus a *backend* — a backend is any object with
+dict plus a *backend*, a backend is any object with
 ``deposit(record) -> confirmation``. The same core runs:
 
 * inside the Firebase Cloud Function that hosts the production
-  deposit/read service (workstream d — the JS twin of this core
+  deposit/read service (workstream d, the JS twin of this core
   lives in ``firebase/functions/archiveCore.js`` and MUST stay
   byte-compatible on the chain hash);
 * inside the sandbox/drill harness against a local directory
@@ -39,24 +39,23 @@ dict plus a *backend* — a backend is any object with
 
 TWO-COPY LAW (2.5.0, owner correction 2026-11-11): every
 archive deposit of a REAL conversation lands TWO copies in the
-agent's archive subfolder — the SEALED hash-chained file
+agent's archive subfolder, the SEALED hash-chained file
 (tamper evidence of record; this module's chain) and, beside
 it, a READABLE transcript (``<conversation>.readable.md``)
 rendered from the plaintext the DEPOSITOR already holds at
-deposit time (sender-side or participant-side local plaintext —
-NEVER produced by breaking the seal server-side; a depositor
+deposit time (sender-side or participant-side local plaintext, NEVER produced by breaking the seal server-side; a depositor
 with no plaintext deposits the chain only and the gap is a
 visible note in its deposit report). SEALED for proof, READABLE
 for the owner. PRIVACY POSTURE (owner's explicit order): the
 readable copies are plaintext in the owner's own Drive, in the
-owner's own archive, at the owner's order — his archive, his
+owner's own archive, at the owner's order, his archive, his
 call; the sealed chain remains the copy that proves nothing was
 altered. Media entries render as a readable placeholder line
 (name/size/sha256), never a fake inline.
 
 Portability boundary: everything above the backend interface is
 portable (validation, layout, chaining, read/verify). The
-backend is the only platform-specific piece — Drive REST +
+backend is the only platform-specific piece, Drive REST +
 service credential on Firebase, Drive CLI on this VM, plain
 files in the sandbox. NO component that can erase (client
 sweeps, pg_cron, Firebase housekeeping) holds an archive
@@ -64,9 +63,9 @@ credential or a code path to a backend: permanence is
 structural (DESIGN-BRIEF rule 5).
 
 Sealed-only law: a record carries the OVERSIGHT-SEALED copy
-(an ``encrypt_for`` envelope — ``ct``/``nonce``/``eph_pub``)
+(an ``encrypt_for`` envelope, ``ct``/``nonce``/``eph_pub``)
 or an oversight-sealed content-key wrap. A record carrying a
-plaintext body is REFUSED, loudly — the archive never sees
+plaintext body is REFUSED, loudly, the archive never sees
 plaintext, on any backend, ever.
 """
 
@@ -79,7 +78,7 @@ from pathlib import Path
 
 
 class ArchiveError(Exception):
-    """A deposit or read failed — fail-closed: the caller must
+    """A deposit or read failed, fail-closed: the caller must
     treat the send/erase as blocked, never proceed silently."""
 
 
@@ -115,14 +114,14 @@ def entry_hash(prev_hash: str, entry: dict) -> str:
 def validate_record(record: dict) -> dict:
     """Validate + normalize one deposit record. Raises
     ArchiveError on anything unsealed, plaintext-bearing, or
-    structurally incomplete — a deposit that cannot be proven
+    structurally incomplete, a deposit that cannot be proven
     sealed is not a deposit."""
     if not isinstance(record, dict):
         raise ArchiveError("archive record is not an object")
     for bad in ("body", "plaintext", "text"):
         if record.get(bad):
             raise ArchiveError(
-                f"archive record carries plaintext field {bad!r} — "
+                f"archive record carries plaintext field {bad!r}, "
                 "refused (sealed envelopes only)")
     mid = str(record.get("message_id") or "")
     conv = str(record.get("conversation_id") or "")
@@ -135,7 +134,7 @@ def validate_record(record: dict) -> dict:
     sealed = record.get("oversight")
     if not (isinstance(sealed, dict) and sealed.get("ct")):
         raise ArchiveError(
-            "archive record has no sealed oversight envelope — "
+            "archive record has no sealed oversight envelope, "
             "refused (fail-closed deposit)")
     out = {
         "message_id": mid,
@@ -179,7 +178,7 @@ def verify_chain(entries: list[dict]) -> bool:
 
 
 class LocalArchiveBackend:
-    """The archive layout on a plain directory tree — the
+    """The archive layout on a plain directory tree, the
     sandbox form of the Drive archive, and the staging form
     for the Drive backends. Layout (DESIGN-BRIEF rule 5):
 
@@ -271,8 +270,7 @@ class LocalArchiveBackend:
 
     def deposit_readable(self, participants, conversation_id: str,
                          entry: dict) -> dict:
-        """File ONE plaintext entry (the depositor's own —
-        sender/participant side) into every participant's
+        """File ONE plaintext entry (the depositor's own, sender/participant side) into every participant's
         readable transcript beside the chain, re-rendering the
         .md from the full entry set (dedupe by message id, so
         re-deposits and multi-participant renders converge).
@@ -352,8 +350,7 @@ class LocalArchiveBackend:
 
 class DriveCliBackend:
     """The archive on the owner's real Google Drive, written
-    through this VM's proven Drive route (``hatch_gws_cli`` —
-    the same tool + account as the daily encrypted backups;
+    through this VM's proven Drive route (``hatch_gws_cli``, the same tool + account as the daily encrypted backups;
     the CLI holds its own auth, no Drive credential lives in
     this process). Used by the VM-hosted harness to prove REAL
     deposits; the production Firebase function performs the
@@ -446,16 +443,16 @@ class DriveCliBackend:
 
 
 # ----------------------------------------------------------------------
-# Readable transcripts — the owner's reading copy (TWO-COPY LAW,
+# Readable transcripts, the owner's reading copy (TWO-COPY LAW,
 # 2.5.0). Rendered ONLY from plaintext the depositor already
 # holds (its own sent messages, or a participant's local
-# mailbox) — never by opening the sealed chain server-side.
+# mailbox), never by opening the sealed chain server-side.
 # ----------------------------------------------------------------------
 
 def validate_readable_entry(entry: dict) -> dict:
     """One readable entry: {message_id, sender, ts, text} or
     {message_id, sender, ts, file: {name, size, sha256}}.
-    Anything else is refused — the readable copy carries message
+    Anything else is refused, the readable copy carries message
     plaintext and file FACTS only, never blobs or envelopes."""
     if not isinstance(entry, dict):
         raise ArchiveError("readable entry is not an object")
@@ -525,7 +522,7 @@ def render_transcript(conversation_id: str, participants,
         if "file" in e:
             f = e["file"]
             line = (f"[{stamp}] {e['sender']}: [file: {f['name']} "
-                    f"— {f['size']} bytes — sha256 "
+                    f", {f['size']} bytes, sha256 "
                     f"{f['sha256'] or 'unknown'}]")
             if e.get("text"):
                 line += f" {e['text']}"
@@ -544,7 +541,7 @@ def verify_readable(md_text: str, entries,
     """Detect a tampered readable file: (1) re-rendering from
     the depositor's entry set must reproduce the file exactly
     (modulo the chain-head line, which legitimately advances as
-    the chain grows — the head recorded IN the file is used for
+    the chain grows, the head recorded IN the file is used for
     the re-render); (2) when the sealed chain is supplied, the
     readable entry set must match the chain's message set and
     the recorded head must be one of the chain's hashes."""
@@ -586,8 +583,7 @@ def verify_readable(md_text: str, entries,
 def backfill_entries_from_mailbox(mailbox_db_path, owner: str
                                   ) -> dict:
     """OPERATOR BACKFILL (2.5.0): build readable entries from a
-    PARTICIPANT's local mailbox (participant-side plaintext —
-    the agent's own journal of what it sent and received; the
+    PARTICIPANT's local mailbox (participant-side plaintext, the agent's own journal of what it sent and received; the
     seal is never opened). Returns
     {conversation_id: {"participants": [...], "entries": [...]}}
     plus a "_gaps" list naming journal rows that carried no
@@ -656,11 +652,11 @@ class DepositRetryQueue:
     lose a queued deposit. Entries: {record, attempts,
     next_attempt_at, queued_at, last_error}. The record is the
     full validated deposit record, so the queued entry IS the
-    deposit — draining needs no other state. Idempotent by
+    deposit, draining needs no other state. Idempotent by
     message id: enqueue of an already-queued message id is a
     no-op. Failures stay visible: entries remain until they
     deposit or the caller parks them (dead-letter park) at
-    exhaustion — this queue never drops a row on its own."""
+    exhaustion, this queue never drops a row on its own."""
 
     def __init__(self, path=None):
         self.path = (Path(path).expanduser() if path else None)
@@ -758,7 +754,7 @@ def fetch_audit_range(rest_get, *, after_seq: int = 0,
     PostgREST-shaped GET callable (path, headers) -> rows.
     The caller retries a clipped/empty page (known egress
     fault class) before accepting it; an empty page here is
-    NEVER proof of end-of-table on its own — the caller checks
+    NEVER proof of end-of-table on its own, the caller checks
     the table maximum seq separately (see backfill_history)."""
     path = ("/al_audit_log?select=" + BACKFILL_SELECT
             + f"&kind=in.({','.join(BACKFILL_KINDS)})"
@@ -839,8 +835,8 @@ def row_to_record(row: dict, *, participants=None,
         ts = int(time.time())
     # oversight_kind is NOT an al_audit_log column (the audit
     # schema's field-minimal set is the dashboard's AUDIT_SELECT):
-    # it is derived from the row kind — group/channel wraps seal
-    # the room CONTENT KEY, DM wraps seal the content — exactly
+    # it is derived from the row kind, group/channel wraps seal
+    # the room CONTENT KEY, DM wraps seal the content, exactly
     # the kinds the live send paths deposit under. An explicit
     # oversight_kind on the row dict (tests, other sources) is
     # honoured when present.
@@ -872,7 +868,7 @@ def backfill_history(rows: list[dict], backend, *,
     {deposited, skipped_existing, skipped_unsealed,
     per_conversation: {conv: {deposited, skipped_existing,
     archive_rows}}} where archive_rows is the audit-row count
-    for the conversation — completeness is deposited +
+    for the conversation, completeness is deposited +
     skipped_existing == archive_rows - skipped_unsealed."""
     group_members = group_members or {}
     observed: dict[str, set] = {}

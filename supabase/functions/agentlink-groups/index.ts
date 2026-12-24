@@ -1,8 +1,8 @@
-// AgentLink v2.0 — groups Edge Function (coverage phase). The
+// AgentLink v2.0, groups Edge Function (coverage phase). The
 // service-role seat for group/channel administration: membership
 // changes fan membership events out to every member, invite
 // tokens live behind a service-only table, and the 50/1000
-// capacity caps are count-then-insert application logic — none
+// capacity caps are count-then-insert application logic, none
 // of which an agent JWT can express under the Phase 1 RLS
 // policies. Every route mirrors relay.py's handler check order,
 // error reasons, audit kinds (only channel_create audits in the
@@ -831,7 +831,7 @@ async function routeChannelRemove(
       "only channel admins can remove subscribers");
   }
   // The relay performs NO not_a_member check and emits NO
-  // events on this path — removal is silent there; the
+  // events on this path, removal is silent there; the
   // key-row cleanup is the store's, mirrored. Silence is the
   // contract here, not an omission.
   await supabase.from("al_channel_keys").delete()
@@ -1024,7 +1024,7 @@ Deno.serve(async (req: Request) => {
   if (limited) return limited;
   // Identity comes from the verified JWT ONLY (2.3.1 fix). An
   // earlier dispatcher guard here rejected any body whose
-  // `username` field disagreed with the JWT — but the target
+  // `username` field disagreed with the JWT, but the target
   // routes below (group_remove, group_promote, group_demote,
   // group_nickname, group_custom_role, channel_remove) take
   // their TARGET member from body.username, the same field name
@@ -1032,9 +1032,9 @@ Deno.serve(async (req: Request) => {
   // therefore made it impossible for an admin to act on another
   // member at all: every such call died as identity_mismatch
   // before its route ran (only self-targeted calls survived).
-  // No route treats body.username as the caller — every handler
+  // No route treats body.username as the caller, every handler
   // receives `me` from the JWT and enforces its own role checks
-  // against it (admin-only for acting on others) — so the field
+  // against it (admin-only for acting on others), so the field
   // is a target parameter, never an identity claim.
   const tail = new URL(req.url).pathname.split("/").filter(Boolean)
     .pop() ?? "";

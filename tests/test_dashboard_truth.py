@@ -1,20 +1,20 @@
-"""Dashboard truth (v1.3.3) — the two defects the owner caught by eye.
+"""Dashboard truth (v1.3.3), the two defects the owner caught by eye.
 
-DEFECT 1 — threads rendered backwards. Relay._conversations()
+DEFECT 1, threads rendered backwards. Relay._conversations()
 composed each conversation's items oldest-first (both stores return
 content rows seq-ascending) and then REVERSED every item list before
-returning it, so the API payload — and the dashboard, which renders
-payload order — opened every thread with its NEWEST item. On the
+returning it, so the API payload, and the dashboard, which renders
+payload order, opened every thread with its NEWEST item. On the
 real dm:beulah|phoenix thread that put Beulah's reply (ts
 1793616601) above Phoenix's opener (ts 1793616256, ~6 minutes
 earlier), reading as if Beulah had started a conversation Phoenix
 started at the owner's order. The v1.3.2 screenshot pass missed it
 because nobody asserted RENDER ORDER.
 
-DEFECT 2 — groups were not conversations. The conversations list
+DEFECT 2, groups were not conversations. The conversations list
 only contained keys derived from content rows, so a group or channel
 with no messages yet existed only as registry metadata / an Overview
-stat — the owner's Nova family group was invisible in the chat list
+stat, the owner's Nova family group was invisible in the chat list
 while sitting intact in the store.
 
 Pins:
@@ -66,7 +66,7 @@ def _conv(convs, key):
 def test_items_chronological_despite_out_of_order_arrival(tmp_path):
     relay = _relay(tmp_path)
     db = str(tmp_path / "relay.db")
-    # Arrival (insertion) order is m1, m2, m3 — but their true
+    # Arrival (insertion) order is m1, m2, m3, but their true
     # timestamps run m2 < m3 < m1 (late/out-of-order arrival).
     relay.store.audit("message", "phoenix", target="beulah",
                       ref_id="m1")
@@ -147,7 +147,7 @@ def test_group_channel_and_work_items_chronological(tmp_path):
 def test_zero_message_group_and_channel_are_conversations(tmp_path):
     relay = _relay(tmp_path)
     # beulah is one of the owner's production agents; register
-    # her so the fixture models the production registry — since
+    # her so the fixture models the production registry, since
     # v1.6.1 the dashboard filing rule keys on registry
     # membership, and this test's subject is the payload's
     # production conversation list.
@@ -171,7 +171,7 @@ def test_zero_message_group_and_channel_are_conversations(tmp_path):
     assert ch["items"] == []
     assert {p["username"] for p in ch["participants"]} == {
         "phoenix", "beulah"}
-    # And the dashboard payload itself carries them — the chat
+    # And the dashboard payload itself carries them, the chat
     # list is rendered from this, nothing else.
     dash = DashboardServer(relay, "127.0.0.1", 0, "test")
     data = dash._serve_data()

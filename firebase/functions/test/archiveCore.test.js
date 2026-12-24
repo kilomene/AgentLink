@@ -1,6 +1,6 @@
 "use strict";
 /*
- * Archive core tests — run with `node --test test/` (no Firebase
+ * Archive core tests, run with `node --test test/` (no Firebase
  * emulator needed for the portable core: the store is in-memory).
  * The two PARITY tests pin byte-compatibility with the Python
  * twin (agentlink/archive.py + agentlink/crypto.py): the chain
@@ -45,7 +45,7 @@ test("PARITY: chain hash matches agentlink/archive.py", () => {
   entry.prev = "";
   // Vector computed by Python archive.entry_hash on this record.
   // Recomputed for 2.4.1: validateRecord now stamps mode
-  // ("standard" here) — the normalized entry gained that field,
+  // ("standard" here), the normalized entry gained that field,
   // so the chain hash moved; both twins produce this value.
   assert.equal(core.entryHash("", entry),
     "08a0423be338eb46ad772c0b05c731a19b89687f00e65587c03fc476ebcbb4e5");

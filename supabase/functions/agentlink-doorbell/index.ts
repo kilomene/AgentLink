@@ -1,17 +1,17 @@
-// AgentLink v2.0 — doorbell tapper Edge Function (Phase 2, owner
+// AgentLink v2.0, doorbell tapper Edge Function (Phase 2, owner
 // refinement 2026-11-05). The control-path tapper: it receives
 // Supabase database-webhook POSTs (and direct internal POSTs) for
 // LOW-VOLUME CONTROL events only, and taps the targets' Firebase
 // RTDB doorbells. It is the server-side counterpart of
-// agentlink/doorbell.py's client — same node shapes, same field
-// allowlists, same sanitized keys — except this leg writes with a
+// agentlink/doorbell.py's client, same node shapes, same field
+// allowlists, same sanitized keys, except this leg writes with a
 // Google OAuth2 access token minted from the service account
 // (../_shared/v200.ts mintGoogleAccessToken), because a server
 // tapper holds no agent custom token and the Admin-style bypass
 // belongs here, never in an agent (doorbell.py's own words).
 //
 // WEBHOOK SETUP (see phase2-edge.md for the full note): point ONE
-// Supabase Database Webhook at this function — INSERT on
+// Supabase Database Webhook at this function, INSERT on
 // al_doorbell_outbox (Phase 1's triggers on al_work / al_alerts
 // already convert control events into outbox rows). Webhooks on
 // al_work / al_alerts are also accepted for pre-extracted
@@ -39,8 +39,7 @@
 //                                        so the tap stays visibly
 //                                        pending (stale-tap sweep)
 //
-// CONTENT LAW: RTDB carries ids / refs / kinds / counters ONLY —
-// never message content, never ciphertext, never envelopes. That
+// CONTENT LAW: RTDB carries ids / refs / kinds / counters ONLY, // never message content, never ciphertext, never envelopes. That
 // is enforced DEFENSIVELY here: before anything is extracted, the
 // record is scanned (top level and one level down) for content
 // fields (body, text, plaintext, message, content, content_enc,
@@ -48,12 +47,12 @@
 // envelope, oversight, vault_content, file_data) and the whole
 // POST is REJECTED if one is present. Consequence, stated plainly:
 // a raw full-row webhook on al_work (whose rows legitimately hold
-// content_enc ciphertext) will be refused — that is by design; let
+// content_enc ciphertext) will be refused, that is by design; let
 // the Phase-1 triggers turn it into an outbox row, or POST a
 // metadata-only record subset. What this function WRITES is built
-// field-by-field from allowlists — exactly doorbell.py's
+// field-by-field from allowlists, exactly doorbell.py's
 // DOORBELL_FIELDS {kind, ref, ts} and SIGNAL_FIELDS
-// {latest_item_id, counter, ts} — never copied from the record.
+// {latest_item_id, counter, ts}, never copied from the record.
 //
 // EXTRACTION:
 //   al_doorbell_outbox record {id, username, ref, kind}
@@ -71,14 +70,14 @@
 // /doorbell/<sanitized username>, /signals/<sanitized conversation
 // id>. Doorbell writes are PUT {kind, ref, ts:{".sv":"timestamp"}}
 // (server timestamp, as doorbell.py writes). Signal bumps are a
-// transaction-ish read-modify-write — GET the node, counter+1,
-// PATCH {latest_item_id, counter, ts:{".sv":"timestamp"}} — with
+// transaction-ish read-modify-write, GET the node, counter+1,
+// PATCH {latest_item_id, counter, ts:{".sv":"timestamp"}}, with
 // doorbell.py's own caveat: a lost increment under a race is
 // harmless, because a signal can only cause a fetch.
 //
 // TAPPED MARKING: when the payload is an al_doorbell_outbox row
 // carrying an id, the row is marked tapped=true (service role)
-// AFTER the RTDB write succeeds — never before, never on failure.
+// AFTER the RTDB write succeeds, never before, never on failure.
 //
 // FAILURE MODE (by design): a missed tap is HARMLESS. The Supabase
 // journal/queue re-offers unacked work on reconnect, and agents
@@ -203,7 +202,7 @@ Deno.serve(async (req: Request) => {
   // Ingress cap (2.6.0, Part 4): webhook records are control
   // metadata; CAP_CONTROL is wide headroom. This Edge has no
   // agent caller (webhook secret), so the per-agent rate and
-  // suspension switch do not apply here — the taps it emits
+  // suspension switch do not apply here, the taps it emits
   // are derived from record rows, never from a caller claim.
   const parsed = await readJsonBody(req, CAP_CONTROL);
   if (parsed.response) return parsed.response;
@@ -217,7 +216,7 @@ Deno.serve(async (req: Request) => {
     return errorResponse(
       "unsupported_table",
       "doorbell taps exist only for al_doorbell_outbox, al_work " +
-        "and al_alerts — never the message tables",
+        "and al_alerts, never the message tables",
       400,
     );
   }
@@ -265,7 +264,7 @@ Deno.serve(async (req: Request) => {
   // Phase 4 wait for mention: in a mentions group, a group
   // message tap wakes only the members named in the message's
   // mentions (plus group admins for group_event traffic).
-  // Delivery is untouched — the queue rows stand for ordinary
+  // Delivery is untouched, the queue rows stand for ordinary
   // sync; only the waking changes. This filter lives here, in
   // the doorbell Edge, so the setting needs no migration: it
   // rides the group's settings jsonb, read at tap time.
@@ -331,14 +330,13 @@ Deno.serve(async (req: Request) => {
         ts: { ".sv": "timestamp" },
       });
       // Life Signs (2.5.0): a liveness tap ALSO refreshes the
-      // agent's /liveness/<user> node from the record layer —
-      // the sweep enqueues these taps at challenge issue and at
+      // agent's /liveness/<user> node from the record layer, // the sweep enqueues these taps at challenge issue and at
       // every grade/judging transition, so the live node tracks
       // the sweep's truth in real time. The node is composed
       // from al_liveness + the registry (the same composition
       // the liveness Edge pushes at proof time; mirror of
       // liveness.py compose_liveness_node). Grades, tiers and
-      // counters only — the doorbell content law holds.
+      // counters only, the doorbell content law holds.
       if (tap.kind === "liveness" || tap.kind === "liveness_grade") {
         const lv = await selectOne(supabase, "al_liveness", "*",
           { username: tap.username });

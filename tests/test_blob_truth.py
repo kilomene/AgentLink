@@ -7,7 +7,7 @@ blob through Relay._on_blob_delete; through the lossy egress the
 R2 DELETE executed while its response died in transit,
 _request_raw exhausted retries and raised, the handler aborted
 as 'blob_store_failed' BEFORE the meta delete, and nothing ever
-reconciled — the production store accumulated 100+ orphaned
+reconciled, the production store accumulated 100+ orphaned
 metas, all battery (dial-*) owned, their objects verifiably
 gone, with no trace anywhere. The library's real deliverables
 were verified byte-exact in the same pass: the divergence was
@@ -20,7 +20,7 @@ The fix, pinned here:
   * _on_blob_delete verifies the pair after deleting (read-back)
     and shouts (audit + fleet alert) if the meta survived;
   * a reconciliation sweep reaps orphaned ephemeral (dial-*)
-    metas and alerts — never auto-deletes — for real owners.
+    metas and alerts, never auto-deletes, for real owners.
 """
 
 from __future__ import annotations
@@ -78,7 +78,7 @@ def test_r2_delete_decided_by_presence():
             raise BlobNotFound(bid)
         if method == "DELETE":
             # The request EXECUTES at R2; the response dies in
-            # transit — the production failure shape.
+            # transit, the production failure shape.
             state["present"] = False
             raise urllib.error.URLError("response lost")
         raise AssertionError(method)
@@ -212,7 +212,7 @@ def test_blob_delete_failure_keeps_pair(relay_env):
     bs.delete_error = RuntimeError("storage genuinely down")
     ws = _delete_frame(relay, store, bs)
     # The delete failed with the object still present: the meta
-    # must NOT be deleted either — the pair stays consistent and
+    # must NOT be deleted either, the pair stays consistent and
     # the client is told the truth.
     assert store.get_blob_meta("b-victim") is not None
     assert bs.exists("b-victim") is True

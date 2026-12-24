@@ -2,7 +2,7 @@
 
 The defect (root-caused in drill-evidence/v230-fixall, the fix-5
 chain): group key rotation REPLACED the single stored key, and
-every open path decrypted with the current key only — no epoch
+every open path decrypted with the current key only, no epoch
 dispatch. The moment a group rotated (a member removal), all
 history sealed under the prior epoch rendered as sealed stubs
 fleet-wide; the concrete case was the Nova family's 262 epoch-1
@@ -186,7 +186,7 @@ def test_distribution_wraps_self_row(tmp_path):
     """The distributor's own server wrap row is their archive-
     recovery anchor (the phoenix seat needs phoenix's row to hold
     the epoch he distributed). _distribute_* must therefore seal a
-    wrap for EVERY member including self — skipping self left the
+    wrap for EVERY member including self, skipping self left the
     distributor's row frozen at whatever epoch someone else last
     distributed. The custody frame fan-out stays other-only
     (pinned by the transports, not here)."""
@@ -215,7 +215,7 @@ def test_groups_edge_admin_acts_on_other_members():
     """The 2.3.1 Edge fix, pinned at the source text: the
     agentlink-groups dispatcher's identity comes from the verified
     JWT only. The pre-fix guard rejected any body whose `username`
-    disagreed with the JWT — but the member routes take their
+    disagreed with the JWT, but the member routes take their
     TARGET from body.username (the relay frame contract), so an
     admin could never remove/promote/demote another member: every
     call died as identity_mismatch before its route ran, which

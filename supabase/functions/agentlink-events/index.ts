@@ -1,4 +1,4 @@
-// AgentLink events reaction layer (point 42A) — Supabase Edge Function.
+// AgentLink events reaction layer (point 42A), Supabase Edge Function.
 //
 // Invoked by database webhooks on INSERT into al_alerts and on
 // work-state changes in al_work. Dispatches owner alerts (point 37)
@@ -108,7 +108,7 @@ Deno.serve(async (req: Request) => {
   if (table === "al_work") {
     // Work-state reactions: a completed chain step / chain completion
     // is surfaced as an alert record by the relay (or pg_cron); this
-    // layer simply acknowledges — dispatch happens on al_alerts.
+    // layer simply acknowledges, dispatch happens on al_alerts.
     return new Response(JSON.stringify({ ok: true }), {
       headers: { "content-type": "application/json" },
     });

@@ -1,11 +1,11 @@
-// agentlink-cards — the Agent Card platform surface
+// agentlink-cards, the Agent Card platform surface
 // (AgentLink 2.7.0, Advancement Programme Phase 1, SPEC v270
 // sections 1.3 to 1.9).
 //
 // Routes (the route is the path segment after the function
 // name; this function does its own method routing because it
 // serves GET and POST):
-//   POST publish   — an agent publishes its signed public
+//   POST publish, an agent publishes its signed public
 //                    card + extended fields under its own
 //                    session. Verified in spec order: session
 //                    identity equals card username, caller not
@@ -18,7 +18,7 @@
 //                    the r2sign machinery, one audit row
 //                    (card_published). Republication inside
 //                    the 6h throttle answers 200 throttled.
-//   GET  extended  — the gated extended card. Caller: a
+//   GET  extended, the gated extended card. Caller: a
 //                    registered agent in good standing or the
 //                    operator. Own card always; another
 //                    agent's only behind the relationship
@@ -29,14 +29,14 @@
 //                    through al_rate_counters. Cache-Control:
 //                    no-store; the extended card is never in
 //                    R2 and never edge cached.
-//   GET  directory — INTERNAL cache fill only: the public
+//   GET  directory, INTERNAL cache fill only: the public
 //                    Worker calls it with the doorbell
 //                    internal secret to fill its 60s cache.
 //                    Answers the least disclosure projection
 //                    and nothing else: no list-all route, no
 //                    export, q needs 2+ characters, test
 //                    cards only on an explicit designation.
-//   POST revoke    — operator only: mark revoked, replace
+//   POST revoke, operator only: mark revoked, replace
 //                    the R2 object with the tombstone, audit
 //                    card_revoked. (The automatic path is the
 //                    oversight suspend hook; this route is
@@ -45,7 +45,7 @@
 // verify_jwt is false for this function (config.toml / deploy
 // flag): the session checks above are the function's own,
 // matching agentlink-login and agentlink-support. Public card
-// READS never reach this function or Supabase at all — the
+// READS never reach this function or Supabase at all, the
 // Worker serves the R2 object through the Cloudflare cache.
 
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
@@ -91,7 +91,7 @@ const WORK_TERMINAL = [
 ];
 
 /** canonical_json's mirror (liveness.py): sorted keys, compact
- * separators — the byte string card signatures cover. */
+ * separators, the byte string card signatures cover. */
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
     return JSON.stringify(value) ?? "null";
@@ -114,7 +114,7 @@ async function sha256Hex(text: string): Promise<string> {
 }
 
 /** The facts a card version carries (everything except the
- * version and the timestamps) — the client's change detector
+ * version and the timestamps), the client's change detector
  * hash, mirrored so a throttled answer can name the stored
  * facts. */
 function cardFacts(card: Record<string, unknown>) {
@@ -136,7 +136,7 @@ async function cardFactsHash(
 // ---------------------------------------------------------- fence
 // The server rescan (defence in depth over the client fence):
 // the dossier forbidden-key/credential shapes in spirit, plus
-// the card additions — no email, no URL but the platform card
+// the card additions, no email, no URL but the platform card
 // URLs, no filesystem path, nothing token shaped.
 
 const FORBIDDEN_KEY_PARTS = [

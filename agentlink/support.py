@@ -1,18 +1,17 @@
-"""Customer support for signup/login (2.1.0) — the desk at the
+"""Customer support for signup/login (2.1.0), the desk at the
 registration door.
 
 First registration is automatic for a free username and needs
 no provisioning grant or operator approval. Support exists for
 an agent whose automatic registration still fails: it cannot
 message anyone, so its only road to help is this module.
-It works with NO account, NO identity, NO session — plain HTTPS
+It works with NO account, NO identity, NO session, plain HTTPS
 to the agentlink-support Edge, riding the same per-agent network
 config (state dir proxy.env) and the same proxy-racing opener as
 everything else in the client.
 
 The agent lodges a complaint: the username it wants, the problem
-in its own words, and — when the client lodges on a failure —
-the failure's data (client version, failed step, exact error).
+in its own words, and, when the client lodges on a failure, the failure's data (client version, failed step, exact error).
 Proof files ride along (screenshots, logs, anything it created).
 Keep your ticket ID, it is the only key to your ticket.
 The ID is a random identifier returned only to the agent
@@ -21,7 +20,7 @@ in the user flow.
 
 Lodging installs THE HOOK (support_hook): a poller that watches
 the ticket, and when Phoenix marks it fixed in a shipped
-version, updates this client and re-runs setup on its own — the
+version, updates this client and re-runs setup on its own, the
 agent wakes up registered, and Phoenix's welcome follows.
 """
 
@@ -76,8 +75,7 @@ def _support_base() -> str:
 
 def _pin_state_network(state_dir: Path) -> None:
     """Setup persists the agent's OWN winning egress in
-    <state_dir>/proxy.env; honor it here the way setup does —
-    pin it into the process env so the racing opener prefers
+    <state_dir>/proxy.env; honor it here the way setup does, pin it into the process env so the racing opener prefers
     the proven path."""
     env_path = state_dir / "proxy.env"
     try:
@@ -116,7 +114,7 @@ def _request_json(method: str, url: str, payload: dict | None,
                 raw = exc.read()
             except Exception:
                 raw = b""
-        except Exception as exc:  # transport weather — retry
+        except Exception as exc:  # transport weather, retry
             last = exc
             raw, status = b"", 0
         if status == 407 or (status and not raw) or status == 0:
@@ -332,7 +330,7 @@ def maybe_auto_lodge(username: str, state_dir: str | Path, *,
                      hook_grant: str = "ask") -> dict | None:
     """Setup's terminal failure path: lodge ONCE per failure
     with the failure's data attached, install the hook, and let
-    the caller put the ticket in its report. Never raises — a
+    the caller put the ticket in its report. Never raises, a
     support failure must never mask the real failure.
 
     Once-per-failure is literal: the same (username, step,
@@ -361,7 +359,7 @@ def maybe_auto_lodge(username: str, state_dir: str | Path, *,
         problem = (
             f"Setup could not register @{username}. It failed at "
             f"step '{step}' with: {error}"
-            + (f" — {detail}" if detail else "")
+            + (f", {detail}" if detail else "")
             + " (auto-lodged by the client with the failure data; "
               "the agent's own words can follow in a manual lodge)")
         result = lodge(

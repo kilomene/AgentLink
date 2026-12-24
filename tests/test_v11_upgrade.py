@@ -174,7 +174,7 @@ def _logo_hashes(html):
 
 def test_dashboard_design_law_logo_and_theme(relay_env):
     """Owner's standing design law: the dashboard carries HIS real Nova
-    logo (served bytes hash-match the authoritative logo file — never a
+    logo (served bytes hash-match the authoritative logo file, never a
     substitute glyph/mark), the drawer says 'A Nova company', and the
     theme is the white/light Nova design system."""
     html = dash_html(relay_env)
@@ -267,7 +267,7 @@ def test_dashboard_mobile_responsive_stack(relay_env):
 #    clients adopt the relay-advertised oversight pubkey from the
 #    welcome frame and emit the production wrap shapes; the dashboard
 #    opens them from the persisted audit rows. (The pre-composition
-#    _inject_oversight monkeypatch suite was deleted — it tested a
+#    _inject_oversight monkeypatch suite was deleted, it tested a
 #    {wrapped_key,...} shape production code never emitted, which is
 #    how the group/channel breakage shipped green.)
 
@@ -381,8 +381,8 @@ def conv_items(data, kind):
 
 def test_oversight_composition_1v1_text(oversight_env, state_root):
     """Real chain, 1v1: a real client's kind=content wrap is opened
-    by the dashboard from the persisted audit row — exact text."""
-    body = "composition dm — exact string ✓ 42"
+    by the dashboard from the persisted audit row, exact text."""
+    body = "composition dm, exact string ✓ 42"
 
     async def _t():
         one = await make(oversight_env, state_root, "cmp-one")
@@ -404,11 +404,10 @@ def test_oversight_composition_1v1_text(oversight_env, state_root):
 
 def test_oversight_composition_group_text(oversight_env, state_root):
     """Real chain, group: the client's kind=content_key wrap (raw
-    group key) combines with the persisted frame content envelope —
-    the dashboard renders the EXACT group string (this composition
+    group key) combines with the persisted frame content envelope, the dashboard renders the EXACT group string (this composition
     shipped broken twice: wrap ignored `kind`, envelope never
     persisted)."""
-    body = "group composition — exact string, no mojibake"
+    body = "group composition, exact string, no mojibake"
 
     async def _t():
         one = await make(oversight_env, state_root, "cmp-one")
@@ -438,7 +437,7 @@ def test_oversight_composition_group_text(oversight_env, state_root):
 
 def test_oversight_composition_channel_text(oversight_env, state_root):
     """Real chain, channel: same content-key composition as groups."""
-    body = "channel composition — exact post text"
+    body = "channel composition, exact post text"
 
     async def _t():
         one = await make(oversight_env, state_root, "cmp-one")
@@ -460,7 +459,7 @@ def test_oversight_composition_file_blob_fetch(oversight_env, state_root,
     """Real chain, files: a blob file message's caption opens via
     the outer content wrap; the descriptor's nested oversight wrap
     (kind=content_key -> file key) lets /api/blob serve the EXACT
-    file bytes to the operator session — inline for images,
+    file bytes to the operator session, inline for images,
     attachment for other types. Bytes never ride the status JSON."""
     png = base64.b64decode(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8"
@@ -547,7 +546,7 @@ def test_oversight_composition_sealed_honesty(oversight_env, state_root):
     """Regression for the exact integration-check failure: a group
     item whose content-key wrap survives but whose persisted
     content envelope is missing/corrupt must stay SEALED with no
-    text — the unwrapped raw group key must never be rendered as
+    text, the unwrapped raw group key must never be rendered as
     (mojibake) text anywhere in the payload."""
     async def _t():
         one = await make(oversight_env, state_root, "cmp-one")
@@ -592,8 +591,8 @@ def test_oversight_composition_sealed_honesty(oversight_env, state_root):
         assert item["sealed"] is True, item
         assert "text" not in item, item
     dump = json.dumps(data, default=str)
-    # The raw group key — the exact bytes the old dashboard rendered
-    # as mojibake — appears NOWHERE in the payload, in any encoding.
+    # The raw group key, the exact bytes the old dashboard rendered
+    # as mojibake, appears NOWHERE in the payload, in any encoding.
     assert raw_key.decode("utf-8", "replace") not in dump
     assert base64.b64encode(raw_key).decode() not in dump
     assert "honesty message one" not in dump
@@ -602,8 +601,7 @@ def test_oversight_composition_sealed_honesty(oversight_env, state_root):
 
 def test_oversight_absent_degrades_to_sealed(oversight_nowatch_env,
                                              state_root):
-    """Real wraps, no dashboard key: items stay honestly sealed —
-    no text, no wrap or envelope echoed, oversight_enabled False."""
+    """Real wraps, no dashboard key: items stay honestly sealed, no text, no wrap or envelope echoed, oversight_enabled False."""
     async def _t():
         one = await make(oversight_nowatch_env, state_root, "cmp-one")
         two = await make(oversight_nowatch_env, state_root, "cmp-two")
@@ -625,13 +623,13 @@ def test_oversight_absent_degrades_to_sealed(oversight_nowatch_env,
 
 
 def test_oversight_open_legacy_shape_unit(monkeypatch, tmp_path):
-    """UNIT ONLY — demoted fabricated shape: the pre-composition
+    """UNIT ONLY, demoted fabricated shape: the pre-composition
     {wrapped_key, nonce, ciphertext} wrap is exercised directly
     against DashboardServer._oversight_open. Production clients
     NEVER emit this shape; the real wire shapes are pinned by the
     composition tests above. This unit also pins the opener's
     kind handling: a content_key wrap without a content envelope
-    opens to None — never to the raw key bytes."""
+    opens to None, never to the raw key bytes."""
     from agentlink.crypto import (Identity, encrypt_with_key,
                                   new_group_key)
     from agentlink.dashboard import DashboardServer
@@ -717,7 +715,7 @@ def test_is_home_endpoint_ignores_server_name(relay_env):
 
 def test_named_relay_labels_home_agents_home(state_root):
     """Item 2d (integration): with --name set, an agent homed to THIS
-    relay reads 'online (home)' — the v1.0 bug read
+    relay reads 'online (home)', the v1.0 bug read
     'online (via Phoenix Home Relay)'."""
     tmp = tempfile.mkdtemp(prefix="agentlink-v11-named-")
     db = str(Path(tmp) / "relay.db")
@@ -797,8 +795,7 @@ def test_approval_gate_happy_path(relay_env, state_root):
 def test_approval_gate_reject_and_redeliver(relay_env, state_root):
     """Item 3: reject returns the work to changes_requested with the
     reason reaching the assignee; trust takes the -6
-    changes-requested hit against the zero base (clamped at 0 —
-    there is no delivery point to surrender under the owner's
+    changes-requested hit against the zero base (clamped at 0, there is no delivery point to surrender under the owner's
     2026-11-06 ruling); a re-delivery parks again and a later
     approve completes."""
     async def _t():
@@ -812,7 +809,7 @@ def test_approval_gate_reject_and_redeliver(relay_env, state_root):
         rejected = await boss.reject_work(work["id"], "needs more detail")
         assert rejected["status"] == "changes_requested"
         # state-based formula on the zero base: the round scores
-        # -6, clamped at 0 — unearned trust cannot go negative.
+        # -6, clamped at 0, unearned trust cannot go negative.
         assert store.compute_trust("rej-hand") == 0
         kinds = [r["kind"] for r in store.list_audit(200)]
         assert "work_approval_rejected" in kinds
@@ -827,7 +824,7 @@ def test_approval_gate_reject_and_redeliver(relay_env, state_root):
 
 def test_approval_gate_blocks_chain_until_approved(relay_env, state_root):
     """Item 3: a gated chain step does NOT release the next step on
-    delivery — only on approval."""
+    delivery, only on approval."""
     async def _t():
         boss = await make(relay_env, state_root, "chain-boss")
         first = await make(relay_env, state_root, "chain-first")
@@ -876,8 +873,7 @@ def test_approval_gate_group_admin_may_decide(relay_env, state_root):
 
 
 def test_gate_off_behaves_like_v1(relay_env, state_root):
-    """Item 3: without require_approval the lifecycle is unchanged —
-    delivery lands in 'delivered', complete works, and approve/reject
+    """Item 3: without require_approval the lifecycle is unchanged, delivery lands in 'delivered', complete works, and approve/reject
     actions on a non-gated work are refused."""
     async def _t():
         boss = await make(relay_env, state_root, "plain-boss")
@@ -918,7 +914,7 @@ def _relay_subprocess(env_extra):
 
 
 def test_backend_env_honored_without_flag():
-    """Item 4a: AGENTLINK_BACKEND alone selects the backend — a bogus
+    """Item 4a: AGENTLINK_BACKEND alone selects the backend, a bogus
     value dies in create_store with 'unknown backend', proving main()
     read the environment (v1.0 ignored it without --backend)."""
     proc = _relay_subprocess({"AGENTLINK_BACKEND": "bogus"})

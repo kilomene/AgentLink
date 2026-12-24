@@ -1,6 +1,6 @@
-"""v1.1.2 read receipts — real composition only (owner order
+"""v1.1.2 read receipts, real composition only (owner order
 2026-11-01 23:54 PST: everything real-time, and WhatsApp-style READ
-state on the dashboard — when an agent reads a message, the owner
+state on the dashboard, when an agent reads a message, the owner
 sees it from the dashboard, exactly like WhatsApp).
 
 Every test here runs the REAL chain: real Agent clients -> real
@@ -16,7 +16,7 @@ Semantics pinned:
   * explicit mark_read covers runtimes that defer handling
     (auto_read=False, or no handler at all);
   * the relay derives the conversation from the message's audit
-    row — a non-participant, the sender, or an unknown id records
+    row, a non-participant, the sender, or an unknown id records
     NOTHING;
   * first read wins;
   * a message nobody read carries NO read state anywhere in the
@@ -173,7 +173,7 @@ def test_read_receipt_1v1_auto_read_and_dashboard(relay_env, state_root):
 
 
 def test_read_receipt_group_read_by_accumulates(relay_env, state_root):
-    """(b) group: read-by accumulates per member — two members with
+    """(b) group: read-by accumulates per member, two members with
     handlers auto-read; the third (no handler: never took the
     message in) is ABSENT until it explicitly marks the message
     read, then it joins the list."""
@@ -252,7 +252,7 @@ def test_read_receipt_channel_post(relay_env, state_root):
 def test_read_receipt_honesty_unread_has_no_state(relay_env, state_root):
     """(c) honesty: a message delivered to an agent with NO handler
     (it sits in the client's message list; the runtime never took
-    it in) carries NO read state — not in the store, and the key is
+    it in) carries NO read state, not in the store, and the key is
     absent from the dashboard item entirely."""
     async def _t():
         one = await make(relay_env, state_root, "rrh-one")
@@ -277,7 +277,7 @@ def test_read_receipt_honesty_unread_has_no_state(relay_env, state_root):
 def test_read_receipt_validation_records_nothing(relay_env, state_root):
     """The relay trusts only its own audit row: the SENDER marking
     their own message, a non-participant marking it, and an unknown
-    id all record nothing — and the frame still answers cleanly."""
+    id all record nothing, and the frame still answers cleanly."""
     async def _t():
         one = await make(relay_env, state_root, "rrv-one")
         two = await make(relay_env, state_root, "rrv-two")
@@ -305,7 +305,7 @@ def test_read_receipt_validation_records_nothing(relay_env, state_root):
 def test_read_receipts_disabled_client_exchanges_normally(
         relay_env, state_root):
     """(d) back-compat: a client with receipts disabled
-    (auto_read=False — the stand-in for older clients that never
+    (auto_read=False, the stand-in for older clients that never
     send read frames) exchanges messages in both directions
     normally; nothing is recorded for it until it explicitly marks
     a message read itself."""
@@ -336,8 +336,7 @@ def test_delivery_state_sent_then_delivered_on_flush(
         relay_env, state_root):
     """Delivery ticks: a message to an OFFLINE agent is 'sent'
     (queued at the relay); when the agent comes online the hello
-    flush delivers it and the audit state upgrades to 'delivered'
-    — and once its handler takes it in, the read lands too."""
+    flush delivers it and the audit state upgrades to 'delivered', and once its handler takes it in, the read lands too."""
     async def _t():
         one = await make(relay_env, state_root, "rrq-one")
         two = await make(relay_env, state_root, "rrq-two")

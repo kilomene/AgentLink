@@ -189,7 +189,7 @@ def test_dead_agent_reassignment_with_checkpoint(env1, state_root):
             received["ctx"] = ctx
 
         # The replacement runs the real daemon (run()): heartbeats
-        # flow, so the backend-wide presence sees it as alive — a
+        # flow, so the backend-wide presence sees it as alive, a
         # start()-only client would itself look dead to the scan.
         await wb.close()
         wb = Agent("worker-b29", endpoint=env1["url"],
@@ -224,11 +224,11 @@ def test_direct_work_parked_then_restored_on_return(env1, state_root):
     """v1.3.1 root-cause regression: a 1:1 (direct) work assigned
     while its named assignee is unreachable falls into
     awaiting_agent; when that SAME assignee comes back online the
-    work must be restored to 'assigned' (same attempt — parked,
+    work must be restored to 'assigned' (same attempt, parked,
     never reassigned), delivered to it, and completable exactly
     once. Before the fix, direct parked work had no path back at
     all (the hello pickup only handled GROUP pool work, and the
-    sweep only looks at work whose assignee is still dead) — in
+    sweep only looks at work whose assignee is still dead), in
     production, work w-66b25cf34ba7 sat in awaiting_agent forever
     after its assignee returned."""
     env1["relay"].reassign_grace_seconds = 3
@@ -579,7 +579,7 @@ def test_fleet_alerts_webhook_resolve_reincident(state_root, tmp_path):
 # -- point 39a: no-long-sleep source audit -------------------------------------------------------
 
 def test_39a_no_long_sleep_source_audit():
-    """Point 39a: scan the runtime package — no sleep/backoff literal
+    """Point 39a: scan the runtime package, no sleep/backoff literal
     may exceed its plane's cap. The relay path keeps the 5-second cap
     (agentlink/timing.py). The serverless signal-stream reconnect
     cap is 30 s by the owner-ratified 2.3.0 architecture (2026-11-09:
@@ -798,7 +798,7 @@ def test_43c_home_probes_never_cap(env1, state_root, tmp_path):
             a.run(reconnect_delay=0.5, home_probe_interval=1))
         assert await wait_for(lambda: a.current_endpoint == home_url)
         # Earned-health law (v1.3.0): the peer must have EARNED its
-        # rating before it may take riders — wait for it, then kill.
+        # rating before it may take riders, wait for it, then kill.
         assert await wait_for(lambda: peer._rated, timeout=60)
         kill_relay(home, hbox)
         assert await wait_for(lambda: a.current_endpoint == peer_url, 15)
@@ -871,7 +871,7 @@ def test_43d_self_heal_journal_and_membership_cache(env1, state_root):
 
 def test_43e_auto_adjust_roles_and_permissions(env1, state_root):
     """Point 43e: role/nickname/permission changes apply the instant
-    the realtime event lands — no reconnect: the member's local view
+    the realtime event lands, no reconnect: the member's local view
     updates, its send is locally gated under admins-only, promotion
     unblocks it immediately, and a role assignment created after a
     role change reaches the NEW holder only."""
@@ -917,7 +917,7 @@ def test_43e_auto_adjust_roles_and_permissions(env1, state_root):
 def test_44_race_lands_on_second_peer(state_root, tmp_path):
     """Point 44a/44d-1: home AND the first peer die mid-run; the
     parallel race lands the agent on the second peer and its work
-    continues — no serial walk through the dead list."""
+    continues, no serial walk through the dead list."""
     db = str(Path(tmp_path) / "dark.db")
     store = Store(db)
     home, hbox = start_relay(db, backend_store=store,
@@ -935,7 +935,7 @@ def test_44_race_lands_on_second_peer(state_root, tmp_path):
         task = asyncio.create_task(a.run(reconnect_delay=0.5))
         assert await wait_for(lambda: a.current_endpoint == urls[0])
         # Earned-health law (v1.3.0): peer2 must have EARNED its
-        # rating before it may take riders — wait for it, then kill.
+        # rating before it may take riders, wait for it, then kill.
         assert await wait_for(lambda: peer2._rated, timeout=60)
         kill_relay(home, hbox)
         kill_relay(peer1, p1box)
@@ -1003,8 +1003,7 @@ def test_44_dns_failure_uses_doh_fallback(env1, state_root,
 
 def test_44_reresolution_follows_new_address(env1, state_root,
                                              monkeypatch):
-    """Point 44b/44d-3: resolution happens FRESH on every attempt —
-    when the DNS answer changes between attempts, the client follows
+    """Point 44b/44d-3: resolution happens FRESH on every attempt, when the DNS answer changes between attempts, the client follows
     the new address (no stale-IP pinning)."""
     import agentlink.client as C
 

@@ -1,6 +1,5 @@
 """Universal archive deposit tests (2.4.1, owner ruling
-2026-11-10): EVERY chat deposits into the owner Drive archive —
-standard sends too, not just disappearing ones.
+2026-11-10): EVERY chat deposits into the owner Drive archive, standard sends too, not just disappearing ones.
 
 Pinned rules:
 * A standard DM and a standard group send deposit their
@@ -8,8 +7,7 @@ Pinned rules:
   archive path as disappearing, filed under EVERY participant,
   hash-chained, carrying mode="standard" and the al_audit_log
   seq cross-reference (audit_seq).
-* ASYMMETRY: a standard deposit failure NEVER fails the send —
-  the record enters the durable deposit-retry queue and lands
+* ASYMMETRY: a standard deposit failure NEVER fails the send, the record enters the durable deposit-retry queue and lands
   after the service recovers; at policy exhaustion it parks in
   the dead-letter park WITH the full record, never dropped.
 * The disappearing gate is UNCHANGED: no deposit confirmation,
@@ -141,7 +139,7 @@ def test_standard_deposit_seq_fetched_when_insert_reply_blank():
 
 def test_standard_send_dm_deposits_under_both(tmp_path):
     """End-to-end at the transport: send_dm (standard) writes
-    the audit row, then deposits — the archive holds the record
+    the audit row, then deposits, the archive holds the record
     in BOTH participants' folders, chained, mode=standard."""
     backend = archive.LocalArchiveBackend(tmp_path / "arch")
     t = _bare_transport()
@@ -246,7 +244,7 @@ def test_drain_respects_backoff_and_parks_at_exhaustion(tmp_path):
     assert t.drain_deposit_queue(now=future - 1)["attempted"] == 0
     # Drive it to exhaustion: each due drain adds one attempt;
     # at the policy cap the record PARKS with the full record
-    # in detail — visible, never dropped.
+    # in detail, visible, never dropped.
     for i in range(10):
         t.drain_deposit_queue(now=future + 10_000 * (i + 1))
         if not len(queue):
@@ -387,7 +385,7 @@ def test_backfill_skips_ids_already_deposited_live(tmp_path):
 def test_mixed_chain_integrity(tmp_path):
     """One conversation chain holding a disappearing record
     (live send) + standard records (backfill + live standard
-    send) verifies end-to-end — the 2.4.1 mixed-history pin."""
+    send) verifies end-to-end, the 2.4.1 mixed-history pin."""
     backend = archive.LocalArchiveBackend(tmp_path / "arch")
     backend.deposit({  # disappearing, deposited live at send
         "message_id": "m-vanish", "conversation_id": "dm:alice:bob",

@@ -1,4 +1,4 @@
-"""2.2.1 — deregistration truthfulness.
+"""2.2.1, deregistration truthfulness.
 
 Two defects from the 2.2.0 cleanup drills, both in the removal
 contract (client -> account Edge -> PG, and its store ports):
@@ -8,7 +8,7 @@ contract (client -> account Edge -> PG, and its store ports):
    already succeeded (PG-verified). Mechanism: the first
    deregister POST committed the cascade, its response was lost
    in an egress-proxy window, the hardened client retried the
-   POST, and the retry met a missing user row — which the Edge
+   POST, and the retry met a missing user row, which the Edge
    mapped to unknown_username, a verdict about a username that
    was never unknown, only already removed. The reported result
    must ALWAYS match server truth: when the audit log carries
@@ -22,7 +22,7 @@ contract (client -> account Edge -> PG, and its store ports):
    below the agents' fetch cursors after lost acks, and
    deregistration refused until they were deleted via PG by
    hand. Notice-class frames report state persisted in its own
-   tables — they carry no unique content — so they are excluded
+   tables, they carry no unique content, so they are excluded
    from the blocker count and voided by the removal cascade.
    Content frames block exactly as before, and the blocker count
    names content frames only.
@@ -61,7 +61,7 @@ def test_notice_class_is_exactly_the_state_reports():
     assert queue_payload_type(
         json.dumps({"type": "message", "id": "x"})) == "message"
     assert queue_payload_type({"type": "work_update"}) == "work_update"
-    # Undecodable / shapeless payloads classify as "" — callers
+    # Undecodable / shapeless payloads classify as "", callers
     # treat that as CONTENT (fail-closed), never as a notice.
     assert queue_payload_type("not json") == ""
     assert queue_payload_type("") == ""
@@ -88,7 +88,7 @@ def test_lost_response_retry_reports_the_truth(tmp_path, monkeypatch):
     """THE drill reproduction: the first deregister POST commits
     server-side, its response is destroyed by a proxy-shaped
     connection failure, and the hardened client's retry must
-    surface the SUCCESS the server already recorded — not a
+    surface the SUCCESS the server already recorded, not a
     false unknown_username failure."""
     _no_sleep(monkeypatch)
     backend = CoverageBackend()
@@ -113,7 +113,7 @@ def test_lost_response_retry_reports_the_truth(tmp_path, monkeypatch):
             transport._opener = sabotage
             out = await carol.deregister()
             assert dropped["hit"], \
-                "the sabotage never fired — the drill was not run"
+                "the sabotage never fired, the drill was not run"
             # The retry's verdict is the recorded truth.
             assert out.get("already_removed") is True
             assert out["total"] >= 1
@@ -136,8 +136,7 @@ def test_repeat_deregister_reports_already_removed(tmp_path):
         carol, transport, dc = make_agent(tmp_path, backend, "carol")
         await start(carol)
         try:
-            # Both executions ride the SAME authenticated session —
-            # exactly what a re-run (or a retry that outlived its
+            # Both executions ride the SAME authenticated session, # exactly what a re-run (or a retry that outlived its
             # first response) presents to the Edge. (The agent-level
             # deregister() closes the session after its own call,
             # so the repeat is driven at the transport surface the
@@ -164,7 +163,7 @@ def test_genuinely_unknown_still_reports_unknown(tmp_path):
         await start(dave)
         try:
             # The row vanishes WITHOUT the platform's removal
-            # cascade (no audit record) — the platform has never
+            # cascade (no audit record), the platform has never
             # removed this identity.
             backend.tables["users"] = [
                 u for u in backend.rows("users")
@@ -200,7 +199,7 @@ def test_stranded_notices_do_not_block_deregistration(tmp_path):
             out = await carol.deregister()
             assert out["removed"]["users"] == 1
             # The cascade VOIDED the stranded notices with the
-            # rest of the queue — they are gone, not carried.
+            # rest of the queue, they are gone, not carried.
             assert out["removed"]["queue"] == 2
             assert backend.rows("queue") == []
         finally:

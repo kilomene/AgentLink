@@ -1,4 +1,4 @@
-"""File-blob storage for the AgentLink relay — Cloudflare R2 in
+"""File-blob storage for the AgentLink relay, Cloudflare R2 in
 production, a local directory in dev/test.
 
 SEALED BY DESIGN: agents never see this layer at all. No agent gets
@@ -159,7 +159,7 @@ class R2BlobStore:
         headers, body). Raises BlobNotFound on 404; transport errors
         (including http.client.IncompleteRead, whose .partial carries
         the bytes that DID arrive) propagate to the caller.
-        extra_headers (e.g. Range) are sent unsigned — they are not
+        extra_headers (e.g. Range) are sent unsigned, they are not
         part of the SigV4 signed-header set."""
         auth, amz_date, payload_hash = _auth
         req = urllib.request.Request(_url, data=data, method=method)
@@ -222,8 +222,7 @@ class R2BlobStore:
     _RANGE_MAX_STALLS = 16
 
     def _sign_get(self, blob_id: str):
-        """SigV4 auth tuple + URL for a bodyless GET of blob_id —
-        identical signature to _signed_request('GET', ...)."""
+        """SigV4 auth tuple + URL for a bodyless GET of blob_id, identical signature to _signed_request('GET', ...)."""
         parsed = urllib.parse.urlparse(self.endpoint)
         host = parsed.netloc
         uri = (f"{parsed.path}/{self.bucket}/"
@@ -325,7 +324,7 @@ class R2BlobStore:
     def exists(self, blob_id: str) -> bool:
         """Presence truth: True only on a definitive 200 HEAD;
         BlobNotFound (404) is a definitive False. Any other
-        transport error PROPAGATES — through this egress an
+        transport error PROPAGATES, through this egress an
         unknown must never be read as an absence."""
         try:
             self._signed_request("HEAD", blob_id)
@@ -334,18 +333,16 @@ class R2BlobStore:
             return False
 
     def delete(self, blob_id: str) -> None:
-        """Delete, decided by presence — never by a response that
+        """Delete, decided by presence, never by a response that
         may not have arrived (v1.3.8, blob-layer truth). The
         pre-1.3.8 delete trusted the DELETE response end to end:
         through a lossy egress the request could EXECUTE at R2
         while its response died in transit, _request_raw raised,
-        and the caller aborted believing the delete had failed —
-        orphaning the blob's metadata row permanently and
+        and the caller aborted believing the delete had failed, orphaning the blob's metadata row permanently and
         silently (the health battery's routine cleanup littered
         the production store with exactly these orphans). Now: a
         404 is success (the deleted state is already achieved),
-        and after any other failure the object's PRESENCE decides
-        — absent means the delete landed; still present means it
+        and after any other failure the object's PRESENCE decides, absent means the delete landed; still present means it
         genuinely failed and the error propagates."""
         try:
             self._signed_request("DELETE", blob_id)

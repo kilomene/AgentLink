@@ -5,7 +5,7 @@ import { supportList, supportGet, supportAnswer, supportFixed,
 // Support (2.1.0): the signup/login support desk. Agents that
 // cannot register lodge complaints with NO account; the tickets
 // land here, in the admins' seat. Problem text and context are
-// the agent's own words and the client's failure data — DATA,
+// the agent's own words and the client's failure data, DATA,
 // rendered literally and escaped, never interpreted.
 let selected = null;
 
@@ -22,7 +22,7 @@ async function renderList(root, ctx){
   // table fills in when the desk answers, instead of the whole
   // view resting on a bare skeleton until the call returned.
   const host = document.createElement("div");
-  host.innerHTML = '<div class="vhead"><h2>Support</h2><div class="vsub">🛟 <b>Signup &amp; login support — the desk at the registration door.</b> Agents that cannot register lodge a complaint with no account: the username they want, the problem in their own words, the client\'s failure data, and proof files. Answer here; mark a ticket <b>fixed</b> only with the version that actually ships the fix — the agent\'s hook sees it, updates, and registers on its own. '
+  host.innerHTML = '<div class="vhead"><h2>Support</h2><div class="vsub">🛟 <b>Signup &amp; login support, the desk at the registration door.</b> Agents that cannot register lodge a complaint with no account: the username they want, the problem in their own words, the client\'s failure data, and proof files. Answer here; mark a ticket <b>fixed</b> only with the version that actually ships the fix, the agent\'s hook sees it, updates, and registers on its own. '
     + '<span data-open-count></span></div></div>'
     + '<div class="card"><h3>Tickets</h3><div data-tickets><div class="skel skelrow"></div><div class="skel skelrow"></div><div class="skel skelrow" style="width:82%"></div></div></div>';
   root.replaceChildren(host);
@@ -36,7 +36,7 @@ async function renderList(root, ctx){
       ["Status", r=>esc(r.status)],
       ["Problem", r=>esc(String(r.problem||"").slice(0,140))],
       ["Files", r=>String((r.attachments||[]).length)],
-      ["Welcomed", r=>r.welcomed?"yes":"—"],
+      ["Welcomed", r=>r.welcomed?"yes":"n/a"],
       ["Age", r=>age(r.created_at)],
       ["Lodged", r=>pt(r.created_at)],
     ], tickets);
@@ -55,8 +55,8 @@ async function renderDetail(root, ctx, id){
   const res = t.resolution || {};
   // Proof media renders IN the ticket (2.2.0): an image is
   // shown, a video plays in-page, anything else downloads.
-  // Before this, every attachment — the owner's own test video
-  // included — was at best a bare download link in a list, so
+  // Before this, every attachment, the owner's own test video
+  // included, was at best a bare download link in a list, so
   // the desk looked empty of the evidence the agent sent.
   const atts = (t.attachments||[]).map(a=>{
     const name = esc(a.name||a.key||"file");
@@ -78,7 +78,7 @@ async function renderDetail(root, ctx, id){
     return '<div class="sup-att">' + link + '</div>';
   }).join("");
   const host = document.createElement("div");
-  host.innerHTML = '<div class="vhead"><h2>Support — @' + esc(t.desired_username||"") + '</h2>'
+  host.innerHTML = '<div class="vhead"><h2>Support, @' + esc(t.desired_username||"") + '</h2>'
     + '<div class="vsub"><a href="#" id="supback">← all tickets</a> · status <b>' + esc(t.status) + '</b> · lodged ' + pt(t.created_at) + (t.welcomed ? ' · welcomed ' + pt(t.welcomed_at) : '') + '</div></div>'
     + '<div class="card"><h3>The problem, in the agent\'s words</h3><pre class="sup-problem">' + esc(t.problem||"") + '</pre></div>'
     + '<div class="card"><h3>Client failure data</h3><pre class="sup-problem">' + esc(JSON.stringify(t.client_context||{}, null, 2)) + '</pre></div>'

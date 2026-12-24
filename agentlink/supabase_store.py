@@ -4,7 +4,7 @@ PRODUCTION backend. The relay talks to ONE store interface; this class
 implements exactly the same semantics as the SQLite dev/test Store
 (``agentlink/store.py``) against the tables in
 ``deploy/supabase-schema.sql``. Because every relay reads/writes the
-same Postgres, ANY relay can serve ANY agent — that shared backend is
+same Postgres, ANY relay can serve ANY agent, that shared backend is
 what makes own-server-first failover lossless: queues, groups and work
 follow the agent to whichever relay it is riding.
 
@@ -114,12 +114,12 @@ class SupabaseStore:
     # bounded retry reconnects: GET x5, PATCH/DELETE/POST x4, POST x1
     # for the identity-sequenced append tables (a retry there could
     # double-apply); a 409 on a POST retry means the first attempt
-    # landed and its response was lost — treated as success.
+    # landed and its response was lost, treated as success.
     def _open_conn(self):
         # Dial-time proxy-credential resolution + racing
         # (proxycreds): candidates are resolved FRESH on every
-        # (re)connect — override file, current proxy.env,
-        # process env, harvested /proc candidates — and raced
+        # (re)connect, override file, current proxy.env,
+        # process env, harvested /proc candidates, and raced
         # until one completes the CONNECT. A rotated credential
         # is adopted with no restart; the process env alone (the
         # pre-1.8.1 behaviour) pinned the credential from
@@ -161,7 +161,7 @@ class SupabaseStore:
 
         def _reap(n):
             # Close any success that lands after the race was
-            # decided — an unclosed tunnel socket per rotation
+            # decided, an unclosed tunnel socket per rotation
             # would leak for the life of the process.
             for _ in range(n):
                 _p, _c, _e = results.get()
@@ -440,7 +440,7 @@ class SupabaseStore:
     def set_secret(self, username, secret):
         # Registration-resume rotation (v1.3.8), SQLite parity:
         # only the SHA-256 hash is stored, exactly as claim()
-        # stores it — the backend never holds a usable secret.
+        # stores it, the backend never holds a usable secret.
         if secret:
             self._req("PATCH", "users", self._eq("username", username),
                       body={"secret": _sha(secret)},
@@ -487,9 +487,8 @@ class SupabaseStore:
     # Parity with the SQLite Store EXACTLY: every hello (and every
     # heartbeat cadence thereafter) notes WHERE the agent is
     # connected in the shared backend, so every dashboard composes
-    # the same backend-wide presence truth — online from the shared
-    # last_seen, current server from the freshest connection note —
-    # instead of the serving relay's local peer table (the pre-1.3.4
+    # the same backend-wide presence truth, online from the shared
+    # last_seen, current server from the freshest connection note, # instead of the serving relay's local peer table (the pre-1.3.4
     # home dashboard read deploy-probe "offline" while it was online
     # on its own server).
 
@@ -520,7 +519,7 @@ class SupabaseStore:
     # -- voice-room live state (v1.3.9, shared backend) -----------------
     # Parity with the SQLite Store EXACTLY (see store.py): room state
     # is a fact in the shared backend (al_rooms), never one relay's
-    # memory — a room opened on any server is joinable and signallable
+    # memory, a room opened on any server is joinable and signallable
     # from every server, and a closed room is closed everywhere.
     # Participants ride a jsonb list; membership changes are
     # read-modify-write, matching the SQLite store's contract.
@@ -611,7 +610,7 @@ class SupabaseStore:
         # room_frames is an identity-sequenced append table like the
         # queue: POST attempts=1 semantics come from the _req table
         # rule only for queue/audit_log names, so pass the frame via
-        # a plain POST — a lost signal is perishable by design and
+        # a plain POST, a lost signal is perishable by design and
         # the sender's result does not depend on it landing twice.
         self._req("POST", "room_frames", body={
             "to_username": to_username, "frame": json.dumps(frame),
@@ -648,7 +647,7 @@ class SupabaseStore:
 
     def list_room_audit(self):
         """Parity with the SQLite Store: EVERY voice-room lifecycle
-        row, oldest first, paged to exhaustion — never a window."""
+        row, oldest first, paged to exhaustion, never a window."""
         kinds = ",".join(ROOM_AUDIT_KINDS)
         out = []
         offset = 0
@@ -666,7 +665,7 @@ class SupabaseStore:
         """Parity with the SQLite Store: a cheap change signal over
         the backend facts the dashboard renders (newest presence
         beat, connection registry shape, newest server heartbeat,
-        audit tail) — four one-row reads."""
+        audit tail), four one-row reads."""
         def _top(table, col):
             rows = self._get(
                 table, f"select={col}&order={col}.desc&limit=1")
@@ -828,7 +827,7 @@ class SupabaseStore:
                     stale_after=20, home_probe_failed=False):
         """Single-winner claim, SQLite parity: the conditional
         PATCH matches only while the lease token + lease expiry +
-        claimed-at still equal the values read — a racing brother's
+        claimed-at still equal the values read, a racing brother's
         landed claim changes them and this write matches zero rows."""
         if now is None:
             now = now_ts()
@@ -950,9 +949,8 @@ class SupabaseStore:
         # OPERATOR-ONLY designation change (v1.6.0), SQLite parity:
         # the one door through which a registered agent's
         # production/test designation may change after registration.
-        # The relay never calls this from a hello — an agent's own
-        # declaration is honoured only by claim(), at registration —
-        # so an agent can never flip itself out of (or into) the
+        # The relay never calls this from a hello, an agent's own
+        # declaration is honoured only by claim(), at registration, # so an agent can never flip itself out of (or into) the
         # test segregation. Every executed change is recorded in
         # the append-only audit log as 'designation_changed'.
         # Fail-soft like the vault pointer: an unmigrated backend
@@ -999,7 +997,7 @@ class SupabaseStore:
         # Decision link (v1.3.5): the agent declares in its hello
         # whether its connection is linked to its own
         # decision-making; the relay only records the declaration.
-        # A connection-side fact — never a judgement on the agent.
+        # A connection-side fact, never a judgement on the agent.
         if state not in ("linked", "pending"):
             return
         self._req("PATCH", "users", self._eq("username", username),
@@ -1008,7 +1006,7 @@ class SupabaseStore:
 
     def set_decision_link_detail(self, username, detail):
         # Auto decision link (v1.8.0): the wiring DETAIL the
-        # client declares — mode + self-check verdict — recorded
+        # client declares, mode + self-check verdict, recorded
         # exactly like the summary above. Normalised to the same
         # lawful mode set as the SQLite store.
         if not isinstance(detail, dict):
@@ -1024,7 +1022,7 @@ class SupabaseStore:
                   body={"decision_link_detail": json.dumps(clean)},
                   prefer="return=minimal")
 
-    # -- one-time admin grant (v1.8.1 — owner's corrected model),
+    # -- one-time admin grant (v1.8.1, owner's corrected model),
     # SQLite parity. See store.py / grants.py for the doctrine:
     # the grant is agent-requested and owner-allowed, agent-side;
     # NO method here creates an active grant except
@@ -1364,21 +1362,21 @@ class SupabaseStore:
     def set_vault_meta(self, username, labels, blob_id, version,
                        entries, content=""):
         # Credentials vault pointer (v1.4.0), parity with the SQLite
-        # Store: only a pointer is stored — the self-sealed
+        # Store: only a pointer is stored, the self-sealed
         # document's blob id, its revision, the entry count, and the
         # OVERSIGHT-SEALED envelopes (labels; since v1.5.0 also the
-        # full content for the owner's Credentials view — ciphertext
+        # full content for the owner's Credentials view, ciphertext
         # here; this store holds no key that opens either). A stale
         # revision is REFUSED (returns False) so a zombie host
         # cannot rewind an agent's vault. FAIL-SOFT BY DESIGN: vault
         # meta is an auxiliary pointer, never the vault itself (the
         # agent's state dir + the blob layer hold the real
-        # document), so a backend error — including the vault
-        # columns not yet migrated — logs loudly and reports
+        # document), so a backend error, including the vault
+        # columns not yet migrated, logs loudly and reports
         # unaccepted instead of raising into the connection loop.
         # The content column degrades SEPARATELY (v1.5.0): if the
         # vault_content migration has not landed yet, the publish
-        # retries without it — labels and the pointer must not go
+        # retries without it, labels and the pointer must not go
         # dark because the newest column is missing.
         try:
             rows = self._get(
@@ -1404,7 +1402,7 @@ class SupabaseStore:
                     raise
                 log.warning("set_vault_meta for %s: vault_content "
                             "rejected (migration-vault-content.sql "
-                            "not applied yet?) — publishing labels "
+                            "not applied yet?), publishing labels "
                             "and pointer without it", username)
                 body.pop("vault_content")
                 self._req("PATCH", "users",
@@ -1438,7 +1436,7 @@ class SupabaseStore:
             return None
         # vault_content rides a SEPARATE guarded read (v1.5.0): a
         # backend without the column must still serve the pointer
-        # and labels — the content simply reads as unshared.
+        # and labels, the content simply reads as unshared.
         content = ""
         try:
             crows = self._get(
@@ -1484,7 +1482,7 @@ class SupabaseStore:
             # explicitly recorded as ack-capable presents as 0.
             r["delivery_ack"] = 1 if r.get("delivery_ack") else 0
             # Recovery enrollment (v1.7.0): surfaces expose ONLY
-            # the enrolled flag + last-used stamp — the stored
+            # the enrolled flag + last-used stamp, the stored
             # hash itself never leaves the store.
             r["recovery_enrolled"] = bool(r.pop("recovery_hash", ""))
             r["recovery_used_at"] = int(r.get("recovery_used_at") or 0)
@@ -1496,7 +1494,7 @@ class SupabaseStore:
 
     # -- registration removal (v1.1.10) --------------------------------
     # Parity with the SQLite Store EXACTLY (same cascade, same
-    # blockers, same audit record — see store.py for the full
+    # blockers, same audit record, see store.py for the full
     # rationale: what is deleted, what is deliberately kept).
 
     def _ids_where(self, table, query, col):
@@ -1513,7 +1511,7 @@ class SupabaseStore:
 
     def _removal_id_sets(self, username):
         """{table: (pk_column, {row keys})} for the cascade tables
-        whose membership is an OR over two predicates — resolved to
+        whose membership is an OR over two predicates, resolved to
         explicit key sets so plan counts and delete counts are exact
         (a self-assigned work row matches both predicates once)."""
         work_ids, chain_ids = self._removal_refs(username)
@@ -1581,7 +1579,7 @@ class SupabaseStore:
         ("invites", "created_by"),
         ("alerts", "subject"),
         # One-time admin grant (v1.8.0): grant, receipts and
-        # approvals die with the registration — a name re-claimed
+        # approvals die with the registration, a name re-claimed
         # by a different identity never inherits them. The
         # connector vault declaration (v1.8.1) dies with it too.
         ("grant_approvals", "username"),
@@ -1602,7 +1600,7 @@ class SupabaseStore:
         # Only CONTENT frames block (v2.2.1, parity with
         # Store.removal_blockers): notice-class frames report state
         # persisted in its own tables, so a notice stranded by a
-        # lost ack never strands the account — the cascade voids
+        # lost ack never strands the account, the cascade voids
         # it with the rest of the queue. Undecodable payloads count
         # as content (fail-closed).
         n = 0
@@ -1675,7 +1673,7 @@ class SupabaseStore:
         for i in range(0, len(ids), 100):
             chunk = ids[i:i + 100]
             # PostgREST returns integer columns (e.g. queue.seq) as
-            # ints; the in.(...) filter is a string — stringify, or
+            # ints; the in.(...) filter is a string, stringify, or
             # the join raises TypeError and the delete never happens
             # (v1.3.7's first production ack hit exactly this).
             n += self._delete_where(
@@ -1701,7 +1699,7 @@ class SupabaseStore:
 
     def remove_user(self, username, *, force=False, actor="",
                     via="self"):
-        """Parity with Store.remove_user — see store.py. A repeat
+        """Parity with Store.remove_user, see store.py. A repeat
         of a completed removal returns its recorded outcome with
         ``already_removed`` set (v2.2.1) instead of NotFound."""
         if not self.exists(username):
@@ -1766,7 +1764,7 @@ class SupabaseStore:
     # pending_frames and their frames leave only on ack_frames.
 
     def pending_frames(self, to_username):
-        """Peek WITHOUT deleting — same frames, same order
+        """Peek WITHOUT deleting, same frames, same order
         (priority DESC, seq ASC), same queued=True stamp as
         dequeue_all, but custody stays in the store until acked."""
         rows = self._get("queue", self._eq("to_username", to_username)
@@ -1782,13 +1780,13 @@ class SupabaseStore:
     def ack_frames(self, to_username, ids):
         """Delete ONLY this user's queue rows whose payload matches
         an acked id; unknown ids are ignored. A frame matches by its
-        top-level "id" (message frames), or — for a work_assigned
-        frame, which carries no top-level id — by its nested work
+        top-level "id" (message frames), or, for a work_assigned
+        frame, which carries no top-level id, by its nested work
         id: the client acks work by work id after journaling the
         assignment, and that ack must retire the frame or custody
         never completes for work. Returns the acked frames (parsed
         payloads, seq order). Match in Python over seq+payload,
-        delete by seq — the same shape as the SQLite store."""
+        delete by seq, the same shape as the SQLite store."""
         wanted = {str(i) for i in (ids or []) if i}
         if not wanted:
             return []
@@ -1945,8 +1943,7 @@ class SupabaseStore:
         return {"epoch": row["epoch"], "wrapped": json.loads(row["wrapped"])}
 
     def group_keys_for(self, group_id, username):
-        """ALL wrapped group-key rows for (group, user) (2.3.1) —
-        the epoch-archive plural of group_key_for; see the
+        """ALL wrapped group-key rows for (group, user) (2.3.1), the epoch-archive plural of group_key_for; see the
         transport's group_keys_for for the contract."""
         rows = self._get("group_keys",
                          self._eq("group_id", group_id) + "&"
@@ -1966,7 +1963,7 @@ class SupabaseStore:
         # Canonical al_invites shape (v1.1.0): token + created_at.
         # The token column stores the token's SHA-256; validity is
         # created_at + INVITE_TTL_SECONDS >= now (created_at is
-        # shifted so a custom ttl keeps its exact meaning) — mirrors
+        # shifted so a custom ttl keeps its exact meaning), mirrors
         # the SQLite Store exactly.
         from .store import INVITE_TTL_SECONDS
         import secrets as _s
@@ -2198,7 +2195,7 @@ class SupabaseStore:
 
     def restore_awaiting(self, work_id):
         # Direct-work restoration (v1.3.1): the NAMED assignee of a
-        # parked 1:1 work is back — return it to 'assigned' unchanged
+        # parked 1:1 work is back, return it to 'assigned' unchanged
         # (same assignee, same attempt; parked, never reassigned).
         # Guarded on the parked status, mirroring the SQLite store.
         self._req("PATCH", "work",
@@ -2343,7 +2340,7 @@ class SupabaseStore:
 
     def channel_keys_for(self, channel_id, username):
         """ALL wrapped channel-key rows for (channel, user)
-        (2.3.1) — the channel twin of group_keys_for."""
+        (2.3.1), the channel twin of group_keys_for."""
         rows = self._get("channel_keys",
                          self._eq("channel_id", channel_id) + "&"
                          + self._eq("username", username)
@@ -2387,7 +2384,7 @@ class SupabaseStore:
                               for_channel=""):
         sid = new_id("u-")[:14]
         # Canonical al_upload_sessions shape (v1.1.0): no for_channel
-        # column — channel scope is asserted by the relay at session
+        # column, channel scope is asserted by the relay at session
         # start and carried on the finish frame. The parameter stays
         # for interface parity with the SQLite Store.
         self._req("POST", "upload_sessions", body={
@@ -2826,8 +2823,7 @@ class SupabaseStore:
 
     def list_content_audit(self):
         """Parity with the SQLite Store (v1.3.2): EVERY content row
-        (CONTENT_AUDIT_KINDS), oldest first, paged to exhaustion —
-        never a bounded window. The source for conversation
+        (CONTENT_AUDIT_KINDS), oldest first, paged to exhaustion, never a bounded window. The source for conversation
         composition and the immortality census."""
         kinds = ",".join(CONTENT_AUDIT_KINDS)
         out = []
@@ -2873,7 +2869,7 @@ class SupabaseStore:
                                before_seq=None):
         """Parity with the SQLite Store EXACTLY (see store.py):
         content rows (CONTENT_AUDIT_KINDS) where the user is a
-        party — "from"/"to" match, or the row's group_id is one of
+        party, "from"/"to" match, or the row's group_id is one of
         the user's groups or channels (channel frames carry the
         channel id in group_id). Only seq < before_seq when given.
         Returns the NEWEST ``limit`` matches, oldest-first, each row
@@ -2976,7 +2972,7 @@ class SupabaseStore:
                 "read_at": ts}, prefer="return=minimal")
         except Exception:
             # Lost a concurrent first-read race: the primary key
-            # kept the earliest row — report its time.
+            # kept the earliest row, report its time.
             existing = self._one(
                 "message_reads", self._eq("message_id", message_id)
                 + "&" + self._eq("reader", reader) + "&select=read_at")
@@ -2988,7 +2984,7 @@ class SupabaseStore:
     def reads_for(self, message_ids):
         """{message_id: [{"username", "read_at"}, ...]} ordered by
         read_at; unread ids are absent (honesty rule). Message ids
-        are uuid hex — safe to inline into the in.(...) filter."""
+        are uuid hex, safe to inline into the in.(...) filter."""
         ids = [str(i) for i in (message_ids or []) if i]
         if not ids:
             return {}

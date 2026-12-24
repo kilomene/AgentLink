@@ -1,4 +1,4 @@
-"""Digest fan-out valve pins (v2.0 integration — Phase 1 quota proof
+"""Digest fan-out valve pins (v2.0 integration, Phase 1 quota proof
 made implementation mandatory at circle-10 scale).
 
 The valve: every client ALSO maintains /digest/<user>, refreshed
@@ -6,7 +6,7 @@ on the beat cadence; peers may subscribe to digests (a fraction
 of the download) while activeness-critical counterparties stay
 on raw presence. 2.3.0: the beat stretched to 180s and the
 digest now refreshes EVERY beat (DIGEST_EVERY_N_BEATS == 1,
-DIGEST_INTERVAL_S == 180) — at a 3-minute beat a 6-beat
+DIGEST_INTERVAL_S == 180), at a 3-minute beat a 6-beat
 coalescing would leave digests 18 minutes stale. These pins
 hold the writer cadence, the reader scoping, and the rules
 coverage.

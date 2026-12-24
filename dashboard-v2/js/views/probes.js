@@ -12,11 +12,11 @@ export async function render(root, ctx){
   states(root);
   let d; try{ d = await ctx.getData(); }catch(e){ return fail(root, e); }
   const host = document.createElement("div");
-  host.innerHTML = '<div class="vhead"><h2>Probe Tests</h2><div class="vsub">🧪 <b>Probe &amp; test agents — kept apart from the production line.</b> Their roster, conversations, work and credentials live here so the main dashboard stays the production line only. The line itself is unchanged — a test agent messages, works and is carried exactly like any other agent.</div></div>'
-    + '<div class="card"><h3>Test agents — presence, activity, trust</h3>' + table([["Agent",r=>"@"+esc(r.username)],["Presence",r=>activenessBadge(r.activeness||"offline", r.beat_age_s)],["Mode",r=>esc(r.mode||"autonomous")],["Trust",r=>String(r.trust_score)],["Last seen",r=>pt(r.last_seen)]], d.testUsers) + "</div>"
+  host.innerHTML = '<div class="vhead"><h2>Probe Tests</h2><div class="vsub">🧪 <b>Probe &amp; test agents, kept apart from the production line.</b> Their roster, conversations, work and credentials live here so the main dashboard stays the production line only. The line itself is unchanged, a test agent messages, works and is carried exactly like any other agent.</div></div>'
+    + '<div class="card"><h3>Test agents, presence, activity, trust</h3>' + table([["Agent",r=>"@"+esc(r.username)],["Presence",r=>activenessBadge(r.activeness||"offline", r.beat_age_s)],["Mode",r=>esc(r.mode||"autonomous")],["Trust",r=>String(r.trust_score)],["Last seen",r=>pt(r.last_seen)]], d.testUsers) + "</div>"
     + '<div class="chathost"></div>'
     + '<div class="card" style="margin-top:18px"><h3>Test work</h3>' + table([["Work",r=>esc(r.id)],["Assigner",r=>esc(r.assigner)],["Assignee",r=>esc(r.assignee)],["Status",r=>esc(r.status)],["Progress",r=>(r.progress_percent??0)+"%"]], d.testWork) + "</div>"
-    + '<div class="card"><h3>Test agents\' credentials</h3><p class="sub">Opened via Edge oversight inside this session only — a separate set from the production Credentials view.</p><div class="creds"></div></div>';
+    + '<div class="card"><h3>Test agents\' credentials</h3><p class="sub">Opened via Edge oversight inside this session only, a separate set from the production Credentials view.</p><div class="creds"></div></div>';
   root.replaceChildren(host);
   if(chat) chat.destroy();
   chat = createChat(host.querySelector(".chathost"), ctx, { label: "Test chats", getConvs: data => data.testConversations });

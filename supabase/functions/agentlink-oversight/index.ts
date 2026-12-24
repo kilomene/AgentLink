@@ -1,4 +1,4 @@
-// AgentLink v2.0 — owner-oversight Edge Function (Phase 2,
+// AgentLink v2.0, owner-oversight Edge Function (Phase 2,
 // V2-BLUEPRINT "Dashboard" route). The v1 dashboard opened oversight
 // wraps server-side inside the operator's authenticated session
 // (agentlink/dashboard.py _oversight_open); in v2 the dashboard is
@@ -6,22 +6,21 @@
 // private key exists, and plaintext leaves it only over the
 // authenticated path below.
 //
-// AUTH: the caller presents {session_token} — the dashboard's
+// AUTH: the caller presents {session_token}, the dashboard's
 // trusted-device session token. It is validated exactly the way
 // agentlink-api validates its bearer: SHA-256 hex of the token
 // against al_dashboard_sessions.token_hash, not expired
 // (expires_at is epoch seconds). The dashboard PASSWORD is never
-// handled here — session issuance stays wherever it lives today;
+// handled here, session issuance stays wherever it lives today;
 // this function only consumes the resulting session token. (The
 // token may also arrive as an Authorization: Bearer header.)
 // ADDITIONALLY (v2.0 integration alignment with dashboard-v2 +
-// agentlink-dashboard): an operator JWT — HS256-verified against
+// agentlink-dashboard): an operator JWT, HS256-verified against
 // AGENTLINK_JWT_SECRET, carrying the operator claim minted by the
-// dashboard-login function — is accepted as the Bearer credential,
+// dashboard-login function, is accepted as the Bearer credential,
 // since that is what the static dashboard actually presents.
 //
-//   POST {items:[{id, oversight, content_envelope?}]}   (batch —
-//     the dashboard-v2 conversations contract) -> {id: fields}
+//   POST {items:[{id, oversight, content_envelope?}]}   (batch, //     the dashboard-v2 conversations contract) -> {id: fields}
 //     where fields mirrors dashboard.py _content_fields:
 //     {text, content_kind, file_name, title}; items whose wrap
 //     does not open are OMITTED (the view leaves them sealed).
@@ -40,25 +39,25 @@
 //     -> kind "content_key": the wrap seals a raw symmetric key
 //        (group/channel/file key); the caller must also pass
 //        content_envelope {nonce, ct} (al_audit_log.content_
-//        envelope's shape) and the KEY IS NEVER RETURNED — only
+//        envelope's shape) and the KEY IS NEVER RETURNED, only
 //        the content it opens, under the same response shape.
 //        Without content_envelope: 400 needs_content_envelope.
 //     401 {error:"unauthorized"}  no / unknown / expired session
 //     422 {error:"sealed"}         the wrap does not open (wrong key
-//                                  or corrupt envelope) — content is
+//                                  or corrupt envelope), content is
 //                                  never guessed or faked, mirroring
 //                                  dashboard.py returning None.
 //   POST {file_item:{oversight, content_envelope}} |
 //        {vault_file:{descriptor}} |
 //        {library_file:{work_id, sha256, filename, size}}
-//     -> the file's verified plaintext BYTES (v2.0.5 — the owner's
+//     -> the file's verified plaintext BYTES (v2.0.5, the owner's
 //        v1 in-chat media ruling of 2026-11-03 carried into v2:
 //        media renders/plays in the thread, every file downloads
 //        in place, Library + Vault downloads included). Inline
 //        payloads must pass protocol.verify_file; blob payloads
 //        are decrypted via the descriptor's oversight key wrap and
 //        must match sha256 + size. Any failure is 404
-//        {error:"file_unavailable"} — unverified bytes are never
+//        {error:"file_unavailable"}, unverified bytes are never
 //        served, mirroring v1's file routes. File keys are used
 //        inside this function only and never returned.
 //
@@ -72,20 +71,20 @@
 // the Phase-2 build against envelopes produced by the real Python
 // crypto.py (encrypt_to_pubkey -> this code opened them, and the
 // X25519 output matched the Python cryptography library on fixed
-// vectors) — see ~/workspace/drill-evidence/v200/phase2-edge.md.
+// vectors), see ~/workspace/drill-evidence/v200/phase2-edge.md.
 // No part of the decrypt path is stubbed.
 //
 // OVERSIGHT_PRIVATE_KEY: base64 of the raw 32-byte X25519 private
 // key (the "private_key" value of the oversight key file crypto.py
 // writes). If the env value is instead the key file's JSON text,
-// its private_key field is used — the same tolerance dashboard.py's
+// its private_key field is used, the same tolerance dashboard.py's
 // loader shows the file. The value is never logged or returned.
 //
 // Deploy: supabase functions deploy oversight
 // DEPLOY SLUG: the static frontend (dashboard-v2/js/data.js) calls
 // POST {edgeBase}/oversight, so this function is deployed under
 // the slug `oversight` (Supabase routes by slug, not by source
-// directory name) — the same arrangement as agentlink-dashboard
+// directory name), the same arrangement as agentlink-dashboard
 // deploying as `dashboard-login`.
 // Secrets (NAMES only): SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY,
 // OVERSIGHT_PRIVATE_KEY, R2_ACCOUNT_ID, R2_BUCKET,
@@ -137,7 +136,7 @@ async function sessionValid(token: string): Promise<boolean> {
 /** The dashboard-v2 path: an operator JWT (minted by the
  * dashboard-login function) presented as Bearer. Verified HS256
  * against AGENTLINK_JWT_SECRET via the shared verifier; the
- * operator claim is required — an ordinary AGENT jwt never opens
+ * operator claim is required, an ordinary AGENT jwt never opens
  * oversight. */
 async function operatorAuthorized(req: Request): Promise<boolean> {
   const token = bearerToken(req);
@@ -216,7 +215,7 @@ function contentResponse(plaintext: Uint8Array): Response {
   });
 }
 
-/** Open one oversight wrap to its CONTENT plaintext bytes — the
+/** Open one oversight wrap to its CONTENT plaintext bytes, the
  * exact semantics of dashboard.py _oversight_open: kind "content"
  * (or kind-less) opens directly; kind "content_key" unwraps the
  * symmetric key and opens the sibling content envelope (the raw
@@ -281,7 +280,7 @@ async function verifyInlinePayload(
  * dashboard.py _attach_file: the descriptor's oversight wrap must
  * yield the file key AND the blob object must have a meta row.
  * The byte route below re-verifies the full sha256 over the
- * decrypted plaintext before serving a single byte — this flag
+ * decrypted plaintext before serving a single byte, this flag
  * only decides what the thread renders. */
 async function blobFormVerified(
   priv: string,
@@ -310,7 +309,7 @@ async function blobFormVerified(
  * v2.0.5 (owner's v1 in-chat media ruling, 2026-11-03, carried
  * into v2): when the content object carries a file, the fields
  * also carry the file's TRUE plaintext metadata (mime / size /
- * sha256 from the payload itself — never the envelope size) and
+ * sha256 from the payload itself, never the envelope size) and
  * its carriage form + verified flag, so the thread can render
  * media inline and offer real downloads. Bytes never ride this
  * batch response; they are served by the file routes below. */
@@ -409,8 +408,7 @@ async function blobDescriptorBytes(
 }
 
 /** Serve one file payload (a content object's `file`, a delivery
- * file entry, or a vault descriptor) as verified raw bytes —
- * the v2 form of v1's GET /api/file/<item_id> + /api/blob routes.
+ * file entry, or a vault descriptor) as verified raw bytes, * the v2 form of v1's GET /api/file/<item_id> + /api/blob routes.
  * Inline payloads must pass protocol.verify_file; blob payloads
  * must pass the full decrypt + sha256 + size verification. Every
  * failure is the same plain 404: unverified bytes are never
@@ -454,7 +452,7 @@ async function serveFilePayload(
       // JSON routes: without these headers Safari/Chrome refuse to
       // expose the body to the dashboard and every file renders
       // "unavailable" even though verification passed (owner's
-      // phone, 2026-11-06 — Node-side proofs could not see it
+      // phone, 2026-11-06, Node-side proofs could not see it
       // because Node fetch does not enforce CORS). Pinned by
       // tests/test_v200_integration.py::test_file_route_response_carries_cors.
       ...CORS_HEADERS,
@@ -465,7 +463,7 @@ async function serveFilePayload(
 }
 
 /** dashboard.py _match_delivery_file, mirrored: find the
- * delivery-content file backing a library entry — exact sha256
+ * delivery-content file backing a library entry, exact sha256
  * match wins; filename+size is the fallback. */
 function matchDeliveryFile(
   obj: Record<string, unknown>,
@@ -499,7 +497,7 @@ function matchDeliveryFile(
 
 /** The card revocation step of suspension (2.7.0, SPEC v270
  * section 1.9): when the operator suspends an agent, its
- * public card is revoked in the same act — al_cards gains
+ * public card is revoked in the same act, al_cards gains
  * revoked_at, the R2 object at cards/<username>.json is
  * replaced by the tombstone document, and one audit row
  * (card_revoked) is written for the feed. Fail-soft by
@@ -605,8 +603,8 @@ async function cardTombstoneOnSuspend(
 }
 
 /** Reinstatement clears the revocation mark (2.7.0, SPEC
- * 1.9): the platform never restores the old card bytes — the
- * client republishes on its next cycle — but the row must
+ * 1.9): the platform never restores the old card bytes, the
+ * client republishes on its next cycle, but the row must
  * stop reading revoked so the directory and the extended
  * route treat the agent as live again once it does. */
 async function cardClearRevocation(
@@ -657,9 +655,9 @@ Deno.serve(async (req: Request) => {
   //     SHA-256 is stored (al_provisioning_grants, v216).
   //   POST {action:"provisioning_revoke", username} |
   //        {action:"provisioning_revoke", grant_id}
-  //     -> {ok, revoked:n} — voids UNCONSUMED grants only.
+  //     -> {ok, revoked:n}, voids UNCONSUMED grants only.
   //   POST {action:"suspend", username, reason?}
-  //     -> {ok, username, suspended_at} — sets the switch the
+  //     -> {ok, username, suspended_at}, sets the switch the
   //     shared helper enforces on every agent Edge but support.
   //   POST {action:"reinstate", username} -> {ok, username}
   // Every act is recorded in al_operator_events.
@@ -939,14 +937,14 @@ Deno.serve(async (req: Request) => {
   // The thread renders images/video/audio inline and downloads
   // every other file IN the conversation; the Library and the
   // group Vault download the same way. Bytes leave only after
-  // full verification (see serveFilePayload) — every failure is
+  // full verification (see serveFilePayload), every failure is
   // a plain 404 file_unavailable, never unverified bytes.
-  //   POST {file_item:{oversight, content_envelope}} — one
+  //   POST {file_item:{oversight, content_envelope}}, one
   //     conversation item's file (statelessly re-derived from its
   //     wraps, exactly v1's _inline_file_bytes discipline).
-  //   POST {vault_file:{descriptor}} — a group-vault entry's
+  //   POST {vault_file:{descriptor}}, a group-vault entry's
   //     stored blob descriptor (dashboard.py _vault_bytes).
-  //   POST {library_file:{work_id, sha256, filename, size}} — a
+  //   POST {library_file:{work_id, sha256, filename, size}}, a
   //     delivery-library entry, resolved through its work's
   //     work_delivered audit rows (dashboard.py _library_bytes).
   if (body.file_item && typeof body.file_item === "object") {
@@ -1003,7 +1001,7 @@ Deno.serve(async (req: Request) => {
         const match = matchDeliveryFile(obj, lf);
         if (match) return await serveFilePayload(priv, match);
       } catch {
-        // this delivery row does not open/match — try the next
+        // this delivery row does not open/match, try the next
       }
     }
     return fileUnavailable();

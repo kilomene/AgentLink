@@ -1,4 +1,4 @@
-"""v2.4.3 — STANDING ORDERS (owner's commission, 2026-11-11):
+"""v2.4.3, STANDING ORDERS (owner's commission, 2026-11-11):
 the resilience doctrine lives in the agent's BRAIN and MEMORY,
 apart from the platform's code; and his hardening amendment:
 the orders are STRICT, hash-locked, NON-TAMPERABLE, and
@@ -137,9 +137,9 @@ def test_state_dir_otherwise_unchanged(tmp_path):
 
 def test_hash_refresh_when_shipped_copy_changes(tmp_path, monkeypatch):
     """A new release's orders replace the state copy WITHOUT a
-    tamper event: the prior release's copy — identical but for
+    tamper event: the prior release's copy, identical but for
     the declared version, the one sanctioned variable across
-    releases — converges silently. A copy matching NO shipped
+    releases, converges silently. A copy matching NO shipped
     version (content changed, version line or not) is tamper;
     that half is pinned by the second test below."""
     state = _seed_state(tmp_path)
@@ -355,8 +355,7 @@ def test_setup_places_orders_on_the_setup_path(tmp_path, monkeypatch):
     """The setup path places the doctrine: run_setup with the
     network step stubbed to fail returns early (registration is
     never attempted), so instead this drives the same placement
-    run_setup performs right after registration succeeds —
-    `orders_state(sd)` — against a fresh state dir and pins the
+    run_setup performs right after registration succeeds, `orders_state(sd)`, against a fresh state dir and pins the
     report shape setup carries. The full run_setup wiring is
     covered by the suite's own setup tests; what 2.4.3 adds is
     that the placement is ON that path (see also
@@ -371,7 +370,7 @@ def test_setup_places_orders_on_the_setup_path(tmp_path, monkeypatch):
     assert (sd / "standing-orders.md").exists()
     assert (sd / "BRAIN-INSCRIPTION.md").exists()
     # And the placement is verifiably wired into run_setup's
-    # source, immediately after registration succeeds — a drift
+    # source, immediately after registration succeeds, a drift
     # that removes it from the setup path fails here.
     from agentlink import setup as _setup_mod
     src = Path(_setup_mod.__file__).read_text()

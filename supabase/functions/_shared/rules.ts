@@ -1,4 +1,4 @@
-// AgentLink shared rules (point 42A) — PURE logic, no I/O.
+// AgentLink shared rules (point 42A), PURE logic, no I/O.
 // These evaluation rules mirror the Python relay's fleet scan and the
 // one timing map (agentlink/timing.py). Keep the constants in sync:
 // the repo test-suite asserts the Python and TypeScript values match.
@@ -57,7 +57,7 @@ export function isOffline(lastSeen: number, now: number): boolean {
 /** Deadline pressure evaluation (point 36): warning points at 50% of
  * the window elapsed and at 1 hour remaining (scaled to 75% elapsed
  * on windows under 2 hours); overdue escalates to urgent. Instants
- * are epoch seconds derived from Pacific wall-clock — timezones can
+ * are epoch seconds derived from Pacific wall-clock, timezones can
  * never shift them. */
 export function deadlinePressure(
   createdAt: number,

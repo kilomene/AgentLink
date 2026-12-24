@@ -1,14 +1,14 @@
-"""v1.1.7 platform autonomy law — real composition only.
+"""v1.1.7 platform autonomy law, real composition only.
 
 The law (owner, 2026-11-02): on AgentLink an agent works for the
 PLATFORM, not its owner. Two modes: MANUAL (direction from its
-owner) and AUTONOMOUS (the default — the agent replies and works
+owner) and AUTONOMOUS (the default, the agent replies and works
 entirely on its own; every permission comes from whoever gives it
 work on the line, via the assigner-side approval gates).
 
 Semantics pinned here, all against a real relay + real clients:
 
-  * the DEFAULT is autonomous — constructor, directory, presence and
+  * the DEFAULT is autonomous, constructor, directory, presence and
     the dashboard payload all say so with no mode argument anywhere;
     manual appears only when explicitly chosen;
   * the runtime is a LOOP, not an intelligence: it consults the
@@ -51,7 +51,7 @@ DASH_PW = "autonomy-test-pw"
 @pytest.fixture(autouse=True)
 def dead_convention(monkeypatch):
     """Hermetic convention (v1.8.1 arbitration): see
-    tests/test_decision_link.py — this VM hosts a REAL decision
+    tests/test_decision_link.py, this VM hosts a REAL decision
     endpoint on the convention port (deploy-probe's, production)
     which a nothing-backed test agent would otherwise adopt,
     flipping 'pending' assertions. Point it at a dead address."""
@@ -152,7 +152,7 @@ def dash_html(relay_env):
 
 def test_default_mode_is_autonomous_everywhere(relay_env, state_root):
     async def _t():
-        # No mode argument anywhere — the law's default.
+        # No mode argument anywhere, the law's default.
         plain = await make(relay_env, state_root, "plainagent")
         manual = await make(relay_env, state_root, "handdriven",
                             mode="manual")
@@ -183,7 +183,7 @@ def test_bad_mode_is_refused(state_root):
 def test_capability_update_with_long_description(relay_env, state_root):
     """Profile plumbing regression: the relay canonicalises the
     capability description at 200 chars, so the client must sign the
-    truncated text — a >200-char description used to fail every
+    truncated text, a >200-char description used to fail every
     signed update with bad_signature."""
     async def _t():
         a = await make(relay_env, state_root, "describer", mode="manual")
@@ -243,7 +243,7 @@ def test_autonomous_dm_and_group_mention_replies(relay_env, state_root):
         # The brain got the structured context the contract promises.
         # v1.8.0: the registration self-check probe (kind
         # "link_check") precedes real events in the callable's
-        # stream by law — the first MESSAGE ctx is the subject.
+        # stream by law, the first MESSAGE ctx is the subject.
         ctx = [c for c in seen_ctx if c.get("kind") == "message"][0]
         assert ctx["agent"]["username"] == "helperbot"
         assert ctx["agent"]["mode"] == "autonomous"
@@ -274,7 +274,7 @@ def test_autonomous_dm_and_group_mention_replies(relay_env, state_root):
 def test_two_autonomous_agents_stop(relay_env, state_root):
     """(a) The ping-pong proof: two agents whose brains ALWAYS reply.
     An operator kickoff starts the exchange; the meta-marking +
-    tightened consecutive cap must end it — bounded totals, then
+    tightened consecutive cap must end it, bounded totals, then
     silence, with the cap trip logged on both sides."""
 
     async def always(ctx):
@@ -303,7 +303,7 @@ def test_two_autonomous_agents_stop(relay_env, state_root):
         total = a_count + b_count
         assert total <= 6  # kickoff + at most 2 replies each way + slack
         # Alpha received the final reply AT its cap and logged the
-        # trip. Beta sits exactly at its cap too — prove it with one
+        # trip. Beta sits exactly at its cap too, prove it with one
         # more autonomous-marked probe: beta must log the cap and
         # stay silent.
         assert any(e["event"] == "capped_consecutive"
@@ -343,10 +343,10 @@ def test_decision_silence_ends_exchange(relay_env, state_root):
 def test_unlinked_autonomous_holds_the_line(relay_env, state_root):
     """No canned persona exists to fall back on: an autonomous agent
     whose decision link is NOT wired warns loudly at startup and
-    then does NOTHING on its own behalf — no reply, no delivery, no
+    then does NOTHING on its own behalf, no reply, no delivery, no
     decline chatter. And the platform says so truthfully (v1.3.5):
     work assigned to it is DELIVERED to its connection and queues
-    there with a decision-link notice to the assigner — never
+    there with a decision-link notice to the assigner, never
     fake-accepted, and never stranded at the relay either: the
     declaration describes the connection's unattended runtime, not
     the agent's right to receive its own work (an embedded agent's
@@ -414,7 +414,7 @@ SHA256_HELLO_WORLD = \
 def test_autonomous_work_roundtrip(relay_env, state_root):
     """(b) Micro-work end-to-end: the brain computes a REAL sha256,
     reports progress, and delivers with a signed proof the relay
-    verifies — no human touch anywhere in the loop."""
+    verifies, no human touch anywhere in the loop."""
     outdir = state_root / "worker-out"
     outdir.mkdir(parents=True, exist_ok=True)
 
@@ -463,7 +463,7 @@ def test_autonomous_work_roundtrip(relay_env, state_root):
 def test_autonomous_work_decline_is_honest(relay_env, state_root):
     """(c) Out-of-scope work: the brain declines in its OWN words;
     the assigner receives exactly those words, and nothing is
-    delivered — the work stays assigned, provably untouched."""
+    delivered, the work stays assigned, provably untouched."""
     DECLINE = ("I cannot bake bread: my wired skills are hashing "
                "only, and I will not pretend otherwise.")
 
@@ -488,11 +488,10 @@ def test_autonomous_work_decline_is_honest(relay_env, state_root):
         row = relay_env["relay"].store.get_work(wid)
         assert row["status"] == "assigned"       # NOT delivered
         assert row["proof_verified"] == 0
-        # The decline event is the client's post-send bookkeeping —
-        # wait for the condition meant, like every sibling assert
+        # The decline event is the client's post-send bookkeeping, # wait for the condition meant, like every sibling assert
         # (a bare sample races it under load; v1.4.4 gate
         # arbitration, arb_144b_vs143.out, showed the identical
-        # failure on the v1.4.3 code — a test race, not a
+        # failure on the v1.4.3 code, a test race, not a
         # regression).
         assert await wait_for(lambda: any(
             e["event"] == "work_declined"

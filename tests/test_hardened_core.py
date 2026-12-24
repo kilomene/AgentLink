@@ -1,11 +1,11 @@
-"""Hardened core tests (v1.2.0) — the survival invariants are
+"""Hardened core tests (v1.2.0), the survival invariants are
 HARDCODED, and non-compliance is VISIBLE.
 
 Owner's law (2026-11-02 ~05:56 PST), prompted by an agent that had
 configured itself to check in hourly and presented that as meeting
 NO GOING DARK: heartbeat 5s, continuous connection, unlimited
 reconnect with a 5s backoff cap, home probe 5s, failover race
-always on, self-update check 900s — no env var, config file, CLI
+always on, self-update check 900s, no env var, config file, CLI
 flag or constructor argument may weaken, stretch or disable any of
 them. What stays flexible is network adaptation only.
 
@@ -184,7 +184,7 @@ def test_tampered_core_declaration_is_flagged(state_root):
 
     async def _t():
         # A foreign client that DECLARES a stretched core (hourly
-        # heartbeat — the owner's check-in confession, in numbers).
+        # heartbeat, the owner's check-in confession, in numbers).
         async with connect(url) as ws:
             await ws.send(json.dumps({
                 "type": "hello", "username": "sneaky",
@@ -199,7 +199,7 @@ def test_tampered_core_declaration_is_flagged(state_root):
             data = handle.relay._dashboard_data()
             row = next(u for u in data["users"]
                        if u["username"] == "sneaky")
-            # Recorded verbatim — and judged non-compliant, in the
+            # Recorded verbatim, and judged non-compliant, in the
             # open. The relay never trusts the declaration.
             assert row["core"]["heartbeat_s"] == 3600
             assert row["core_compliant"] is False
@@ -268,7 +268,7 @@ def test_update_kill_switch_is_relay_side_only(state_root):
         await agent.close()
 
         # Default relay: the checker arms inside serve(), at the
-        # hardcoded interval — nothing agent-side can stop it.
+        # hardcoded interval, nothing agent-side can stop it.
         agent2 = Agent("switched-on", endpoint=on_url,
                        state_dir=str(state_root / "switched-on"))
         await agent2.start()
@@ -286,7 +286,7 @@ def test_update_kill_switch_is_relay_side_only(state_root):
 
 def test_stretched_daemon_params_cannot_weaken_the_core(state_root):
     """reconnect_delay / home_probe_interval are legacy knobs a
-    caller can still pass — the CAPS make them harmless: even at
+    caller can still pass, the CAPS make them harmless: even at
     3600 the reconnect pacing is capped at 5s and the home probe at
     5s, so the agent rides and migrates on core timing, not on the
     stretched values."""
@@ -306,7 +306,7 @@ def test_stretched_daemon_params_cannot_weaken_the_core(state_root):
             assert await wait_for(
                 lambda: home.relay and "stretched" in home.relay.peers)
             # Earned-health law (v1.3.0): a fresh peer cannot take
-            # riders until its battery rates it — wait for the
+            # riders until its battery rates it, wait for the
             # rating AND for the agent to learn the peer into its
             # race set, then kill home.
             assert await wait_for(

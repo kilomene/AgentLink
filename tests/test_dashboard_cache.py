@@ -7,7 +7,7 @@ snapshot did the same inside the operator's first page load
 (time-to-first-data-paint median ~14s). The cache serves the last
 built payload immediately, revalidates in the background past a
 short TTL, and is kept fresh within ~1s of any real event by the
-existing notify() coalesced builder — so the LIVE indicator's
+existing notify() coalesced builder, so the LIVE indicator's
 meaning is unchanged.
 
 The stub relay below stands in for Relay._dashboard_data + the store
@@ -137,7 +137,7 @@ def test_notify_event_reaches_next_snapshot(dash_env):
 def test_cold_start_empty_cache_serves_full_snapshot(monkeypatch):
     """(c) No snapshot yet (server constructed, warmup not run):
     _snapshot_json falls back to a synchronous build and returns the
-    complete payload — then caches it."""
+    complete payload, then caches it."""
     monkeypatch.delenv("AGENTLINK_OVERSIGHT_KEY_FILE", raising=False)
     relay = _StubRelay()
     dash = DashboardServer(relay, "127.0.0.1", 0, "test-pw")

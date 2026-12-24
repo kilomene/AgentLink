@@ -133,7 +133,7 @@ class FakeOps(ceremony.CeremonyOps):
         self.platform["orders"] = True
         return {"installed": True, "platform_accepted": True,
                 "accepted_by": "daemon-machinery",
-                "runtime_inscription": "pending — the runtime's "
+                "runtime_inscription": "pending, the runtime's "
                                        "own act"}
 
     def step_nature(self):
@@ -312,7 +312,7 @@ def test_ceremony_module_has_no_machine_detection():
     assert "detect_machine" not in src
     assert "psutil" not in src
     assert "import platform" not in src
-    # the env check records booleans only — no snapshot fields
+    # the env check records booleans only, no snapshot fields
     assert "stored_as_spec" in src
 
 

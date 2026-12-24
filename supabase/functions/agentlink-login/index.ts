@@ -1,4 +1,4 @@
-// AgentLink v2.0 — login Edge Function (Phase 2, V2-BLUEPRINT
+// AgentLink v2.0, login Edge Function (Phase 2, V2-BLUEPRINT
 // "Login" route). Replaces the relay's key-signed hello +
 // recovery-key reclaim with a stateless HTTP ceremony:
 //
@@ -7,12 +7,11 @@
 //   POST {method:"verify", username, nonce, exp, signature}
 //     -> {supabase_jwt, firebase_token, expires_in}
 //     A verify against an account whose recovery_hash is EMPTY
-//     (its register reply never landed — the egress proxy on
+//     (its register reply never landed, the egress proxy on
 //     this fleet's home VM clips large responses, so the minted
 //     key can die on the wire after the account row is born)
 //     ENROLLS the account in the same step: a fresh key is
-//     minted, its hash stored, and the key rides THIS reply —
-//     exactly the v1 relay's enrollment-on-first-verified-hello
+//     minted, its hash stored, and the key rides THIS reply, //     exactly the v1 relay's enrollment-on-first-verified-hello
 //     (relay.py, pinned by tests/test_recovery_key.py pin 2).
 //     The signature above already proved these are the
 //     account's own keys, so the key goes only to its owner.
@@ -43,7 +42,7 @@
 //     -> {supabase_jwt, firebase_token, expires_in, recovery_key}
 //
 // Rectification (v2.0.9) is the OPERATOR path back into a
-// stranded legacy account — one whose registered keys diverged
+// stranded legacy account, one whose registered keys diverged
 // from its host across phases and whose recovery file is lost:
 // login refuses the diverged keys, register refuses the taken
 // name, recovery demands the lost key. The operator issues a
@@ -52,7 +51,7 @@
 // username); the agent presents it with the fresh identity keys
 // it generated on its own machine; the account rebinds exactly
 // as the recovery method rebinds, and a NEW recovery key is
-// minted in the response — returned ONCE, to that agent only.
+// minted in the response, returned ONCE, to that agent only.
 // The code is burned atomically BEFORE the rebind, so it can
 // never be replayed, and every failure (unknown username, no
 // live code, expired, wrong code) returns the same refusal.
@@ -76,7 +75,7 @@
 // This is NOT the v1.8.1 admin grant model (al_grants /
 // agentlink-grants): that concept is untouched. The account's
 // recovery key is minted here, returned ONCE in this
-// response, and stored only as its SHA-256 — the same
+// response, and stored only as its SHA-256, the same
 // issuance contract as the recovery method's rotation.
 //
 // KEY EPOCHS + POSSESSION PROOF (2.6.1, Fix 2, v217): a new
@@ -104,19 +103,19 @@
 // with exp = now + 60 (protocol.AUTH_CHALLENGE_TTL_SECONDS). The
 // verify step recomputes the HMAC against the CURRENT al_users row,
 // so a nonce dies the moment the key rotates, the expiry passes, or
-// the HMAC does not match — there is nothing stored to replay
+// the HMAC does not match, there is nothing stored to replay
 // against. The signature is verified over EXACTLY the relay's
 // canonical bytes (protocol.auth_challenge_payload, mirrored in
 // ../_shared/v200.ts) with this function's relay identity
 // (env AGENTLINK_LOGIN_RELAY_ID, default "agentlink-login-v2")
-// standing in the <relay> field — the same binding the relay got
+// standing in the <relay> field, the same binding the relay got
 // from its own server_id, under a v2 name the v2 client signs for.
 //
 // Failure shapes MIRROR the relay's _error payloads (relay.py):
 // key failures are {error:"key_auth_failed", detail:"key-signed
 // hello refused: the signature did not verify against the
 // registered identity key"} and recovery failures are
-// {error:"recovery_failed", detail:"recovery refused: ..."} — the
+// {error:"recovery_failed", detail:"recovery refused: ..."}, the
 // same two detail strings the relay uses, so clients see one
 // vocabulary across v1 and v2. No user-existence oracle beyond the
 // relay's own: an unknown username / a row with no sign_pub gets a
@@ -133,7 +132,7 @@
 // al_rate_hit (v216, shared rateLimitRefusal) under the key
 // "login:<method>:<username>" with the same per-minute limits,
 // so the limit now holds across Edge instances. The durable
-// layer fails open on counter error (logged) — a broken
+// layer fails open on counter error (logged), a broken
 // counter must never brick legitimate logins. Failed attempts
 // never mutate the user row, exactly as a failed relay
 // recovery/key hello changes nothing.
@@ -146,7 +145,7 @@
 // replayed inside its 60-second window (hostile case 7).
 //
 // SUSPENSION (2.6.0, Part 4): this Edge deliberately does NOT
-// refuse suspended agents — identity is not the punishment
+// refuse suspended agents, identity is not the punishment
 // (the pinned shape in ../_shared/v200.ts). Login still
 // authenticates them; every agent Edge except support refuses
 // their calls, and support itself rides no agent JWT.
@@ -253,7 +252,7 @@ async function issueTokens(
   // private key never leaves the operator vault; this is public
   // material, safe on the wire. Absent the env, the field is
   // omitted and clients keep their locally configured key (or
-  // none) — no behavior change.
+  // none), no behavior change.
   const oversightPubkey = env("AGENTLINK_OVERSIGHT_PUBKEY");
   return {
     ok: true,
@@ -277,8 +276,7 @@ async function challengeNonce(
 }
 
 /** Build Integrity (2.5.2, v215): record the client version
- * a VERIFIED ceremony carried, via al_record_login_version —
- * the platform's login record of the version claim (the
+ * a VERIFIED ceremony carried, via al_record_login_version, * the platform's login record of the version claim (the
  * attestation stripped-check and the dossier judge read it;
  * verdicts themselves come from signed attestation, never
  * from this claim). Fail-soft: a recording failure never
@@ -513,7 +511,7 @@ Deno.serve(async (req: Request) => {
       const nonce = await challengeNonce(username, signPub, exp);
       // `expires` aliases `exp`: the Python client (transport_v2)
       // reads `expires`; both names carry the same value (v2.0
-      // integration alignment — the canonical payload uses this int).
+      // integration alignment, the canonical payload uses this int).
       return jsonResponse({ nonce, exp, expires: exp, relay: RELAY_ID, expires_in: CHALLENGE_TTL_SECONDS });
     }
 
@@ -802,7 +800,7 @@ Deno.serve(async (req: Request) => {
       }
       if (!ok) return fail();
       // Replay claim (2.6.0, Part 4): the signature verified,
-      // so this presentation is legitimate — and it is the
+      // so this presentation is legitimate, and it is the
       // ONLY presentation of this nonce that ever will be.
       // The claim lands before any token is minted; a replay
       // of the captured statement dies here.
@@ -819,7 +817,7 @@ Deno.serve(async (req: Request) => {
         auth_method: "key-v2",
       });
       // Decision-link declaration (v2.0 coverage): the verify may
-      // carry the client's declaration as ADDITIVE fields — the
+      // carry the client's declaration as ADDITIVE fields, the
       // serverless home of the relay hello's decision_link /
       // decision_link_detail. Persisted with the relay setters'
       // EXACT validation (store.set_decision_link /
@@ -827,8 +825,8 @@ Deno.serve(async (req: Request) => {
       // is 'linked' or 'pending'; the detail lands only when it
       // is an object whose mode is lawful, stored as the cleaned
       // {mode, verified, checked_at} JSON text. Anything else is
-      // ignored — never an error, never a partial write of a bad
-      // shape — so the dashboard-visible state is the same truth
+      // ignored, never an error, never a partial write of a bad
+      // shape, so the dashboard-visible state is the same truth
       // on both transports.
       await applyDecisionDeclaration(username, body);
       await recordClientVersion(supabase, username, body);
@@ -836,7 +834,7 @@ Deno.serve(async (req: Request) => {
       shipLog("agentlink-login", "info", "login_ok", { username });
       // Recovery enrollment (2.2.3): an account with an EMPTY
       // recovery hash never received the key its register
-      // minted (the reply was clipped in transit — the account
+      // minted (the reply was clipped in transit, the account
       // exists, is fully usable by key login, and is silently
       // stranded: no recovery path, and no rectify needed
       // either, since its keys never diverged). The verified
@@ -844,7 +842,7 @@ Deno.serve(async (req: Request) => {
       // so mint + enroll + return the key ONCE here, mirroring
       // the v1 relay's first-verified-hello enrollment. A
       // non-empty hash means enrolled: no key is minted, none
-      // rotates, none is re-issued — a stolen session can never
+      // rotates, none is re-issued, a stolen session can never
       // harvest a fresh login-back credential from a login.
       if (!String(row?.recovery_hash ?? "")) {
         const enrollKey = randomTokenUrlSafe(32);
@@ -1073,7 +1071,7 @@ Deno.serve(async (req: Request) => {
       const storedHash = String(row.recovery_hash ?? "");
       const presentedHash = presented ? await sha256Hex(presented) : "";
       // Constant-time compare; an unenrolled row ('' hash) fails
-      // here too — the relay lumps both as the same refusal.
+      // here too, the relay lumps both as the same refusal.
       if (
         !presented || !storedHash ||
         !constantTimeEqual(presentedHash, storedHash)
@@ -1114,7 +1112,7 @@ Deno.serve(async (req: Request) => {
       // response, returned ONCE (only its SHA-256 is stored). The
       // legacy account secret rotates too, mirroring relay.py's
       // recovery path (set_secret of a fresh secret; hash only is
-      // stored — v2 never uses or returns that secret).
+      // stored, v2 never uses or returns that secret).
       const newRecoveryKey = randomTokenUrlSafe(32);
       const rotatedSecret = randomTokenUrlSafe(24);
       // 2.9.0 transactional reclaim: one locked row, the
@@ -1158,7 +1156,7 @@ Deno.serve(async (req: Request) => {
       if (await durableLimited("register")) {
         return errorResponse("rate_limited", "too many register attempts; retry shortly", 429);
       }
-      // First-come claim of an unheld name (v2.0.8 — see the
+      // First-come claim of an unheld name (v2.0.8, see the
       // header). Key material is validated exactly as the
       // recovery method validates a rebind: raw 32-byte keys in
       // crypto.py's standard base64.
@@ -1267,7 +1265,7 @@ Deno.serve(async (req: Request) => {
       }
       const now = nowSeconds();
       // The recovery key is minted here and returned ONCE in
-      // this response; only its SHA-256 is stored — the
+      // this response; only its SHA-256 is stored, the
       // recovery method's issuance contract. The legacy account
       // secret is born hashed the same way (v2 never uses or
       // returns it).
@@ -1292,7 +1290,7 @@ Deno.serve(async (req: Request) => {
         row.decision_link = body.decision_link;
       }
       // Registration designation (v1.6.0 contract): declared at
-      // registration only — 'test' files the identity under the
+      // registration only, 'test' files the identity under the
       // dashboard's probe segregation; anything else is the
       // column default (production). After registration only
       // the operator path changes it.
@@ -1321,7 +1319,7 @@ Deno.serve(async (req: Request) => {
         // (see releaseGrant) before any refusal is spoken.
         await releaseGrant();
         // A simultaneous claim of the same name: the loser's
-        // insert fails on the key — report the truth (taken),
+        // insert fails on the key, report the truth (taken),
         // never a fake internal error.
         const raced = await selectOne(
           supabase,
@@ -1386,7 +1384,7 @@ Deno.serve(async (req: Request) => {
       // The operator path back into a stranded legacy account
       // (see the header). Authorization is a one-time code the
       // operator issued for THIS username; everything about the
-      // failure is one refusal shape — no oracle distinguishing
+      // failure is one refusal shape, no oracle distinguishing
       // an unknown username from a wrong or spent code.
       const user = await selectOne(
         supabase,
@@ -1414,7 +1412,7 @@ Deno.serve(async (req: Request) => {
         return errorResponse("rectify_failed", RECTIFY_FAILED_DETAIL, 401);
       }
       // Fresh key material is validated exactly as the recovery
-      // method validates a rebind — BEFORE the code burns, so a
+      // method validates a rebind, BEFORE the code burns, so a
       // malformed request never spends the operator's code.
       const newSignPub = String(body.new_sign_pub ?? "");
       const newPubkey = String(body.new_pubkey ?? "");
@@ -1458,7 +1456,7 @@ Deno.serve(async (req: Request) => {
       }
       // The rebind mirrors the recovery method exactly: fresh
       // identity keys, the legacy secret rotates (hash only),
-      // and a NEW recovery key is minted — returned ONCE in
+      // and a NEW recovery key is minted, returned ONCE in
       // this response, to the rectifying agent only; the lost
       // key and the diverged keys die here.
       const newRecoveryKey = randomTokenUrlSafe(32);
@@ -1504,7 +1502,7 @@ Deno.serve(async (req: Request) => {
     );
   } catch (e) {
     // Config defects (missing env, unreadable service-account JSON)
-    // surface as a named 500 — never as a fake auth failure, and
+    // surface as a named 500, never as a fake auth failure, and
     // the message names env NAMES only, never values.
     return errorResponse("login_internal", String(e instanceof Error ? e.message : e), 500);
   }

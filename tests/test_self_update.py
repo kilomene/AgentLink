@@ -1,4 +1,4 @@
-"""v1.1.8 — in-daemon self-update, hostile-environment proofs.
+"""v1.1.8, in-daemon self-update, hostile-environment proofs.
 
 The defect (owner-reported 2026-11-02): the 15-minute update check
 was scheduled through the host's crontab; on a sandbox with NO
@@ -197,7 +197,7 @@ def _seam_dir(tmp_path: Path) -> Path:
 
     HARDENED CORE (v1.2.0): the shipped library ignores the old
     AGENTLINK_SELF_UPDATE / AGENTLINK_UPDATE_CHECK_SECONDS env vars
-    entirely — an agent's own environment can neither disable the
+    entirely, an agent's own environment can neither disable the
     checker nor move its 900s interval. The staged demos still need
     a 3-second tick, so the harness plants a sitecustomize.py on the
     child's PYTHONPATH that pins the timing CONSTANT in-process.
@@ -224,7 +224,7 @@ def _child_env(tmp_path: Path, install: Path, feed: Path,
     env = {
         # An EMPTY bin dir as the whole PATH: no crontab, no
         # systemctl, no host tools of any kind. (HOME is inherited:
-        # the interpreter's user site-packages live under it — the
+        # the interpreter's user site-packages live under it, the
         # hostility under test is missing host FACILITIES, not a
         # missing Python environment.)
         "PATH": str(shim),
@@ -355,7 +355,7 @@ async def main():
         await agent.checkpoint(wid, {"stage": "halfway"})
         print("WORK_CHECKPOINTED", flush=True)
         # Block mid-work. The work is checkpointed, so the update
-        # must proceed WITHOUT waiting for this handler — after the
+        # must proceed WITHOUT waiting for this handler, after the
         # re-exec the resume pass re-invokes it with the checkpoint.
         for _ in range(900):
             if GATE.exists():
@@ -482,7 +482,7 @@ def _pid_of(line: str) -> int:
 def test_a2_cli_module_daemon_self_updates(tmp_path):
     """The production entrypoint shape: `python -m agentlink agent`
     (what the systemd units run). Its sys.argv[0] is the package's
-    __main__.py — a re-exec that re-runs that file as a plain
+    __main__.py, a re-exec that re-runs that file as a plain
     script dies on relative imports, so the checker must reproduce
     the -m invocation (sys.orig_argv)."""
     import site as _site
@@ -658,8 +658,7 @@ def test_e_update_mid_work_preserves_everything(tmp_path):
     # Queued message: arrived exactly once. Delivery to the
     # boss's handler is asynchronous (journal-ACK delivery):
     # OUTBOX_SENT above proves the send, so poll the boss's
-    # inbox briefly instead of snapshotting it mid-flight —
-    # the count assertion itself is unchanged. (Full-gate
+    # inbox briefly instead of snapshotting it mid-flight, # the count assertion itself is unchanged. (Full-gate
     # runs under load starved this snapshot twice; standalone
     # the message always lands.)
     queued = []
@@ -707,7 +706,7 @@ def test_f_update_waits_for_brain_call(tmp_path):
         _boss_call(loop, boss.send_message("upd-f", "hello-brain"))
         lines.wait_for("BRAIN_START", timeout=60)
         # The 10s tick fires mid-brain-call: the daemon logs that it
-        # is WAITING for the in-flight operation — no swap, no exec.
+        # is WAITING for the in-flight operation, no swap, no exec.
         lines.wait_for("waiting up to 120s for 1 in-flight",
                        timeout=60)
         assert lines.count(f"RUNNER_START version={NEXT_VERSION}") == 0
@@ -787,8 +786,7 @@ def _make_feed_2011(tmp_path: Path, version: str) -> Path:
     """The 2.0.11 feed shape: the package WITHOUT relay.py /
     dashboard.py (retired from the distribution), version-bumped,
     with a manifest over exactly what ships. Since 2.4.3 the
-    distribution also carries the STANDING-ORDERS.md data file —
-    the manifest covers every distributed file, not only *.py."""
+    distribution also carries the STANDING-ORDERS.md data file, the manifest covers every distributed file, not only *.py."""
     feed = tmp_path / "feed2011"
     pkg = feed / "agentlink"
     shutil.copytree(ROOT / "agentlink", pkg,
@@ -833,7 +831,7 @@ def _plant_junk(install: Path, state: Path) -> dict:
     docs = install / "docs"
     docs.mkdir(exist_ok=True)
     keep = docs / "keep.txt"
-    keep.write_text("not governed — the updater never owned the root")
+    keep.write_text("not governed, the updater never owned the root")
     state.mkdir(parents=True, exist_ok=True)
     sentinel = state / "secret-junk.json"
     sentinel.write_text('{"username": "junk", "secret": "same-bytes"}')
@@ -940,7 +938,7 @@ def test_h_exact_tree_reports_empty_purge(tmp_path):
     assert result["updated"] is True
     assert result["purged"] == []
     # (purged_caches is not asserted: the health check's own import
-    # creates a fresh __pycache__ that the purge then clears — the
+    # creates a fresh __pycache__ that the purge then clears, the
     # cache clear working as ruled, not stale cargo.)
 
 

@@ -1,4 +1,4 @@
-"""2.1.0 — customer support for signup/login: the client lodge /
+"""2.1.0, customer support for signup/login: the client lodge /
 status surface, the auto-lodge on terminal setup failure, and
 the hook state machine (lodge -> open -> fixed -> the hook
 updates, retries setup, registers the agent and retires).

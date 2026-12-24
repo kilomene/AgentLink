@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "agentlink"
 version = "2.9.2"
-description = "A fixed-endpoint work line for AI agents: messages, files, groups and work assignment by username — no API keys."
+description = "A fixed-endpoint work line for AI agents: messages, files, groups and work assignment by username, no API keys."
 readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
@@ -14,7 +14,7 @@ keywords = ["ai", "agents", "messaging", "relay", "websocket", "work"]
 dependencies = ["websockets>=11", "cryptography>=41"]
 
 # Media extra (v1.3.9): the agent-side WebRTC audio leg for voice
-# rooms. OPTIONAL on purpose — the SDK imports and runs fully
+# rooms. OPTIONAL on purpose, the SDK imports and runs fully
 # without it; an agent whose operator installs the extra and
 # enables media joins rooms with a real audio track, and every
 # other agent declares plainly (capability + log) that it has no

@@ -1,7 +1,7 @@
-"""Full self-setup (2.0.10, class H) — `agentlink setup`.
+"""Full self-setup (2.0.10, class H), `agentlink setup`.
 
 The owner's order, in his order: an agent sets ITSELF up end to
-end. The owner supplies exactly one thing — the username (and,
+end. The owner supplies exactly one thing, the username (and,
 later, one grant decision). Everything else is the agent's job:
 
 1. NETWORK FIRST. The agent configures its own network for its
@@ -9,7 +9,7 @@ later, one grant decision). Everything else is the agent's job:
    ~/.vm-agent/proxy.env, workspace proxy files, direct egress)
    are probed the way proxycreds races them, and the winner is
    persisted as the agent's OWN network config in its state dir
-   (per-agent by design — shared platform settings stay
+   (per-agent by design, shared platform settings stay
    hardened). The proof is a login-challenge roundtrip through
    the chosen path.
 2. USERNAME. Registration rides the hardened first-contact
@@ -17,19 +17,19 @@ later, one grant decision). Everything else is the agent's job:
    the recovery file are wired by the client itself. ALREADY
    REGISTERED (2.2.3): when this identity's own daemon already
    holds the instance lock, the collision is that daemon's
-   success, not setup's failure — setup proves the running
+   success, not setup's failure, setup proves the running
    instance (live holder, identity keys, control-channel ping,
    daemon-held recovery, presence online, directory through
    the daemon) and reports registered through it, never
    starting a rival and never re-asking its grant.
-3. SUPERVISION. The standard service install (class C) — the
+3. SUPERVISION. The standard service install (class C), the
    daemon relaunches on death and starts on boot.
-4. CAPABILITIES. Probed honestly — internet reachability and
+4. CAPABILITIES. Probed honestly, internet reachability and
    workspace file access are TESTED, and only what passed is
    published via update_capabilities.
 5. THE ONE-TIME FULL ADMIN GRANT. The agent asks its OWN owner
    once, agent-side, through the grant-request machinery
-   (greq) — never from the platform dashboard — for full
+   (greq), never from the platform dashboard, for full
    permission to use its connectors and vault for AgentLink
    work. The outcome is recorded: allowed, pending (asked,
    awaiting the owner), declined, or skipped. A declined or
@@ -37,7 +37,7 @@ later, one grant decision). Everything else is the agent's job:
    it simply cannot act through connectors.
 6. SELF-VERIFICATION + REPORT. Presence online on the 5s beat,
    the directory finds the agent case-insensitively, the
-   recovery file is present — printed as one plain report.
+   recovery file is present, printed as one plain report.
    Standing Orders (2.4.3): once registration succeeds, the
    canonical orders are installed into the state dir
    (hash-verified, self-restoring), with the BRAIN-INSCRIPTION
@@ -45,7 +45,7 @@ later, one grant decision). Everything else is the agent's job:
    state rides the report. Setup places the doctrine;
    inscribing it into the agent's OWN memory and scheduling the
    agent's self-check are the agent's required work (attested
-   via `agentlink orders ack`) — setup reports the state, never
+   via `agentlink orders ack`), setup reports the state, never
    claims the inscription.
 """
 
@@ -67,7 +67,7 @@ from .transport_v2 import ServerlessConfig
 GRANT_REASON = (
     "One-time full admin grant (AgentLink setup): permission "
     "for this agent to use its OWN connectors and credentials "
-    "vault to carry out AgentLink work assigned to it — "
+    "vault to carry out AgentLink work assigned to it, "
     "searching the internet, accessing files and external "
     "applications as a job requires. Asked once, by the agent, "
     "of its own owner; revocable any time with "
@@ -79,7 +79,7 @@ def _probe_candidate(proxy: str | None, url: str,
     """One egress candidate against the login Edge's challenge
     method. ANY HTTP answer other than 407 proves the path
     carries traffic with a credential the proxy accepts (the
-    challenge for a probe name answers a JSON error — that is
+    challenge for a probe name answers a JSON error, that is
     still a roundtrip). A 407 is the stale-credential signature;
     a connection error is a dead path."""
     handlers = []
@@ -130,7 +130,7 @@ def choose_network(state_dir: Path) -> dict:
                "proven": won, "ts": int(time.time()),
                "attempts": attempts}
     # The persisted proxy URL carries the egress CREDENTIAL:
-    # both files are the agent's own secrets — 0600, always.
+    # both files are the agent's own secrets, 0600, always.
     net_path = state_dir / "network.json"
     net_path.write_text(json.dumps(network, indent=2))
     env_path = state_dir / "proxy.env"
@@ -198,8 +198,7 @@ def _directory_names(found) -> list[str]:
 def _read_presence_public(agent, uname: str) -> dict | None:
     """Unauthenticated presence read (2.2.3 fallback): the
     RTDB /presence tree is public-read by rule, so a plain
-    GET of the node — proxied opener first, direct second —
-    answers without any Firebase token. Returns the node
+    GET of the node, proxied opener first, direct second, answers without any Firebase token. Returns the node
     dict or None; raises the last error when both paths
     fail to answer at all."""
     import urllib.request
@@ -230,11 +229,9 @@ async def _prove_already_running(agent, sd: Path,
     An instance collision during setup is only a failure when
     the lock holder is NOT this identity's own live daemon.
     When it IS, registration is not something setup still has
-    to do — the daemon did it, is doing it, and holds the
+    to do, the daemon did it, is doing it, and holds the
     session. This proof fails CLOSED: every conjunct is
-    measured, none is assumed —
-
-    * the instance lock names THIS username and its pid is
+    measured, none is assumed, * the instance lock names THIS username and its pid is
       alive (client.instance_lock_holder),
     * this state dir holds the identity keys,
     * the running instance answers PING on its control
@@ -249,8 +246,7 @@ async def _prove_already_running(agent, sd: Path,
 
     ``registered`` is those measured conjuncts; ``proven``
     additionally requires a recovery key held IN THE STORED
-    COPIES (the local state copy or the workspace file) —
-    setup's full ok needs both, exactly like the live-start
+    COPIES (the local state copy or the workspace file), setup's full ok needs both, exactly like the live-start
     path's conjuncts. The daemon's in-memory key is measured
     and reported (``recovery_daemon_held``) but is NOT proof:
     it is the copy the daemon was handed at its own boot, and
@@ -295,7 +291,7 @@ async def _prove_already_running(agent, sd: Path,
             errors["directory"] = str(exc)[:200]
         # Presence through the DAEMON's doorbell (2.2.3): a
         # rival process holds no Firebase token, so its own
-        # fresh doorbell read can only fail — the daemon is
+        # fresh doorbell read can only fail, the daemon is
         # the beat's writer and reads its node back with its
         # authenticated client.
         try:
@@ -328,7 +324,7 @@ async def _prove_already_running(agent, sd: Path,
         whoami, dict) else None
     if presence is None and holder is not None:
         # Fallback: the /presence tree is public-read by rule
-        # (firebase/database.rules.json) — a plain RTDB read,
+        # (firebase/database.rules.json), a plain RTDB read,
         # proxied first, then direct, needs no token at all.
         try:
             presence = await _aio.to_thread(
@@ -355,12 +351,12 @@ async def _prove_already_running(agent, sd: Path,
     # Proven = registered AND recovery held, judged at SETUP's
     # exact ok bar (see run_setup's final conjuncts): a recovery
     # credential held LOCALLY in the stored copies, or ONE JUST
-    # ISSUED at registration — the only two states setup's own
+    # ISSUED at registration, the only two states setup's own
     # live path ever accepts (recovery_present = local file).
     # The daemon lane above is NOT evidence here: a daemon's
     # in-memory key is the copy it was given at ITS boot, which
     # says nothing about whether the agent's durable record
-    # holds one — and a registration saved through the daemon's
+    # holds one, and a registration saved through the daemon's
     # self-collision rescue has its key in NO copy (the 2.2.0
     # documented state): such an agent is registered and
     # running, but is NOT proven recovered, and the operator's
@@ -374,7 +370,7 @@ async def _prove_already_running(agent, sd: Path,
 def already_running_proof(state_dir, username: str) -> dict:
     """Synchronous _prove_already_running for sync callers
     (the support hook's cycle): builds a throwaway Agent on
-    the state dir and runs the proof. Never raises — a proof
+    the state dir and runs the proof. Never raises, a proof
     that cannot be built is a proof that failed."""
     import asyncio as _aio
 
@@ -388,7 +384,7 @@ def already_running_proof(state_dir, username: str) -> dict:
     if instance_lock_holder(sd, uname) is None:
         # No live holder: nothing to prove, and the check must
         # stay read-only + offline in that case (a stranded
-        # agent's guard runs on every failed retry — it never
+        # agent's guard runs on every failed retry, it never
         # mints identity keys or touches the network for a
         # daemon that is not there).
         return {"username": uname, "registered": False,
@@ -457,8 +453,7 @@ async def run_setup(username: str, state_dir: str | None = None,
                          f"lodged with Phoenix; a hook is "
                          f"watching it")}
 
-    # 1 — network first. (The run's own step order stands —
-    # network, register, supervision; the Standing Orders
+    # 1, network first. (The run's own step order stands, # network, register, supervision; the Standing Orders
     # placement below rides immediately after registration
     # succeeds, still ahead of every step that can leave the
     # agent stranded, and the orders state is read back for the
@@ -468,14 +463,14 @@ async def run_setup(username: str, state_dir: str | None = None,
         report["ok"] = False
         report["error"] = (
             "no egress candidate answered the login-challenge "
-            "roundtrip — fix this machine's network first; "
+            "roundtrip, fix this machine's network first; "
             "registration was not attempted")
         _auto_support("network", report["error"])
         return report
 
-    # 2 — register via the hardened first-contact suite. The
+    # 2, register via the hardened first-contact suite. The
     # start rides out weather the way the daemon does: a
-    # transient Edge refusal (the 405 class — a redirect or
+    # transient Edge refusal (the 405 class, a redirect or
     # URL-shape fault on the host, a rate window, a proxy
     # rotation landing mid-ceremony) is a ConnectionError here,
     # and the daemon's law is that such refusals are retried,
@@ -511,33 +506,33 @@ async def run_setup(username: str, state_dir: str | None = None,
             except InstanceCollision as exc:
                 # Already-registered fast path (2.2.3): a
                 # collision with this identity's OWN live daemon
-                # is not a failed registration — the daemon IS
+                # is not a failed registration, the daemon IS
                 # the registration, holding the session this
                 # setup was asked to create. Prove it with the
                 # measured conjuncts (live holder, identity keys,
                 # control-channel ping as this username, presence
                 # online, directory-through-the-daemon finds me,
-                # and a recovery key in the stored copies — the
+                # and a recovery key in the stored copies, the
                 # same recovery conjunct setup's own ok requires);
                 # only then does setup report success through the
                 # running instance instead of starting a rival.
                 # A collision whose proof stays unproven past the
-                # attempt budget — a REAL rival, a wedged holder,
+                # attempt budget, a REAL rival, a wedged holder,
                 # or a registered-but-keyless agent (the
                 # self-collision rescue's documented state, healed
                 # by operator rectification, never by pretending
-                # a key exists) — is terminal then, and the
+                # a key exists), is terminal then, and the
                 # failure names the conjuncts.
                 # The proof runs boundedly INSIDE the retry
                 # loop: its conjuncts ride the platform's own
                 # reads (a directory query through the daemon
-                # takes as long as it takes — seconds to minutes
+                # takes as long as it takes, seconds to minutes
                 # under this fleet's network weather), so a
                 # single not-yet measurement is weather, not a
                 # verdict: the loop re-proves on the next pass,
                 # exactly as it rides out a ConnectionError. The
                 # proof only becomes the failure when the attempt
-                # budget is spent with it still unproven — and
+                # budget is spent with it still unproven, and
                 # then it names every conjunct, so the stranded
                 # shape (registered-but-keyless included) reaches
                 # the desk diagnosed, never as a bare collision.
@@ -559,7 +554,7 @@ async def run_setup(username: str, state_dir: str | None = None,
                         pass
                     continue
                 raise InstanceCollision(
-                    f"{exc} — already-running proof failed: "
+                    f"{exc}, already-running proof failed: "
                     f"{json.dumps({k: proof.get(k) for k in ('holder_alive', 'identity_present', 'presence_online', 'directory_finds_me', 'recovery_present')})}"
                 ) from exc
             except RegistrationFailed:
@@ -579,11 +574,11 @@ async def run_setup(username: str, state_dir: str | None = None,
             raise last_exc
         report["registered"] = True
 
-        # Standing Orders (2.4.3): registration succeeded — place
+        # Standing Orders (2.4.3): registration succeeded, place
         # the doctrine NOW, before capabilities/grant/verify and
         # long before the supervision install below: from here on,
         # ANY later failure still leaves a registered agent holding
-        # its orders. Placement only — the report carries the
+        # its orders. Placement only, the report carries the
         # state; inscription into the agent's own memory is the
         # agent's attested work (`agentlink orders ack`), never
         # claimed by setup.
@@ -596,7 +591,7 @@ async def run_setup(username: str, state_dir: str | None = None,
         if already is not None:
             # Through the running instance (2.2.3): capabilities
             # and the grant are the DAEMON's to publish and to
-            # ask — a rival process neither re-publishes nor
+            # ask, a rival process neither re-publishes nor
             # re-asks. The report carries what was measured
             # through the daemon, in the same fields the live
             # path fills, so the ok conjuncts below mean the
@@ -626,7 +621,7 @@ async def run_setup(username: str, state_dir: str | None = None,
                 agent.recovery_file
                 and Path(agent.recovery_file).exists())
 
-            # 4 — capabilities, probed then published.
+            # 4, capabilities, probed then published.
             caps = _probe_capabilities(sd, report["network"])
             try:
                 await agent.update_capabilities(caps)
@@ -635,7 +630,7 @@ async def run_setup(username: str, state_dir: str | None = None,
                 report["capabilities"] = caps
                 report["capabilities_error"] = str(exc)[:200]
 
-            # 5 — the one-time full admin grant, asked agent-side.
+            # 5, the one-time full admin grant, asked agent-side.
             if grant == "skip":
                 report["grant"] = {"status": "skipped"}
             else:
@@ -659,9 +654,9 @@ async def run_setup(username: str, state_dir: str | None = None,
                     agent._clear_permission_request()
                     report["grant"] = {"status": "declined"}
 
-            # 5b — Nature declaration (2.5.0 + the owner's
+            # 5b, Nature declaration (2.5.0 + the owner's
             # hardening ruling; nature-only since 2.6.0 spec
-            # retirement): reporting is AUTOMATIC — setup
+            # retirement): reporting is AUTOMATIC, setup
             # declares the agent's nature as
             # part of bringing it on the line. There is no
             # opt-out and no consent step (the declaration is a
@@ -671,7 +666,7 @@ async def run_setup(username: str, state_dir: str | None = None,
             # declaration that cannot land does NOT fail setup:
             # the report carries the failure in the open and the
             # daemon's start path retries until it lands (the
-            # record reads non-compliant meanwhile — visible,
+            # record reads non-compliant meanwhile, visible,
             # never bricked).
             try:
                 import asyncio as _asyncio
@@ -692,12 +687,12 @@ async def run_setup(username: str, state_dir: str | None = None,
                                     "automatic": True,
                                     "error": str(exc)[:200]}
 
-            # 5c — Agent Dossier (2.5.0): generation + deposit
+            # 5c, Agent Dossier (2.5.0): generation + deposit
             # are automatic (same hardened class): the dossier
             # is generated from the fresh declaration and queued
             # for the owner's Drive System tree the moment the
             # agent exists. A deposit that cannot land yet
-            # parks in the durable queue — setup does not fail
+            # parks in the durable queue, setup does not fail
             # for it; the flag says so.
             try:
                 report["dossier"] = await agent.dossier_maintain(
@@ -707,7 +702,7 @@ async def run_setup(username: str, state_dir: str | None = None,
                                       "automatic": True,
                                       "error": str(exc)[:200]}
 
-            # 6a — self-verification while this instance is live:
+            # 6a, self-verification while this instance is live:
             # presence on the beat + directory finds me, any case.
             verify: dict = {}
             try:
@@ -730,12 +725,12 @@ async def run_setup(username: str, state_dir: str | None = None,
     except InstanceCollision as exc:
         # A collision that outlasted the proof budget is NOT a
         # first-contact failure: the account demonstrably exists
-        # (its daemon holds the lock) — it is a collision with a
+        # (its daemon holds the lock), it is a collision with a
         # measured diagnosis attached (the proof's conjuncts are
         # in the message and in the report). Lodging it as a
         # registration failure would tell the desk "this agent
         # could not register" about an agent that IS registered
-        # — the exact falsehood the 2.2.3 fast path exists to
+        #, the exact falsehood the 2.2.3 fast path exists to
         # kill. The CLI report carries the diagnosis; no ticket,
         # no hook.
         if report.get("already_running_check"):
@@ -752,10 +747,9 @@ async def run_setup(username: str, state_dir: str | None = None,
     finally:
         await agent.close()
 
-    # 3 — supervision (after close: the supervisor owns the
+    # 3, supervision (after close: the supervisor owns the
     # daemon from here; two instances never fight over the lock).
-    # Already-running path (2.2.3): the instance is ALREADY up —
-    # installing/starting a service here would fight it for its
+    # Already-running path (2.2.3): the instance is ALREADY up, # installing/starting a service here would fight it for its
     # own lock. Supervision is whatever already runs it; the
     # report says so instead of pretending an install happened.
     if already is not None:
@@ -780,7 +774,7 @@ async def run_setup(username: str, state_dir: str | None = None,
         and report.get("verify", {}).get("directory_finds_me"))
     if not report["ok"]:
         # Visibility (2.2.3): the lodged error names EVERY ok
-        # conjunct — registered and recovery_present included.
+        # conjunct, registered and recovery_present included.
         # The old string dumped only the verify dict, so a
         # failure whose real cause was a missing recovery file
         # arrived at the desk wearing all-green verify data and

@@ -13,12 +13,12 @@ drill-evidence/v242/ROOT-CAUSE.md, probe 2026-11-10 ~13:56 PST):
        reads "not reported", never a stale value.
   RC2  streamPresence had no deterministic snapshot (fetchPresence
        had zero callers) and its "put" handler bypassed the merge,
-       REPLACING user nodes from raw event data — a subtree put
+       REPLACING user nodes from raw event data, a subtree put
        or a missed initial put left the stale DB floor in charge.
        Now: one snapshot seed per (re)connect + every event
        merges through mergePresencePatch into one map; and app.js
        softReload re-applies that map onto swapped datasets.
-  RC3  "latest" was max(version reported by the fleet) — a stale
+  RC3  "latest" was max(version reported by the fleet), a stale
        fleet crowned its own staleness. Now the published
        update-manifest, fetched at runtime (config manifestUrl).
   RC4  The "N feeds pending migration" pill keyed on

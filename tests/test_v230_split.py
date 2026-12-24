@@ -2,7 +2,7 @@
 
 Everything runs against a fake HTTP layer (the opener contract
 shared by ServerlessTransport and DoorbellClient) with a REAL
-RTDB node store behind it — no network, no Firebase project, no
+RTDB node store behind it, no network, no Firebase project, no
 Supabase project. The fake Edge login verifies challenge
 signatures for real, per username.
 
@@ -23,17 +23,17 @@ the Supabase org into the 2026-11-08 restriction):
     an entry at the policy cap, a failing ack parks at the cap
     and stops churning, a failing disappearing push parks too.
 (d) Disappearing messages produce ZERO Supabase rows (queue,
-    audit — anything) while standard messages produce exactly
+    audit, anything) while standard messages produce exactly
     one custody row + one archive row; acking a disappearing
     item touches no Supabase surface at all. (Disappearing
     semantics themselves were superseded by Disappearing Mode
-    v2 in 2.4.0 — mandatory fail-closed oversight deposit, no
+    v2 in 2.4.0, mandatory fail-closed oversight deposit, no
     transit expiry, unread never expires unread; the v2 rules
     are pinned in test_v240_combined.py and the updated tests
     below.)
 (e) Presence works with NO activeness-mirror writes: login,
     transitions and logout write nothing to al_activeness /
-    al_connections / al_users — presence is the Firebase
+    al_connections / al_users, presence is the Firebase
     connection, the 180s health beat and the ladder alone.
 """
 
@@ -362,7 +362,7 @@ def test_presence_constants_are_the_ratified_ladder():
 
 def test_login_and_logout_write_no_activeness_mirror(pair):
     fake, alice, _bob = pair
-    # Presence DID happen — in Firebase, as a connection fact.
+    # Presence DID happen, in Firebase, as a connection fact.
     node = fake.rtdb.get("presence/alice")
     assert node is not None and node["state"] == "offline"
     # The Postgres mirror is deleted: nothing was written to
@@ -377,7 +377,7 @@ def test_login_and_logout_write_no_activeness_mirror(pair):
     assert alice._transition_activeness("online") is True
     assert fake.postgrest_calls() == []
     alice.logout()
-    # Clean close wrote offline instantly — again Firebase only.
+    # Clean close wrote offline instantly, again Firebase only.
     node = fake.rtdb.get("presence/alice")
     assert node["state"] == "offline"
     assert fake.find("POST", "/rest/v1/al_activeness") == []
@@ -425,7 +425,7 @@ def test_transit_delivery_performs_zero_supabase_reads(pair):
     delivered = []
     bob._on_transit_item("m-transit-1", node, delivered.extend)
     assert [r["frame"]["id"] for r in delivered] == ["m-transit-1"]
-    # The live path read NOTHING from Supabase — no queue fetch,
+    # The live path read NOTHING from Supabase, no queue fetch,
     # no audit read, nothing.
     assert fake.find("GET", "/rest/v1/") == []
     assert bob.transit_seen("m-transit-1") is True
@@ -459,13 +459,13 @@ def test_reconnect_reconciliation_fetches_the_queue(pair):
             time.sleep(0.02)
         # The reconciliation delivered the seeded custody frame
         # after the first stream ended. (It may re-offer it on
-        # later cycles while it stays unacked — at-least-once is
+        # later cycles while it stays unacked, at-least-once is
         # the contract; dedupe is the mailbox's job.)
         assert got and got[0]["frame"]["id"] == "m-recon-1"
         # A reconnect really happened: the second stream attempt
         # follows the reconciliation on the same loop; allow it
         # the same bounded window (2.5.0: the loop also fires the
-        # async liveness answer on reconnect — the old immediate
+        # async liveness answer on reconnect, the old immediate
         # assert raced that legitimate work under load).
         deadline = time.time() + 5
         while time.time() < deadline and stream_calls["n"] < 2:
@@ -649,7 +649,7 @@ def test_standard_group_writes_one_archive_row(pair):
 def test_expired_disappearing_item_is_delivered_not_purged(pair):
     # Disappearing Mode v2 (2.4.0, DESIGN-BRIEF rule 3) SUPERSEDES
     # the 2.3.0 purge-unopened behaviour this test used to pin:
-    # an UNREAD disappearing message NEVER expires unread — a
+    # an UNREAD disappearing message NEVER expires unread, a
     # legacy node stamped with a past expiry (e.g. sent before
     # the receiver's 25h offline stretch) is DELIVERED, and the
     # receiver's clock starts at READ, in his mailbox.
@@ -823,7 +823,7 @@ def test_boot_sync_backfills_once_then_deltas_only(pair, tmp_path):
     assert len(gets) == 1 and "seq=gt.12" in gets[0][1]
     assert agent._history_cursor() == 14
     # Nothing new: the delta probe returns zero rows and journals
-    # nothing — journaled history is never re-downloaded.
+    # nothing, journaled history is never re-downloaded.
     third = asyncio.run(agent.sync_history())
     assert third["fetched"] == 0 and third["inserted"] == 0
     assert agent.mailbox is not None
@@ -866,7 +866,7 @@ def test_v211_aging_sweep_is_a_noop(v211):
     # al_sweep_activeness must never age login records again: its
     # replacement body returns 0 and performs NO update of
     # al_activeness. Any other function in the file may update
-    # al_work freely — the ban is scoped to the sweep's own body.
+    # al_work freely, the ban is scoped to the sweep's own body.
     start = v211.index(
         "create or replace function public.al_sweep_activeness()")
     body = v211[start:v211.index("$$;", start)]

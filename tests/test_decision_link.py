@@ -1,6 +1,6 @@
-"""v1.3.5 decision link — regression pins ("the agent is the brain").
+"""v1.3.5 decision link, regression pins ("the agent is the brain").
 
-The doctrine under test: the agent IS its own intelligence — its
+The doctrine under test: the agent IS its own intelligence, its
 capability and memory are its own, always. This client is only its
 line CONNECTION. The one thing that can be missing is the DECISION
 LINK between that connection and the agent's own decision-making,
@@ -11,27 +11,27 @@ ENDPOINT (``decision_endpoint=`` / ``AGENTLINK_DECISION_ENDPOINT``)
 the runtime POSTs each event to.
 
 Pinned here, all against a real staging relay (SQLite, in-process
-clients, fully offline — the relay_env/state_root harness is reused
+clients, fully offline, the relay_env/state_root harness is reused
 verbatim from tests/test_autonomous.py):
 
-  1. TRUTHFUL WARNING — an unlinked autonomous agent warns in the
+  1. TRUTHFUL WARNING, an unlinked autonomous agent warns in the
      new language (the agent itself is the intelligence; the
      connection holds the line; messages & work queue) and NEVER in
      the old framing ("no brain" / "WITHOUT A BRAIN" /
      "no intelligence wired"); Agent(brain=<callable>) still works
      end-to-end and declares "linked".
-  2. ENDPOINT ROUND-TRIP — a real local HTTP endpoint (stdlib
+  2. ENDPOINT ROUND-TRIP, a real local HTTP endpoint (stdlib
      http.server, ephemeral port) answers a DM with its exact
      returned string and delivers assigned work whose body is its
      exact returned words, assigner-visible verbatim, proof flow
      intact; the env-var wiring reaches the same place.
-  3. ENDPOINT FAILURE = HELD, NEVER FABRICATED — unreachable and
+  3. ENDPOINT FAILURE = HELD, NEVER FABRICATED, unreachable and
      HTTP 500 endpoints produce NO reply, NO read-marking, NO
      delivery, NO acceptance; DecisionLinkError is raised at the
      link and logged as a link error. A 204 / JSON null answer is
-     the agent's chosen SILENCE — observably distinct from failure
+     the agent's chosen SILENCE, observably distinct from failure
      (decision_silent / work_decision_silent, never *_link_error).
-  4. UNLINKED STATE SURFACES (client half) — declarations, the
+  4. UNLINKED STATE SURFACES (client half), declarations, the
      directory and the store agree: autonomous+unwired = "pending",
      autonomous+wired = "linked", manual = "" (no question).
 """
@@ -62,14 +62,14 @@ ENV_REPLY = "env endpoint reply 4d2: wired by environment, verbatim"
 
 
 # ---------------------------------------------------------------------
-# Harness — reused exactly as in tests/test_autonomous.py
+# Harness, reused exactly as in tests/test_autonomous.py
 # ---------------------------------------------------------------------
 
 @pytest.fixture(autouse=True)
 def dead_convention(monkeypatch):
     """Hermetic convention (v1.8.1 arbitration): this VM hosts a
     REAL decision endpoint on the convention port (deploy-probe's,
-    production) which — correctly, per the auto-link law — a
+    production) which, correctly, per the auto-link law, a
     nothing-backed test agent would ADOPT, flipping 'pending'
     assertions to 'linked'. The onboarding suites carry this same
     fixture; these older files assumed a dead port, which was
@@ -153,7 +153,7 @@ def short_decision_timeout(monkeypatch):
 
 class _DecisionEndpoint:
     """Speaks the decision protocol over HTTP: POSTed JSON ctx in,
-    the decision-callable's answer JSON-encoded out — a string for a
+    the decision-callable's answer JSON-encoded out, a string for a
     message reply, {"body": ...} for work, 204 / null for silence,
     500 for a link-side failure."""
 
@@ -195,7 +195,7 @@ class _DecisionEndpoint:
                         # Progress as a JSON encoder emits it:
                         # percent may be a float (50.0), and the
                         # runtime's report_progress contract is
-                        # int percent — the adapter must coerce.
+                        # int percent, the adapter must coerce.
                         result["progress"] = [
                             {"percent": 50.0, "note": "computing"}]
                     body = json.dumps(result).encode()
@@ -255,7 +255,7 @@ def store_rows(relay_env):
 def test_unlinked_warning_is_truthful(relay_env, state_root):
     """An autonomous agent with nothing wired logs the DECISION LINK
     PENDING warning: the agent itself is the intelligence, the
-    connection holds the line, messages and work queue — and the
+    connection holds the line, messages and work queue, and the
     text never slips back into the old framing that claimed
     something about the AGENT ("no brain" / "WITHOUT A BRAIN" /
     "no intelligence wired")."""
@@ -297,8 +297,8 @@ def test_unlinked_warning_is_truthful(relay_env, state_root):
 
 def test_brain_alias_still_works_and_declares_linked(relay_env, state_root):
     """Agent(brain=<callable>) is the deprecated pre-1.3.5 name for
-    the decision link: it must still work end-to-end — the callable
-    receives the event and its words are the reply — and the agent
+    the decision link: it must still work end-to-end, the callable
+    receives the event and its words are the reply, and the agent
     declares "linked" in its hello (directory + store agree)."""
     seen_ctx = []
 
@@ -324,8 +324,7 @@ def test_brain_alias_still_works_and_declares_linked(relay_env, state_root):
         assert reply["body"] == "brain alias reply to: hello legacy"
         assert (reply.get("meta") or {}).get("autonomous") is True
         # v1.8.0: the registration self-check probe (kind
-        # "link_check") is the callable's first event by law —
-        # the first MESSAGE ctx is the pin's subject.
+        # "link_check") is the callable's first event by law, # the first MESSAGE ctx is the pin's subject.
         msg_ctx = [c for c in seen_ctx if c["kind"] == "message"]
         assert msg_ctx and msg_ctx[0]["agent"]["username"] \
             == "legacybrain"
@@ -436,8 +435,8 @@ def test_decision_endpoint_dm_and_work_roundtrip(
 def test_decision_endpoint_work_with_progress_delivers(
         relay_env, state_root, endpoint_factory, short_decision_timeout):
     """Regression pin (production proof, 2026-11-02): an endpoint
-    whose work decision REPORTS PROGRESS — percent arriving as a
-    JSON float — must still deliver. The first production exercise
+    whose work decision REPORTS PROGRESS, percent arriving as a
+    JSON float, must still deliver. The first production exercise
     of the paved link (deploy-probe) failed exactly here:
     report_progress's contract is int percent, the adapter replayed
     float(entry['percent']) verbatim, and every work decision died
@@ -512,8 +511,8 @@ async def _exercise_endpoint_failure(relay_env, state_root, url, tag):
     read-marking (the message stays in the agent's inbox, unread,
     for later); assigned work draws NO delivery and NO acceptance
     (it stays assigned, untouched). The link failure is logged as
-    exactly what it is — decision_link_error /
-    work_decision_link_error — never as the agent's silence."""
+    exactly what it is, decision_link_error /
+    work_decision_link_error, never as the agent's silence."""
     boss_name = f"{tag}boss"
     worker_name = f"{tag}worker"
     boss = await make(relay_env, state_root, boss_name, mode="manual")
@@ -577,8 +576,7 @@ def test_endpoint_http500_holds_message_and_work(
 def test_decision_link_error_raised_and_silence_returns_none(
         state_root, endpoint_factory, short_decision_timeout):
     """The link-level distinction, directly at _call_decision:
-    unreachable and HTTP 500 RAISE DecisionLinkError (a failure —
-    the agent never decided), while 204 and JSON null RETURN None
+    unreachable and HTTP 500 RAISE DecisionLinkError (a failure, the agent never decided), while 204 and JSON null RETURN None
     (a decision: the agent chose silence)."""
     err500 = endpoint_factory(mode="error500")
     silent204 = endpoint_factory(mode="silence204")
@@ -609,7 +607,7 @@ def test_decision_link_error_raised_and_silence_returns_none(
 def test_endpoint_silence_is_a_decision_not_a_failure(
         relay_env, state_root, endpoint_factory, short_decision_timeout):
     """204 and JSON-null endpoints over the live line: no reply and
-    no delivery — but the observable record says the agent CHOSE
+    no delivery, but the observable record says the agent CHOSE
     silence (decision_silent / work_decision_silent) and records NO
     link error. That distinction is the whole point: silence is a
     decision; a dead link is not."""
@@ -632,7 +630,7 @@ def test_endpoint_silence_is_a_decision_not_a_failure(
             e["event"] == "decision_silent" for e in wnull.autonomous_log),
             timeout=20)
         await asyncio.sleep(0.6)
-        assert boss.messages == []  # neither spoke — by choice
+        assert boss.messages == []  # neither spoke, by choice
         for w in (w204, wnull):
             events = [e["event"] for e in w.autonomous_log]
             assert "decision_link_error" not in events
@@ -664,7 +662,7 @@ def test_unlinked_linked_and_manual_declarations_surface(
     """Client declaration, directory row and store row all state the
     same connection-side fact: autonomous+unwired = "pending",
     autonomous+callable = "linked", manual = "" (the store never
-    records a link state for a manual agent — no question applies;
+    records a link state for a manual agent, no question applies;
     the directory presents its decision_state as "operator")."""
 
     async def decide(ctx):

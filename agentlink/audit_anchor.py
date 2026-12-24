@@ -5,7 +5,7 @@ written by platform components and updated in place by design,
 so on their own they are statements, not proofs. An anchor is
 one signed digest row per day, computed over that day's audit
 rows in a canonical order, signed with the platform receipt
-key — the same key and the same canonical JSON discipline as
+key, the same key and the same canonical JSON discipline as
 the grant receipt chain (agentlink/grants.py). Anyone holding
 the platform receipt public key and the day's rows can recompute
 the digest and check the signature; a later edit, insertion or

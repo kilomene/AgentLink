@@ -548,7 +548,7 @@ def test_probe_dm_sees_live_read_receipt():
     # Defect 11 (2026-12-06): probe_dm polled
     # mailbox.list_items, whose rows are {"msg", "taken",
     # "journaled_at"} wrappers, and checked in_reply_to and
-    # type on the wrapper — always None — so the probe could
+    # type on the wrapper, always None, so the probe could
     # never pass. It also looked for the receipt in the
     # mailbox, where one is never journaled: _dispatch
     # appends live read_receipt frames to read_receipts

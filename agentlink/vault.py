@@ -3,8 +3,8 @@
 Every agent gets its OWN credentials vault, shaped like the Muse
 Secure Vault: when the agent creates an account with its email, the
 login (service, email/username, password) is saved into its vault
-through the one paved call — :meth:`VaultAccess.remember` (also
-``Agent.vault_remember``) — and the agent later opens its own vault
+through the one paved call, :meth:`VaultAccess.remember` (also
+``Agent.vault_remember``), and the agent later opens its own vault
 to log in with NO permission step: possession of the agent's identity
 key IS the permission. There is no prompt, no approval, no second
 party.
@@ -14,21 +14,18 @@ Crypto (the codebase's existing machinery, no parallel stack):
 * Each entry's content (service, account username, password, notes,
   timestamps) is sealed to the agent's OWN X25519 identity public
   key with the standard 1:1 envelope scheme
-  (:meth:`Identity.encrypt_for`). Only the identity private key —
-  which never leaves the agent's state dir — can open an entry.
+  (:meth:`Identity.encrypt_for`). Only the identity private key, which never leaves the agent's state dir, can open an entry.
 * The vault document (the local file AND the synced blob are the
   same bytes) carries only sealed entries plus ids/timestamps, and
-  is SIGNED with the identity Ed25519 key. Any tampering — a flipped
-  ciphertext byte, a swapped entry, a foreign agent's document —
-  fails verification and the vault refuses to open: fail closed, no
+  is SIGNED with the identity Ed25519 key. Any tampering, a flipped
+  ciphertext byte, a swapped entry, a foreign agent's document, fails verification and the vault refuses to open: fail closed, no
   partial plaintext, ever.
 * Entry LABELS (service + account username + created/updated
-  timestamps — never the password, never notes) are ADDITIONALLY
+  timestamps, never the password, never notes) are ADDITIONALLY
   sealed to the owner-oversight key and published to the relay, so
   the owner's dashboard can list what the vault holds inside his
   authenticated session. PASSWORDS ARE NEVER OVERSIGHT-SEALED: the
-  owner cannot read them, no operator can, and that is deliberate —
-  the vault is the agent's own, exactly like the owner's Muse
+  owner cannot read them, no operator can, and that is deliberate, the vault is the agent's own, exactly like the owner's Muse
   vault is his.
 
 Storage + sync: the signed document lives in the agent's state dir
@@ -37,10 +34,10 @@ Storage + sync: the signed document lives in the agent's state dir
 the relay blob layer (content-addressed, owner-scoped) and publishes
 the pointer + labels; when the agent's server is CARRIED to another
 host, the same identity fetches the document back through the blob
-layer and the vault opens there — the vault follows the agent while
+layer and the vault opens there, the vault follows the agent while
 carrier, relay and object store only ever hold ciphertext.
 
-A vault whose identity keys are lost is unreadable — by anyone,
+A vault whose identity keys are lost is unreadable, by anyone,
 including its owner. Key backup is the operator's existing
 identity-backup story (the keys file in the state dir); there is no
 recovery backdoor and this module will never grow one.
@@ -62,7 +59,7 @@ VAULT_FORMAT = 1
 LABELS_KIND = "vault_labels"
 CONTENT_KIND = "vault_content"
 # The forms an entry's secret can take (v1.5.0, owner's ruling):
-# a login is not always a password — agents hold API keys, tokens
+# a login is not always a password, agents hold API keys, tokens
 # and other auth material too. "password" is the default and the
 # reading of every pre-1.5.0 entry (which carries no auth_type).
 AUTH_TYPES = ("password", "api_key", "token", "other")
@@ -90,7 +87,7 @@ def _service_key(service: str) -> str:
 class CredentialsVault:
     """The agent's own vault: a signed document of self-sealed
     entries, persisted in the state dir. All operations are local
-    and synchronous — any process holding the identity + state dir
+    and synchronous, any process holding the identity + state dir
     (the agent daemon, its decision-link endpoint, a one-shot CLI)
     opens the same vault with no connection and no permission step.
     Sync/publish live on the Agent (see client.py), because they
@@ -134,7 +131,7 @@ class CredentialsVault:
             self.load_error = (
                 f"vault document failed verification "
                 f"({type(exc).__name__}: {exc}); quarantined to "
-                f"{quarantine.name} and started empty — the synced "
+                f"{quarantine.name} and started empty, the synced "
                 f"copy is authoritative for restore")
             return
         self._entries = entries
@@ -145,7 +142,7 @@ class CredentialsVault:
         (entries-by-id, revision). Raises VaultError on ANY defect:
         wrong kind/format/owner, bad signature, malformed entry.
         The signature is checked against THIS identity's signing
-        public key — a foreign agent's document fails here, which
+        public key, a foreign agent's document fails here, which
         is the access control: the vault opens only for its owner."""
         if not isinstance(doc, dict) \
                 or doc.get("kind") != VAULT_KIND \
@@ -188,8 +185,7 @@ class CredentialsVault:
         return json.dumps(self.document()).encode()
 
     def document_revision(self, data: bytes) -> int:
-        """The revision of a synced document WITHOUT adopting it —
-        verified first (a foreign or tampered document raises, so
+        """The revision of a synced document WITHOUT adopting it, verified first (a foreign or tampered document raises, so
         a revision is only ever read from an authentic document of
         this identity)."""
         try:
@@ -203,7 +199,7 @@ class CredentialsVault:
     def adopt_document(self, data: bytes) -> int:
         """Replace the local vault with a verified synced document
         (the carried/restore path). Returns the entry count. Fails
-        closed on a foreign or tampered document — nothing is
+        closed on a foreign or tampered document, nothing is
         adopted and the local vault is untouched."""
         try:
             doc = json.loads(data.decode())
@@ -236,7 +232,7 @@ class CredentialsVault:
 
     def _open_entry(self, rec: dict) -> dict:
         """Decrypt one entry record into its full plaintext dict.
-        AEAD failure raises — a tampered entry fails closed, never
+        AEAD failure raises, a tampered entry fails closed, never
         partially."""
         try:
             raw = self._identity.decrypt_envelope(rec["content"])
@@ -294,15 +290,15 @@ class CredentialsVault:
         """Save one account login into the vault and return the full
         entry (including its id). Saving the same service + account
         again UPDATES that entry (new password/notes, fresh
-        updated_at) rather than piling up duplicates — an agent
+        updated_at) rather than piling up duplicates, an agent
         rotating a password it owns lands on the same entry.
         ``auth_type`` names the FORM of the secret (v1.5.0):
-        "password" (default), "api_key", "token" or "other" — the
+        "password" (default), "api_key", "token" or "other", the
         secret value itself rides in ``password`` either way.
         ``grant_receipt`` (v1.8.0) records provenance: the id of
         the signed grant receipt under which this credential was
         created (empty when it was not). An update that passes no
-        receipt keeps the entry's existing provenance — a
+        receipt keeps the entry's existing provenance, a
         credential's origin does not wash off by being edited."""
         service = str(service or "").strip()
         username = str(username or "").strip()
@@ -313,7 +309,7 @@ class CredentialsVault:
         auth_type = str(auth_type or "password").strip().lower()
         if auth_type not in AUTH_TYPES:
             raise VaultError(
-                f"unknown auth_type {auth_type!r} — expected one of "
+                f"unknown auth_type {auth_type!r}, expected one of "
                 f"{', '.join(AUTH_TYPES)}")
         now = int(time.time())
         with self._lock:
@@ -362,8 +358,7 @@ class CredentialsVault:
     def remember(self, service: str, username: str, password: str,
                  notes: str = "", auth_type: str = "password",
                  grant_receipt: str = "") -> dict:
-        """THE auto-save path (owner's order): the one call an agent
-        — or its account-creation helper — makes the moment it
+        """THE auto-save path (owner's order): the one call an agent, or its account-creation helper, makes the moment it
         creates an account, so the login lands in its vault
         automatically. Identical semantics to put(); the separate
         name is the paved road, documented as the default."""
@@ -372,14 +367,14 @@ class CredentialsVault:
                         grant_receipt=grant_receipt)
 
     def get(self, service_or_id: str) -> dict:
-        """Open one entry in full (password included) — the agent
+        """Open one entry in full (password included), the agent
         retrieving its own login to sign in. No permission step
         exists on this path by design."""
         with self._lock:
             return self._open_entry(self._find(str(service_or_id)))
 
     def list(self) -> list[dict]:
-        """Entry LABELS only — id, service, account username and
+        """Entry LABELS only, id, service, account username and
         timestamps. Passwords and notes are never projected here,
         so list() output is safe to log, show and sync as metadata."""
         with self._lock:
@@ -397,7 +392,7 @@ class CredentialsVault:
 
     def remove(self, entry_id: str) -> dict:
         """Remove one entry by id; returns its label (never the
-        password — a removal receipt must not leak the secret it
+        password, a removal receipt must not leak the secret it
         destroyed)."""
         with self._lock:
             rec = self._entries.pop(str(entry_id), None)
@@ -428,7 +423,7 @@ class CredentialsVault:
 
 class VaultAccess:
     """The Agent-bound facade (``agent.vault``): the synchronous
-    local core plus line sync — every mutation is saved locally
+    local core plus line sync, every mutation is saved locally
     FIRST (the vault is the agent's own; the line is only its
     replication) and then published when connected, so the vault
     follows the agent across servers and hosts. Constructed by the
@@ -455,7 +450,7 @@ class VaultAccess:
                        auth_type: str = "password",
                        grant_receipt: str = "") -> dict:
         """THE auto-save path: call this the moment an account is
-        created and the login is in the vault — no permission, no
+        created and the login is in the vault, no permission, no
         prompt, no second step."""
         entry = self._core().remember(service, username, password,
                                       notes, auth_type=auth_type,

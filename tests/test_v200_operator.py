@@ -1,10 +1,10 @@
-"""AgentLink v2.0 Phase 7 — operator (dashboard) auth static pins.
+"""AgentLink v2.0 Phase 7, operator (dashboard) auth static pins.
 
 These tests parse the two NEW Phase 7 files as TEXT and pin the
 security contract, so a future edit cannot quietly widen it:
 
   * migration-v200-operator.sql gives the operator JWT a SELECT
-    policy on exactly the 27 dashboard-read tables — and NO write
+    policy on exactly the 27 dashboard-read tables, and NO write
     policy (insert / update / delete / all) anywhere in the file;
   * al_dashboard_sessions carries NO operator policy (Edge service
     role only), and no policy is granted to anon;
@@ -17,7 +17,7 @@ security contract, so a future edit cannot quietly widen it:
     token's SHA-256 hash with a 7-day expiry, mints the operator
     JWT with both documented operator-claim spellings, and answers
     with the field names dashboard-v2/js/data.js actually reads
-    (device_token / access_token — the frontend contract wins),
+    (device_token / access_token, the frontend contract wins),
     plus the Phase 7 brief's aliases;
   * the service key is read only from its env NAME; no secret
     value, token literal or raw-token storage appears anywhere.
@@ -57,7 +57,7 @@ DASHBOARD_TABLES = [
 def _policies(sql: str) -> list[tuple[str, str, str]]:
     """(name, table, block) for every create-policy statement that
     is NOT inside a comment (the rollback block is commented out
-    and must not count — a rollback drop is not a policy)."""
+    and must not count, a rollback drop is not a policy)."""
     live = "\n".join(
         line for line in sql.splitlines()
         if not line.lstrip().startswith("--"))
@@ -106,7 +106,7 @@ def test_no_write_policy_for_operator_anywhere():
         if not line.lstrip().startswith("--"))
     grants = re.findall(r"grant\s+([^;]+?)\s+to authenticated\s*;",
                         live)
-    assert grants, "no grants parsed — parser or file is broken"
+    assert grants, "no grants parsed, parser or file is broken"
     for g in grants:
         assert re.fullmatch(r"select on table public\.al_\w+",
                             g.strip()), g
@@ -199,7 +199,7 @@ def test_edge_stores_only_the_token_hash_with_7_day_expiry():
                        r"\s*\{(.*?)\}\)", EDGE, flags=re.S)
     assert insert and "deviceToken)" in insert.group(1)
     assert "token:" not in insert.group(1)
-    # 32 random bytes, base64url — secrets.token_urlsafe(32) mirror
+    # 32 random bytes, base64url, secrets.token_urlsafe(32) mirror
     assert "randomTokenUrlSafe(32)" in EDGE
 
 

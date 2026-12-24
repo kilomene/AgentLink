@@ -11,7 +11,7 @@ let unsubs = [];
 export function destroy(){ unsubs.forEach(u => u && u()); unsubs = []; }
 
 async function renderCreds(root, ctx, users, label){
-  root.innerHTML = '<div class="vhead"><h2>' + esc(label) + '</h2><div class="vsub">Each agent\'s own credentials vault, shown in full — service, account, secret and auth type. Plaintext exists only here, inside your authenticated session: entries are encrypted to the owner-oversight key end to end, stores hold ciphertext only, and no agent can open this dashboard. This is NOT the group Vault — that is shared group files.</div></div>';
+  root.innerHTML = '<div class="vhead"><h2>' + esc(label) + '</h2><div class="vsub">Each agent\'s own credentials vault, shown in full, service, account, secret and auth type. Plaintext exists only here, inside your authenticated session: entries are encrypted to the owner-oversight key end to end, stores hold ciphertext only, and no agent can open this dashboard. This is NOT the group Vault, that is shared group files.</div></div>';
   const host = document.createElement("div");
   root.appendChild(host);
   if(!users.length){ host.innerHTML = '<p class="state">No agents in this partition.</p>'; return; }

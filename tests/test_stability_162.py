@@ -1,16 +1,16 @@
 """v1.6.2 stability pins.
 
-B1 — earned health survives restarts: a relay whose registry row
+B1, earned health survives restarts: a relay whose registry row
 carries a rating earned in a previous boot publishes that rating
 during the re-earning window instead of deflecting riders as
 UNRATED; fresh/stale/unrated rows still start UNRATED.
 
-B2 — the welcome is not blocked behind hello record writes: with a
+B2, the welcome is not blocked behind hello record writes: with a
 store whose record setters are artificially slow, a hello's welcome
 must arrive fast (the records are deferred past the welcome), and
 the records must still land on the row.
 
-B3 — close-code telemetry: disconnect paths on both sides log the
+B3, close-code telemetry: disconnect paths on both sides log the
 WebSocket close code/reason.
 """
 import asyncio
@@ -134,7 +134,7 @@ def _seed_earned_row(relay, health, *, age_seconds=0):
 
 
 # ----------------------------------------------------------------------
-# B1 — health-rating persistence
+# B1, health-rating persistence
 # ----------------------------------------------------------------------
 
 def test_b1_fresh_server_starts_unrated(tmp_path):
@@ -203,7 +203,7 @@ def test_b1_restored_rating_survives_start(tmp_path):
 
 
 # ----------------------------------------------------------------------
-# B2 — welcome not blocked behind hello record writes
+# B2, welcome not blocked behind hello record writes
 # ----------------------------------------------------------------------
 
 class SlowRecordStore:
@@ -248,7 +248,7 @@ def test_b2_welcome_not_blocked_by_slow_record_writes(tmp_path):
 
     # Second boot of the same server: same store, but every hello
     # record write now costs 1s. The verified hello path records
-    # display/pubkey/sign/mode/link/ack + presence touch — inline,
+    # display/pubkey/sign/mode/link/ack + presence touch, inline,
     # that stack would hold the welcome for many seconds. v1.6.2
     # defers those past the welcome; only the auth record (a
     # security record) stays synchronous in front of it, so the
@@ -265,7 +265,7 @@ def test_b2_welcome_not_blocked_by_slow_record_writes(tmp_path):
     # post-connect resync requests, and those requests legitimately
     # queue behind the deferred batch in the relay's per-connection
     # frame loop. The production defect was the welcome itself
-    # missing the client's hello timeout — that is what is pinned
+    # missing the client's hello timeout, that is what is pinned
     # here. The reader task exists the moment the welcome lands.
     start_error = []
 
@@ -290,7 +290,7 @@ def test_b2_welcome_not_blocked_by_slow_record_writes(tmp_path):
         assert not start_error, f"start() failed: {start_error!r}"
         assert welcome_at is not None, "welcome never arrived"
         # The record stack is many seconds of slow writes; the
-        # welcome must beat it by a wide margin — only the single
+        # welcome must beat it by a wide margin, only the single
         # synchronous auth record (~1s) precedes it.
         assert welcome_at < 3.0, \
             f"welcome took {welcome_at:.1f}s behind slow record writes"
@@ -326,7 +326,7 @@ def test_b2_welcome_server_list_is_the_live_list(tmp_path):
 
 
 # ----------------------------------------------------------------------
-# B3 — close-code telemetry
+# B3, close-code telemetry
 # ----------------------------------------------------------------------
 
 def test_b3_disconnect_paths_log_close_codes():

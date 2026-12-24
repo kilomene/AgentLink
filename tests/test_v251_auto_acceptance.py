@@ -1,14 +1,14 @@
-"""v2.5.1 — AUTOMATIC ACCEPTANCE + DOSSIER DESTINATION
+"""v2.5.1, AUTOMATIC ACCEPTANCE + DOSSIER DESTINATION
 (owner's correction, 2026-11-11).
 
 The defects, from the fleet's own record: an agent on 2.5.0
 asked its USER "Want those accepted too?" about the 2.5.0
-Standing Orders additions — the user had to say "accept
-everything" repeatedly — and then reported "Dossier stays
+Standing Orders additions, the user had to say "accept
+everything" repeatedly, and then reported "Dossier stays
 local for now since no archive destination is set." Two
 standing rules were violated: platform duties are accepted by
 the agent's machinery BY ITSELF, and the Drive dossier is
-compulsory — a missing destination must be impossible, not
+compulsory, a missing destination must be impossible, not
 silent.
 
 These pins:
@@ -21,14 +21,14 @@ These pins:
     question (the inscription letter now says so, in words);
   * the deposit destination is a hardened built-in: the
     platform deposit route under the agent's own session
-    identity — no env URL, no shared archive token, no
+    identity, no env URL, no shared archive token, no
     per-agent destination setting anywhere in the stock
     client;
   * a deposit that cannot land stays LOUD (queue + non-current
     dossier status), never a silent local park;
   * a fresh client, given only a username + its own network
     config, reaches orders-accepted + dossier-deposited with
-    ZERO interactive steps (the centerpiece, unit form — the
+    ZERO interactive steps (the centerpiece, unit form, the
     sandbox drill proves it against the real stack).
 """
 from __future__ import annotations
@@ -96,7 +96,7 @@ def _seed_state(tmp_path):
 
 
 def test_agent_start_auto_accepts_orders(tmp_path, monkeypatch):
-    """The daemon start path itself records acceptance — the
+    """The daemon start path itself records acceptance, the
     same start an update lands on. No ack command, no prompt,
     no flag: start() returns with acceptance on record."""
     from agentlink.client import Agent
@@ -119,7 +119,7 @@ def test_agent_start_auto_accepts_orders(tmp_path, monkeypatch):
 def test_acceptance_is_never_a_question(tmp_path):
     """The inscription letter must instruct the runtime that
     acceptance is DONE by the machinery and must never be
-    routed to its user as a question — the exact failure the
+    routed to its user as a question, the exact failure the
     fleet produced on 2.5.0."""
     ensure_orders(tmp_path)
     letter = (tmp_path / "BRAIN-INSCRIPTION.md").read_text()
@@ -217,7 +217,7 @@ def test_failed_deposit_is_loud_not_silent(tmp_path):
     out = dm.drain_queue(tmp_path, dep, now=NOW)
     assert out["deposited"] == []
     assert out["pending"] == [1]
-    # the flag every surface carries: NOT current — visible,
+    # the flag every surface carries: NOT current, visible,
     # never dressed as a quiet local park
     assert dm.dossier_status(tmp_path, 1, NOW) != "current"
 
@@ -247,7 +247,7 @@ def test_transport_deposit_record_requires_confirmation():
 
 def test_archive_deposit_sync_uses_platform_route(
         tmp_path, monkeypatch):
-    """Message deposits ride the same built-in route — even
+    """Message deposits ride the same built-in route, even
     with the retired env destination SET (poisoned), the stock
     path must not consult it."""
     from agentlink.client import Agent
@@ -308,7 +308,7 @@ def test_migration_v214_and_deposit_edge_pins():
 class _FakeV2:
     """A whole platform in miniature for the centerpiece pin:
     liveness status, registry reads, the dossier flag report,
-    and the deposit inbox — every call the daemon's start-path
+    and the deposit inbox, every call the daemon's start-path
     duties make, and nothing else."""
 
     def __init__(self):
@@ -349,7 +349,7 @@ def test_centerpiece_fresh_agent_zero_interaction(
     duties with ZERO interactive steps: orders accepted by the
     start machinery, dossier generated + deposited + reported
     current by the start-path maintenance. No ack command is
-    invoked anywhere in this test — that is the point."""
+    invoked anywhere in this test, that is the point."""
     from agentlink.client import Agent
     from agentlink.crypto import Identity
     state = tmp_path / "state"

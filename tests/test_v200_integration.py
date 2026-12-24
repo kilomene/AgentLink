@@ -1,4 +1,4 @@
-"""v2.0 integration pins — the seams BETWEEN the phase deliverables.
+"""v2.0 integration pins, the seams BETWEEN the phase deliverables.
 
 Each pin guards a cross-phase contract that no single phase's test
 suite could see (the login field-name mismatch these pins were born
@@ -36,7 +36,7 @@ def test_login_verify_expiry_field_alignment():
 
 
 def test_activeness_mirror_is_deleted():
-    # 2.3.0: the Postgres activeness mirror is DELETED — the
+    # 2.3.0: the Postgres activeness mirror is DELETED, the
     # transport never writes the table (the only remaining
     # mentions are the doc-comments recording the deletion).
     assert 'self._rest(\n            "POST", "activeness"' not in TRANSPORT
@@ -74,7 +74,7 @@ def test_ladder_constants_agree_across_client_and_dashboard():
 def test_file_route_response_carries_cors():
     # 2026-11-06, owner's phone: every file in the dashboard thread
     # rendered "unavailable" while the batch route proved the same
-    # files verified — serveFilePayload's raw Response carried no
+    # files verified, serveFilePayload's raw Response carried no
     # CORS headers, so real browsers refused to expose its body to
     # the page (Node fetch, used by every earlier proof, does not
     # enforce CORS and could not see the failure). The byte route
@@ -92,7 +92,7 @@ def test_presence_node_carries_client_version():
     # 2.0.1 (owner's order): the dashboard's Agents list states the
     # client version each agent actually runs. The version rides
     # the Firebase presence node (2.3.0: the Postgres mirror that
-    # also carried it is deleted — presence is the one truth).
+    # also carried it is deleted, presence is the one truth).
     assert '"client_version": self.client_version' in TRANSPORT or \
         "client_version=client_version" in TRANSPORT or \
         '"client_version"' in DOORBELL
@@ -113,7 +113,7 @@ def test_dashboard_agents_roster_shows_version():
 def test_resume_pass_transient_logs_one_warning_line():
     # Log hygiene (2.0.6 doctrine, extended 2.0.8): a transient
     # TransportError in the boot/reconnect resume pass is a designed
-    # degradation — it must be caught BEFORE the generic handler and
+    # degradation, it must be caught BEFORE the generic handler and
     # logged as one warning line, never as a traceback (a traceback
     # is the shape of a crash; the 2.0.8 soak supervisor reads it as
     # a fault while the daemon delivers on around it). Both boot

@@ -543,7 +543,7 @@ def test_cli_reclaim_is_recovery_only_by_default(
     assert out["recovery_only"] is True
     assert "only recovered the account" in out["note"]
     assert "-" not in out["note"]
-    assert "\u2014" not in out["note"]
+    assert ", " not in out["note"]
 
     assert cli.main([
         "reclaim", "--username", "recoverme",

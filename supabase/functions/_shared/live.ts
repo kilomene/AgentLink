@@ -1,4 +1,4 @@
-// AgentLink 2.6.2 — the Ably live feed publisher (Part 2a).
+// AgentLink 2.6.2, the Ably live feed publisher (Part 2a).
 //
 // WHY THIS EXISTS: Supabase Realtime was 8.25 of the platform's
 // 8.252 GB egress on the old organisation. The dashboard's live
@@ -12,7 +12,7 @@
 //   * Channel: "agentlink-live" (env AGENTLINK_LIVE_CHANNEL
 //     overrides it for tests; production never sets it).
 //   * Event name: "audit".
-//   * Data: exactly {table, kind, seq, ref_id, actor, ts} — the
+//   * Data: exactly {table, kind, seq, ref_id, actor, ts}, the
 //     row's identity and kind, NEVER message content, never any
 //     other column. seq/ts are numbers.
 //   * Auth: the function secret ABLY_API_KEY (the app root key),
@@ -51,8 +51,7 @@ export interface AuditLiveRow {
 }
 
 // Build the compact event for one committed audit row. Pure and
-// exported for inspection: the field set is the contract above —
-// anything not listed here does not leave the platform.
+// exported for inspection: the field set is the contract above, // anything not listed here does not leave the platform.
 export function auditEventData(row: AuditLiveRow): {
   table: string; kind: string; seq: number;
   ref_id: string; actor: string; ts: number;

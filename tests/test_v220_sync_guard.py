@@ -1,18 +1,18 @@
 """2.2.0 sync guards (scope expansion, reconciliation items
 S2 + B5).
 
-S2 — swift-otter-7's slow-sync thread died on 2.0.9 when a raw
+S2, swift-otter-7's slow-sync thread died on 2.0.9 when a raw
 urllib.error.URLError (EOF in violation of protocol) escaped the
 mirror/token path: _mirror_activeness caught only TransportError,
 run_slow_sync's fetch catch likewise, and the doorbell's _call
 re-raised non-407 network exceptions raw, outside its own
 DoorbellError contract. All three layers are fixed at the source;
 these tests pin each layer. (2.3.0: the mirror layer is DELETED
-with the mirror itself — the surviving layers are the doorbell
+with the mirror itself, the surviving layers are the doorbell
 contract and the loop-cannot-die guarantee, re-pinned below
 against the degraded loop.)
 
-B5 — a history page whose body the egress proxy clipped arrives
+B5, a history page whose body the egress proxy clipped arrives
 as an "undecodable body" error and used to stop the whole sync;
 sync_history now shrinks the page and retries the same cursor.
 """
@@ -76,8 +76,8 @@ def _bare_transport():
 
 def test_transitions_and_acks_never_raise_on_raw_network_errors():
     # 2.3.0: the mirror this layer pinned is deleted. Its
-    # guarantee — a raw network error on a periodic/fail-soft
-    # path NEVER raises into a supervision thread — now lives
+    # guarantee, a raw network error on a periodic/fail-soft
+    # path NEVER raises into a supervision thread, now lives
     # on the surfaces that remain: ladder transitions are pure
     # local bookkeeping (no network at all), and ack() treats a
     # dead backend as an empty page.
@@ -149,7 +149,7 @@ def test_history_sync_shrinks_the_page_on_an_undecodable_body(
 def test_history_sync_shrinks_on_the_empty_body_signature_too(
         tmp_path):
     # The zero-byte costume of the same clip raises "returned an
-    # empty body" instead — the ladder must treat both alike
+    # empty body" instead, the ladder must treat both alike
     # (the first live shrink, 2026-11-07, stopped after one step
     # on exactly this).
     from agentlink.client import Agent
@@ -351,8 +351,7 @@ def test_rescue_genuine_stranger_still_refused(tmp_path):
 
 def test_rescue_manual_recovery_key_that_landed(tmp_path):
     # A handed-in recovery key whose rebind landed before its
-    # reply was clipped answers recovery_failed on the retry —
-    # but the account now holds this machine's keys.
+    # reply was clipped answers recovery_failed on the retry, # but the account now holds this machine's keys.
     agent = _fc_agent(tmp_path)
     agent._recovery_key_manual = "handed-in-key"
     v2 = _CeremonyV2({"recover": ("raise", "recovery_failed"),

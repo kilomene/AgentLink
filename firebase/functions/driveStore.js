@@ -1,10 +1,10 @@
 "use strict";
 /*
- * Google Drive store for the archive service — the Firebase-side
+ * Google Drive store for the archive service, the Firebase-side
  * backend behind archiveCore's store interface. THIS is the only
  * platform-specific piece of the archive service on Firebase:
  * Drive REST + the function's own service credential (obtained
- * from firebase-admin's app credential — agents never hold any
+ * from firebase-admin's app credential, agents never hold any
  * Drive credential; the write happens server-side only, per
  * DESIGN-BRIEF rule 5).
  *
@@ -14,7 +14,7 @@
  * chain file is the append-only record: because the Drive API
  * has no append, an append downloads the current chain, verifies
  * it (via the core on read), and re-uploads it with the new line
- * — the hash chain makes any lost update or tamper evident on
+ *, the hash chain makes any lost update or tamper evident on
  * the next read, and deposits are one-per-send events, never a
  * hot path.
  */
@@ -154,12 +154,12 @@ class DriveStore {
 }
 
   /* Agent Dossier deposit (2.5.0): the dossier file set lands
-   * in the agent's folder — DOSSIER.json + DOSSIER.md +
+   * in the agent's folder, DOSSIER.json + DOSSIER.md +
    * dossier-chain.jsonl at fixed names (create-or-update),
    * superseded versions under dossier-history/. The dossier
    * is the owner's plaintext operational record; its proof is
    * the agent's signature inside DOSSIER.json + the hash chain
-   * — it is NOT a sealed message record and never passes
+   *, it is NOT a sealed message record and never passes
    * through the sealed-envelope deposit validation. */
   async writeDossier(agent, files) {
     const agentDir = await _folder(this.rootId, agent);

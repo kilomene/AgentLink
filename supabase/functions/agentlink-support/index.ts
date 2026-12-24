@@ -1,4 +1,4 @@
-// AgentLink 2.1.0 — customer support for signup/login.
+// AgentLink 2.1.0, customer support for signup/login.
 //
 // The support desk at the registration door (owner commission
 // 2026-11-07). First registration is automatic for a free
@@ -29,12 +29,12 @@
 // including tickets lodged before 2.9.0.
 //
 // Proof attachments live in the agentlink-files R2 bucket under
-// support/<ticket_id>/ — presigned PUT here, presigned GET only
+// support/<ticket_id>/, presigned PUT here, presigned GET only
 // on the operator route. Caps: one file <= 10MB, <= 5 files,
 // <= 25MB per ticket; images / text-log / json / zip only.
 //
 // Operator routes (dashboard device bearer, the agentlink-api
-// contract — sha256(token) in al_dashboard_sessions):
+// contract, sha256(token) in al_dashboard_sessions):
 //   POST /operator/list    {status?}         -> {tickets}
 //   POST /operator/get     {ticket_id}       -> {ticket(+signed urls)}
 //   POST /operator/answer  {ticket_id, reply}
@@ -45,7 +45,7 @@
 // Abuse guards on the public routes: problem text is REQUIRED
 // and capped; client_context is capped; per-IP 5 lodges/hour;
 // per-username 3 OPEN tickets. Problem text and context are
-// stored as DATA — every surface that shows them escapes on
+// stored as DATA, every surface that shows them escapes on
 // render (the dashboard's rule), nothing here interprets them.
 //
 // Deploy: supabase functions deploy agentlink-support
@@ -197,7 +197,7 @@ Deno.serve(async (req: Request) => {
   // Containment (2.6.0, Part 4): the payload cap applies here
   // as everywhere. The SUSPENSION SWITCH DELIBERATELY DOES
   // NOT: support is the one Edge a suspended agent may still
-  // use (spec Part 4 — it can plead its case), and in fact
+  // use (spec Part 4, it can plead its case), and in fact
   // this Edge's public routes ride no agent identity at all
   // (the ticket ID alone), while its operator routes
   // ride the dashboard session. Per-IP / per-username lodge
@@ -259,7 +259,7 @@ Deno.serve(async (req: Request) => {
       .in("status", ["open", "answered"]);
     if ((openCount ?? 0) >= OPEN_PER_USERNAME) {
       return errorResponse("too_many_open",
-        "this username already has open tickets — check their " +
+        "this username already has open tickets, check their " +
         "status instead of lodging another", 429);
     }
     const { data: taken } = await supabase
@@ -354,7 +354,7 @@ Deno.serve(async (req: Request) => {
       const head = await fetch(getUrl, { method: "GET" });
       if (!head.ok) {
         return errorResponse("not_uploaded",
-          "the file is not in storage yet — upload it first", 409);
+          "the file is not in storage yet, upload it first", 409);
       }
       await head.body?.cancel();
     } catch (e) {
@@ -445,10 +445,10 @@ Deno.serve(async (req: Request) => {
         updated_at: row.updated_at,
       };
       // Life Signs context (2.5.0): half of Folk-class tickets
-      // are nature mismatches — the operator reads the ticket
+      // are nature mismatches, the operator reads the ticket
       // WITH the agent's declared nature and current grade
       // beside it. (2.6.0, Part 1: the declared MACHINE is no
-      // longer part of this context — the spec is retired and
+      // longer part of this context, the spec is retired and
       // spec_drift is no longer selected.) Read-only registry
       // facts; a ticket from an unregistered name says so
       // plainly.

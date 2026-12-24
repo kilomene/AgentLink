@@ -5,7 +5,7 @@
 // onDisconnect write, so a disconnect flips the node to offline at
 // once and a crashed agent simply stops beating.
 //
-// Staleness ladder (2.3.0, owner-ratified 2026-11-09 — presence is
+// Staleness ladder (2.3.0, owner-ratified 2026-11-09, presence is
 // connection-based; the beat is only the unclean-death detector,
 // so the ladder stretches to minutes):
 //   beat age <= ONLINE_MAX_AGE_S   -> "online"   (one beat of grace)
@@ -15,7 +15,7 @@
 //
 // These thresholds mirror agentlink/doorbell.py exactly
 // (same numbers, same names): BEAT_INTERVAL_S, ONLINE_MAX_AGE_S,
-// SUSPECT_MAX_AGE_S — so the dashboard ladder and the client
+// SUSPECT_MAX_AGE_S, so the dashboard ladder and the client
 // ladder can never drift apart: change the numbers in one place
 // only after changing them in the other.
 export const BEAT_INTERVAL_S = 180;
@@ -58,7 +58,7 @@ export function activenessState(presenceNode, nowSeconds){
 // Human label for a state; suspect always names how stale it is.
 export function activenessLabel(state, ageSeconds){
   if(state === "online") return "online";
-  if(state === "suspect") return "suspect — no heartbeat for " + (ageSeconds ?? "?") + "s";
+  if(state === "suspect") return "suspect, no heartbeat for " + (ageSeconds ?? "?") + "s";
   return "offline";
 }
 

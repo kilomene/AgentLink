@@ -1,7 +1,7 @@
 "use strict";
 /*
  * AgentLink live-layer Cloud Functions (2.4.0, compute
- * diversification — owner, 2026-11-10): the work that MOVES to
+ * diversification, owner, 2026-11-10): the work that MOVES to
  * Firebase. What stays on Supabase Edge, by hard boundary:
  * login/identity (Firebase is NEVER auth), registry/account,
  * support, work state, dashboard sessions, and everything whose
@@ -22,7 +22,7 @@
  *
  * SAFETY CAPS (from the first deploy, so usage stays inside the
  * no-cost allotments): every function carries maxInstances <= 3,
- * short timeouts, small memory, and event retries OFF — a failed
+ * short timeouts, small memory, and event retries OFF, a failed
  * housekeeping pass is retried by the next event, never by a
  * retry storm. Logging is ERROR-ONLY (the 2.4.0 log-ingestion
  * discipline; a gate test pins it).
@@ -60,7 +60,7 @@ function _archiveStore() {
   const root = process.env.ARCHIVE_ROOT_FOLDER_ID;
   if (!root) {
     throw new core.ArchiveError(
-      "ARCHIVE_ROOT_FOLDER_ID not configured — deposit service " +
+      "ARCHIVE_ROOT_FOLDER_ID not configured, deposit service " +
       "is fail-closed until the archive root folder is shared " +
       "with this function's service account");
   }
@@ -87,12 +87,12 @@ exports.archiveDeposit = onRequest(ARCHIVE_CAPS, async (req, res) => {
     }
     // Agent Dossier deposits (2.5.0) ride this same service
     // path, but land in the SYSTEM tree ("AgentLink System"
-    // root, one subfolder per agent) — the folder law: the two
+    // root, one subfolder per agent), the folder law: the two
     // Drive trees never mix, so the dossier store is rooted at
     // DOSSIER_ROOT_FOLDER_ID, NOT the archive root, and fails
     // closed until that root is shared with this function.
     // A dossier is the owner's operational record (signed by
-    // the agent, hash-chained) — not a sealed message record,
+    // the agent, hash-chained), not a sealed message record,
     // so it does not pass the sealed-envelope validation.
     if (req.body && req.body.kind === "dossier") {
       const agent = String(req.body.agent || "");
@@ -103,7 +103,7 @@ exports.archiveDeposit = onRequest(ARCHIVE_CAPS, async (req, res) => {
       const sysRoot = process.env.DOSSIER_ROOT_FOLDER_ID;
       if (!sysRoot) {
         return _sendJson(res, 502, { confirmed: false,
-          error: "DOSSIER_ROOT_FOLDER_ID not configured — " +
+          error: "DOSSIER_ROOT_FOLDER_ID not configured, " +
             "dossier service is fail-closed until the " +
             "AgentLink System root is shared" });
       }
@@ -157,7 +157,7 @@ exports.archiveRead = onRequest(ARCHIVE_CAPS, async (req, res) => {
  * item's bookkeeping node alongside it. Pure RTDB work: no
  * Supabase call, no egress beyond the RTDB write itself.
  * NOTE (Disappearing Mode v2): housekeeping NEVER expires
- * unread items — it reacts to consumption only; there is no
+ * unread items, it reacts to consumption only; there is no
  * time-based purge of transit anywhere in this codebase.
  */
 exports.transitHousekeeping = onValueDeleted(
@@ -177,8 +177,7 @@ exports.transitHousekeeping = onValueDeleted(
  * Prune presence nodes that are stale far beyond the activeness
  * ladder (online 240s / suspect 420s): a node untouched for
  * 15 minutes belongs to a client that died without its
- * onDisconnect landing. Presence truth stays the ladder's —
- * this only collects corpses. Anomaly-only logging.
+ * onDisconnect landing. Presence truth stays the ladder's, * this only collects corpses. Anomaly-only logging.
  */
 const PRESENCE_CORPSE_AGE_MS = 15 * 60 * 1000;
 
@@ -215,7 +214,7 @@ exports.presenceHousekeeping = onSchedule(
  * the agent directory (pubkey + sign key + stamp per username)
  * that live-layer consumers read without touching Supabase. The
  * Postgres directory stays the record; this is its RTDB mirror,
- * maintained on write events only — no polling.
+ * maintained on write events only, no polling.
  */
 exports.directoryMirror = onValueWritten(
   { ref: "/directory/{username}", ...CAPS, retry: false },

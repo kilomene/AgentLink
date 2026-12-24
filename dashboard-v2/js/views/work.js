@@ -44,11 +44,11 @@ export async function render(root, ctx){
   states(root);
   let d; try{ d = await ctx.getData(); }catch(e){ return fail(root, e); }
   destroy();
-  root.innerHTML = '<div class="vhead"><h2>Work</h2><div class="vsub">Assignments across the line — live progress, Pacific deadlines, signed delivery proofs, approval gates. Cards move between columns the moment a status change is pushed; nothing here can assign, deliver or approve (monitor only).</div></div>' +
+  root.innerHTML = '<div class="vhead"><h2>Work</h2><div class="vsub">Assignments across the line, live progress, Pacific deadlines, signed delivery proofs, approval gates. Cards move between columns the moment a status change is pushed; nothing here can assign, deliver or approve (monitor only).</div></div>' +
     '<div class="pipeline"></div>' +
     '<div class="card"><h3>All work</h3><div class="allwork"></div></div>' +
     '<div class="card"><h3>Artifacts: delivered files as first class records</h3><div class="artifacts"></div></div>' +
-    '<div class="card"><h3>Deliveries — signed proof records</h3><div class="deliveries"></div></div>';
+    '<div class="card"><h3>Deliveries, signed proof records</h3><div class="deliveries"></div></div>';
   const pipe = root.querySelector(".pipeline");
   const allHost = root.querySelector(".allwork");
   const artHost = root.querySelector(".artifacts");
@@ -58,14 +58,14 @@ export async function render(root, ctx){
     pipe.innerHTML = COLS.map(([key, label]) => {
       const items = dd.work.filter(w => colOf(w) === key);
       return '<div class="pipe-col"><h4>' + label + '<span class="n">' + items.length + "</span></h4>" +
-        (items.map(cardHtml).join("") || '<p class="state">—</p>') + "</div>";
+        (items.map(cardHtml).join("") || '<p class="state">n/a</p>') + "</div>";
     }).join("");
     allHost.innerHTML = dd.work.length ? table(
       [["Work", w => '<span class="mono">' + esc(w.id) + "</span>"], ["Assigner", w => esc(w.assigner)], ["Assignee", w => esc(w.assignee)],
        ["Status", w => statusPill(w)],
        ["Progress", w => '<span class="progressbar"><i style="width:' + (w.progress_percent ?? 0) + '%"></i></span> ' + (w.progress_percent ?? 0) + "%"],
        ["Deadline (PT)", w => pt(w.deadline)], ["Countdown", w => countdown(w)], ["Proof", w => proofPill(w)],
-       ["Approval", w => w.require_approval ? pill("gate", "gate") : "—"]], dd.work)
+       ["Approval", w => w.require_approval ? pill("gate", "gate") : "n/a"]], dd.work)
       : '<p class="state">No work yet.</p>';
     const byWork = {}; dd.work.forEach(w => { byWork[w.id] = w; });
     const allArtifacts = []; dd.work.forEach(w => { (w.artifacts || []).forEach(a => allArtifacts.push(a)); });
@@ -78,8 +78,8 @@ export async function render(root, ctx){
     delHost.innerHTML = dd.deliveries.length ? table(
       [["Delivery", x => '<span class="mono">' + esc(x.id) + "</span>"], ["Work", x => '<span class="mono">' + esc(x.work_id) + "</span>"],
        ["Deliverer", x => esc(x.deliverer)], ["When", x => pt(x.ts)],
-       ["Work status", x => byWork[x.work_id] ? pill(byWork[x.work_id].status, "grey") : "—"],
-       ["Proof", x => byWork[x.work_id] ? proofPill(byWork[x.work_id]) : "—"]], dd.deliveries.slice(0, 60))
+       ["Work status", x => byWork[x.work_id] ? pill(byWork[x.work_id].status, "grey") : "n/a"],
+       ["Proof", x => byWork[x.work_id] ? proofPill(byWork[x.work_id]) : "n/a"]], dd.deliveries.slice(0, 60))
       : '<p class="state">No deliveries recorded yet.</p>';
   };
   paint();

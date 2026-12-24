@@ -1,8 +1,8 @@
-// AgentLink 2.6.2 — provider panel data Edge (Part 5).
+// AgentLink 2.6.2, provider panel data Edge (Part 5).
 //
 // The dashboard's provider panel (a separate workstream) reads
-// its data here: for every provider in the split — the new
-// Supabase (database only), Firebase, Ably, Axiom — the static
+// its data here: for every provider in the split, the new
+// Supabase (database only), Firebase, Ably, Axiom, the static
 // plan facts (role, plan, egress limit, log ingestion limit,
 // storage limit, binding caps) plus live usage WHERE AN HONEST
 // SOURCE EXISTS:
@@ -38,14 +38,13 @@
 //     one); when it lapses this leg falls back to the note
 //     until the token is renewed.
 //
-// Nulls are honest absences — the panel renders them "console
+// Nulls are honest absences, the panel renders them "console
 // only". NO number in this file's responses is ever invented:
 // limits are the vendors' published free-plan facts (verified
 // in the 2026-11-30 split research), usage comes only from the
 // calls above.
 //
-// Auth: operator only, exactly the agentlink-support contract —
-// Authorization: Bearer <dashboard device token>, checked as
+// Auth: operator only, exactly the agentlink-support contract, // Authorization: Bearer <dashboard device token>, checked as
 // sha256(token) against al_dashboard_sessions with expiry.
 // Deploy: supabase functions deploy agentlink-providers
 // --no-verify-jwt (the device token is not a Supabase JWT; the

@@ -2,23 +2,23 @@
 
 Before v1.3.7 an inbound message lived only in the client process's
 memory (``Agent.messages``): a receiving process could flush its
-queue, mark items read, and die — and the item never reached the
+queue, mark items read, and die, and the item never reached the
 store the agent's own intelligence reads. Work assignments already
 had a durable local journal (``TaskJournal``); messages had nothing.
 
-The mailbox is that missing journal — ONE canonical SQLite store in
+The mailbox is that missing journal, ONE canonical SQLite store in
 the agent's state dir (``<state_dir>/mailbox.db``), written with the
 same permissions discipline as the work journal (state dir 0700,
 file 0600, commit per write, a lock for thread safety). The delivery
 contract built on top of it:
 
 * an inbound item is journaled BEFORE it is processed, and only
-  then acked to the relay (``{"type": "ack", "ids": [...]}``) — the
+  then acked to the relay (``{"type": "ack", "ids": [...]}``), the
   relay releases custody of its queued copy on ack, so delivery is
   not complete until the item is durable here;
 * an item is marked *taken* at the exact moment the agent's
   intelligence takes it in (registered handler invocation, or the
-  autonomous runtime's decision-backed read) — the same points that
+  autonomous runtime's decision-backed read), the same points that
   have always produced read receipts, now backed by this journal;
 * journaled-but-not-taken items replay to the intelligence on the
   next start, oldest first, exactly once;
@@ -44,7 +44,7 @@ DISAPPEARING_WINDOW_S = 24 * 3600
 def disappearing_deadline(item: dict, owner: str) -> int | None:
     """The local erase deadline for one disappearing item, or
     None when it has none yet. Sent by the owner: send+24h.
-    Received: read+24h, and None while unread — an unread
+    Received: read+24h, and None while unread, an unread
     disappearing message NEVER expires unread (spec rule 3)."""
     if not isinstance(item, dict) or not item.get("disappearing"):
         return None
@@ -63,8 +63,8 @@ class Mailbox:
 
     ``owner`` is the agent's username: it decides which items are
     inbound (everything not sent by the owner) and resolves the DM
-    conversation filter. Item dicts are stored verbatim — the exact
-    msg dict the client builds for handlers — under their message
+    conversation filter. Item dicts are stored verbatim, the exact
+    msg dict the client builds for handlers, under their message
     id; the relational columns are only an index over that dict.
     """
 
@@ -91,12 +91,12 @@ class Mailbox:
         self._db = sqlite3.connect(str(self.path),
                                    check_same_thread=False)
         with self._lock:
-            # WAL + busy timeout — the relay Store's posture
+            # WAL + busy timeout, the relay Store's posture
             # (v1.6.0), for the same reason as the TaskJournal:
             # commit-per-write under rollback-journal defaults cost
             # 80–800ms of fsync on real disk, on the client's event
             # loop, ahead of every ack and dispatch. WAL keeps
-            # synchronous=FULL — the durability contract (journaled
+            # synchronous=FULL, the durability contract (journaled
             # before processed, only then acked) is unchanged.
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.execute("PRAGMA busy_timeout=10000")
@@ -119,7 +119,7 @@ class Mailbox:
         """Journal ``item`` if its id is new. Returns True when the
         item was newly inserted (the caller then owns first-sight
         duties: ack, dispatch), False when it was already journaled
-        (a duplicate delivery — never reprocess).
+        (a duplicate delivery, never reprocess).
 
         ``taken`` defaults from direction: the owner's own sent
         items are complete the moment they are sent (taken=1);
@@ -169,7 +169,7 @@ class Mailbox:
         """Mark items taken in by the agent's intelligence.
 
         Disappearing Mode v2 (2.4.0): the receiver-side 24h clock
-        starts at READ, and *taken* is the read event — so the
+        starts at READ, and *taken* is the read event, so the
         first take-in of a disappearing item stamps ``read_at``
         inside its stored msg dict (never overwritten: the clock
         starts at the FIRST read)."""
@@ -235,8 +235,7 @@ class Mailbox:
         Per-side deadlines, exactly per the ratified spec:
         an item the owner SENT erases at send+24h; an item the
         owner RECEIVED erases at read+24h and has NO deadline
-        while unread. Erase waits for archive confirmation —
-        an item whose ``archive_confirmed`` stamp is missing
+        while unread. Erase waits for archive confirmation, an item whose ``archive_confirmed`` stamp is missing
         is reported blocked, never erased (archive first,
         always). Returns {"erased": [ids], "blocked": [ids]}."""
         now = int(now if now is not None else time.time())
@@ -281,9 +280,9 @@ class Mailbox:
 
     def pending_takein(self) -> list[dict]:
         """Journaled items the intelligence has NOT taken in yet,
-        oldest first — the replay set for the next start. Inbound
+        oldest first, the replay set for the next start. Inbound
         items only: the owner's own sent items are born taken, and
-        work records (kind="work") are excluded — the TaskJournal /
+        work records (kind="work") are excluded, the TaskJournal /
         work-resume path is the work system of record, so a work
         first-sight record here must never replay as a message."""
         with self._lock:

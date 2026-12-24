@@ -1,19 +1,19 @@
 """In-conversation file viewing + download (v1.3.8, owner's ruling
 2026-11-03): a file inside a conversation is clickable, viewable
-and downloadable right there in the thread — no separate Media
+and downloadable right there in the thread, no separate Media
 section. This suite replaces that cancelled section's reason to
 exist.
 
 Contract pinned here (dashboard payload + routes, real clients ->
 relay -> store -> dashboard HTTP throughout):
-- An opened file item gains item["file"] — metadata only, never
+- An opened file item gains item["file"], metadata only, never
   bytes: {name, kind, mime, size (PLAINTEXT bytes), sha256, form,
   verified} plus "url" ONLY when verified (fail-closed).
 - Inline form (protocol file payload with data_b64): verified is
   protocol.verify_file (size + sha256); the url is
   /api/file/<item id>, served statelessly from the audit row,
   byte-exact, with X-Content-SHA256. A tampered payload earns NO
-  url and the route answers 404 — unverified bytes never serve.
+  url and the route answers 404, unverified bytes never serve.
 - Blob form (descriptor with blob_id): verified needs the
   descriptor's oversight wrap (blob_url registered) AND the blob
   object present in the store; deleting the object flips the
@@ -24,7 +24,7 @@ relay -> store -> dashboard HTTP throughout):
   twice is two conversation items.
 
 Tamper construction: the doctored payload travels the REAL send
-path — Agent.send_message accepts the file dict, so a payload whose
+path, Agent.send_message accepts the file dict, so a payload whose
 data_b64 was corrupted after its sha256/size were computed is
 sealed, oversight-wrapped and audit-logged by production code
 exactly like an honest file; only the dashboard's verify gate can
@@ -99,8 +99,7 @@ def _start_relay(relay):
 @pytest.fixture()
 def env_factory(monkeypatch):
     """Relay advertising an oversight pubkey (clients wrap for
-    real) + its dashboard holding the matching private key file —
-    the test_owner_downloads harness shape."""
+    real) + its dashboard holding the matching private key file, the test_owner_downloads harness shape."""
     started = []
 
     def make(blob_store=None):
@@ -334,7 +333,7 @@ def test_tampered_inline_fails_closed(env_factory, state_root):
         "name": "evil.png", "kind": "image", "mime": "image/png",
         "size": len(raw), "sha256": hashlib.sha256(raw).hexdigest(),
         # Bytes corrupted AFTER the header was computed: same length,
-        # wrong sha256 — verify_file must refuse.
+        # wrong sha256, verify_file must refuse.
         "data_b64": base64.b64encode(b"X" + raw[1:]).decode(),
     }
 
@@ -456,7 +455,7 @@ def test_dm_file_not_in_library_and_never_deduped(env_factory, state_root,
                for e in data.get("library", []))
     hits = [i for i in conv_items(data)
             if (i.get("file") or {}).get("name") == "pixel.png"]
-    assert len(hits) == 2  # exactly the two sends — no dedupe, no extra
+    assert len(hits) == 2  # exactly the two sends, no dedupe, no extra
     assert hits[0]["id"] != hits[1]["id"]
     assert all(i["file"]["verified"] is True for i in hits)
 

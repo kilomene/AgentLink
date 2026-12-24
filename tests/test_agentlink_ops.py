@@ -95,7 +95,7 @@ def test_dashboard_login_trusted_device_flow(relay_env):
         _post(opener, base + "/login", b"password=nope")
     assert ei.value.code == 401
     # Correct password: trusted-device cookie, HttpOnly, 7-day Max-Age.
-    # (Read the raw 302 response — a redirect-following client would
+    # (Read the raw 302 response, a redirect-following client would
     # surface the headers of the follow-up GET instead.)
     class _NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a, **kw):

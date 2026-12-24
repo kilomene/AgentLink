@@ -1,8 +1,7 @@
-// AgentLink v2.0 — grants Edge Function (coverage phase
+// AgentLink v2.0, grants Edge Function (coverage phase
 // REWRITE). In serverless mode this function IS the grant
-// broker. The Phase 2 version of this file was a recorder —
-// statement/ceremony/inventory records plus a receipt append
-// pipe — on the stated ground that "authorization stays in the
+// broker. The Phase 2 version of this file was a recorder, // statement/ceremony/inventory records plus a receipt append
+// pipe, on the stated ground that "authorization stays in the
 // Python broker". That broker lives in the relay process, and
 // the relay process does not exist in serverless mode: leaving
 // the recorder as-is would have left every grant/connector
@@ -15,7 +14,7 @@
 //   (grants.py's pins C10/C11: granular, never rounded up), the
 //   authorization gate (grant state -> identity binding ->
 //   red lines -> rate limits), approval decisions, and the
-//   SIGNED RECEIPT CHAIN — minted here with the platform key
+//   SIGNED RECEIPT CHAIN, minted here with the platform key
 //   from al_grant_meta, the same key record the relay uses, so
 //   the chain is continuous across transports and any Python
 //   verifier (grants.py) checks these receipts unchanged.
@@ -122,7 +121,7 @@ function toHex(bytes: Uint8Array): string {
 }
 
 /** json.dumps(..., sort_keys=True, separators=(",", ":")) with
- * ensure_ascii — the receipt canonical form, byte-identical to
+ * ensure_ascii, the receipt canonical form, byte-identical to
  * grants.py's. */
 function canonicalJson(value: unknown): string {
   const raw = JSON.stringify(sortDeep(value));
@@ -317,8 +316,7 @@ function validateInventory(
   return out;
 }
 
-/** grants.derived_capabilities: what the vault SIGNIFIES —
- * granular and never rounded up (pins C10/C11). */
+/** grants.derived_capabilities: what the vault SIGNIFIES, * granular and never rounded up (pins C10/C11). */
 function derivedCapabilities(
   inventory: Record<string, unknown>[],
 ): string[] {
@@ -448,7 +446,7 @@ async function addReceipt(fields: {
   detail: unknown;
 }): Promise<Record<string, unknown>> {
   const key = await platformKey();
-  // The store coerces detail to {} unless it is a dict — a list
+  // The store coerces detail to {} unless it is a dict, a list
   // does not survive either.
   const detail = fields.detail &&
       typeof fields.detail === "object" &&
@@ -552,7 +550,7 @@ async function mintAuthz(fields: {
   return token;
 }
 
-/** grants.GrantBroker.authorize — the gate, in the broker's
+/** grants.GrantBroker.authorize, the gate, in the broker's
  * order, with the broker's strings. Every outcome (including
  * refusal) also writes its `grant_action` activity audit row
  * where the relay writes one. */
@@ -611,7 +609,7 @@ async function authorize(
     return await refusal(
       `connector '${connector}' is not in @${username}'s connector vault`,
       `connector '${connector}' is not in @${username}'s connector ` +
-        "vault — the grant covers the connectors the owner has " +
+        "vault, the grant covers the connectors the owner has " +
         "linked, and this is not one of them",
     );
   }
@@ -708,7 +706,7 @@ async function authorize(
         "grant_rate_limit",
         `${username}:${scope}`,
         `@${username} tripped the platform rate limit for ` +
-          `action class ${scope} (${limit} actions / 3600s) — ` +
+          `action class ${scope} (${limit} actions / 3600s), ` +
           "further actions in this class fail closed until " +
           "the window clears",
       );
@@ -739,7 +737,7 @@ async function authorize(
   return out;
 }
 
-/** grants.GrantBroker.record_execution — the report path. */
+/** grants.GrantBroker.record_execution, the report path. */
 function boundedResult(result: unknown): Record<string, unknown> {
   const raw = JSON.stringify(sortDeep(result ?? {}));
   if (raw.length <= 4096) return { result: result ?? {} };
@@ -760,7 +758,7 @@ async function recordExecution(
       Number(rec0.expires ?? 0) <= nowSeconds()) {
     return {
       status: "refused",
-      reason: "unknown, consumed or expired authorization — " +
+      reason: "unknown, consumed or expired authorization, " +
         "no receipt written",
     };
   }
@@ -769,7 +767,7 @@ async function recordExecution(
   if (status !== "executed" && status !== "error") {
     status = "error";
     // The broker builds this string AFTER the reassignment, so
-    // it always reads 'error' — mirrored as built.
+    // it always reads 'error', mirrored as built.
     errorText = errorText || "bad reported status 'error'";
   }
   const detail: Record<string, unknown> = status === "executed"
@@ -874,7 +872,7 @@ async function routeAllow(
   if (error) throw new Error("grant allow failed: " + error.message);
   if (!(data ?? []).length) {
     return refuse(
-      "no pending permission request matches this allow — " +
+      "no pending permission request matches this allow, " +
         "the agent must ask first");
   }
   return jsonResponse({
@@ -1028,7 +1026,7 @@ Deno.serve(async (req: Request) => {
   }
   const me = claims.username;
   // Containment (2.6.0, Part 4): suspension, cap, rate. NOTE:
-  // this is the v1.8.1 admin grant broker — the 2.6.0
+  // this is the v1.8.1 admin grant broker, the 2.6.0
   // PROVISIONING gate does not live here and this Edge's
   // semantics are unchanged; only the sweep's shared ingress
   // discipline is added, as on every Edge.
@@ -1064,7 +1062,7 @@ Deno.serve(async (req: Request) => {
       case "connector_update":
         return await routeConnectorUpdate(me, body);
       case "action":
-        // Refusals are data — the relay always answers ok with
+        // Refusals are data, the relay always answers ok with
         // the outcome; the client branches on outcome.status.
         return jsonResponse({
           ok: true, ...(await authorize(me, body)),

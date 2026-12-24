@@ -1,5 +1,5 @@
 // Real-time core (2.6.2): the Ably live feed. This replaces the
-// Supabase Realtime postgres_changes feed wholesale — that feed
+// Supabase Realtime postgres_changes feed wholesale, that feed
 // was 8.25 of the old organisation's 8.252 GB egress, the single
 // meter that broke the quota. The shape of the data path is now:
 //
@@ -17,8 +17,7 @@
 // crosses Ably. Rows whose audit write did not come from an Edge
 // (the Postgres sweep functions write theirs in SQL) carry no
 // event; the seq delta still picks them up on the next event or
-// on the labelled safety resync, so nothing is ever lost —
-// Edge-written rows are instant, the rest are at most a resync
+// on the labelled safety resync, so nothing is ever lost, // Edge-written rows are instant, the rest are at most a resync
 // behind, and the REST load + resync logic remains the safety
 // net it always was.
 //
@@ -45,7 +44,7 @@ const FEED = "agentlink-live";
 // Edge publisher, but identity is coerced to Number here anyway:
 // the store's dedupe guards use strict identity, and one shape
 // at this boundary is the 2.6.1 lesson. Malformed events (no
-// coercible seq) are ignored — the delta drain keys off the
+// coercible seq) are ignored, the delta drain keys off the
 // store's own watermark, not off the event's claim.
 export function normalizeLiveEvent(data){
   if(!data || typeof data !== "object") return null;
@@ -144,8 +143,7 @@ function seenMaxSeq(){
 // caller's onEvent in seq order. Two watermarks guard the feed:
 // the store's seenAuditSeq (rows already applied are never
 // re-fed) and this module's own fedMaxSeq (a row fed once is
-// never fed twice, even if the consumer could not apply it —
-// e.g. the store had no dataset yet when it arrived). A failed
+// never fed twice, even if the consumer could not apply it, // e.g. the store had no dataset yet when it arrived). A failed
 // drain moves neither, so the next event (or the safety
 // resync's own loadAll) retries the same range.
 async function drain(){
@@ -169,7 +167,7 @@ async function drain(){
 // startRealtime({onEvent, onResync}): onEvent({table, eventType,
 // row, old}) for every drained audit row; onResync() when the
 // feed re-attaches after having been live (events may have been
-// missed while down — the caller re-reads state once) and on the
+// missed while down, the caller re-reads state once) and on the
 // labelled 60s safety net.
 // Tear down the current client (if any) without touching the
 // timers or handlers: used by stopRealtime and by the rebuild
@@ -239,7 +237,7 @@ function subscribeAudit(ch){
 // identified client until the connection reaches "connected",
 // and a subscribe sent before that is refused outright
 // (error 40161, "operation not permitted as it requires an
-// identified client" — the pure xhr_polling trial of the v3
+// identified client", the pure xhr_polling trial of the v3
 // diagnostic, 2026-12-03, while the websocket trial, which
 // identifies during its handshake, attached). The real v3
 // client always reports connection.state, so the gate keys
@@ -339,7 +337,7 @@ export function startRealtime({ onEvent, onResync } = {}){
   connect();
   // Subscription retry: if the channel never attached (transient
   // failure at connect), re-subscribe on a slow timer. This
-  // retries the subscription only — data still arrives by event
+  // retries the subscription only, data still arrives by event
   // plus the REST delta, never by polling.
   retryTimer = setInterval(() => {
     if(channel && !subscribed){
@@ -355,7 +353,7 @@ export function startRealtime({ onEvent, onResync } = {}){
   }, 30000);
   // Safety re-sync (seatbelt, NOT the mechanism): the Ably event
   // plus seq delta is the mechanism; this only heals the dataset
-  // if an event was somehow missed. Labelled honestly — it is
+  // if an event was somehow missed. Labelled honestly, it is
   // not how data arrives. The resync runs whether or not the
   // feed is live: every 60s while live, every 30s while not, so
   // a dead feed never also freezes the data (owner report,
@@ -374,9 +372,9 @@ export function startRealtime({ onEvent, onResync } = {}){
   // instantly already (onAuditMessage -> drain), but rows the
   // platform writes in SQL carry no event, and while the feed
   // was live those waited for the 60s full resync above. While
-  // live, a bare seq delta drain now runs every 15s — the same
+  // live, a bare seq delta drain now runs every 15s, the same
   // drain() the events use, watermark-guarded, a single small
-  // REST read when nothing is new — so sweep rows surface in
+  // REST read when nothing is new, so sweep rows surface in
   // seconds. The labelled full resync keeps its periods; this
   // timer only drains the audit delta, it never reloads the
   // dataset.

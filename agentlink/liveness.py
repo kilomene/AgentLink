@@ -1,11 +1,11 @@
 """Life Signs (v2.5.0): nature profiles and the canonical
-liveness payloads. (Machine spec retired in v2.6.0 — see below.)
+liveness payloads. (Machine spec retired in v2.6.0, see below.)
 
 The platform is the line: it verifies signatures and keeps time.
 This module is the AGENT side of that contract:
 
 * The NATURE PROFILE is the agent's signed declaration of how it
-  actually runs — runtime kind, host class, persistence class +
+  actually runs, runtime kind, host class, persistence class +
   windows, supervision, wake paths, duty pattern, network
   self-management, runtime proof capability. The client HELPS
   the agent fill it truthfully (setup proposes defaults, never
@@ -17,7 +17,7 @@ This module is the AGENT side of that contract:
     - receipt (tier=daemon): the daemon answers a challenge by
       signing receipt_payload(); the tier string is INSIDE the
       signed payload and the daemon path only ever signs
-      tier=daemon — a daemon receipt can never be dressed as
+      tier=daemon, a daemon receipt can never be dressed as
       runtime proof.
     - prove (tier=runtime): the runtime countersigns
       prove_payload() via `agentlink liveness prove`.
@@ -35,7 +35,7 @@ This module is the AGENT side of that contract:
   stays compulsory and unchanged.
 
 Grade/window mirrors: effective_windows() and grade_for() mirror
-migration v213's sweep math exactly (one law, two places — the
+migration v213's sweep math exactly (one law, two places, the
 SQL is authoritative; these exist for client display and tests).
 """
 from __future__ import annotations
@@ -57,7 +57,7 @@ WAKE_PATHS = ("boot-autostart", "owner-action", "inbound-task",
               "none")
 NETWORK_CLASSES = ("datacenter", "residential", "mobile", "")
 
-#: Window defaults (seconds) — anchored in migration v213's
+#: Window defaults (seconds), anchored in migration v213's
 #: header: persistent suspect = two missed verified cycles at the
 #: 600s receipt cadence + grace (the ratified ladder's shape);
 #: dark = 3.6x suspect. Session defaults fit a task-driven
@@ -87,8 +87,7 @@ _PROFILE_KEYS = {
 def validate_profile(profile: dict) -> dict:
     """Normalise + validate a nature profile for declaration.
     Returns the cleaned profile (only known keys, typed values).
-    Raises ValueError with a plain reason on anything invalid —
-    the client refuses to sign a declaration it cannot state."""
+    Raises ValueError with a plain reason on anything invalid, the client refuses to sign a declaration it cannot state."""
     if not isinstance(profile, dict):
         raise ValueError("nature profile must be an object")
     unknown = set(profile) - _PROFILE_KEYS
@@ -150,7 +149,7 @@ def validate_profile(profile: dict) -> dict:
 
 def canonical_json(obj) -> str:
     """The one canonical JSON form used inside signed payloads:
-    sorted keys, compact separators — identical bytes on the
+    sorted keys, compact separators, identical bytes on the
     client and (via the mirror implementation) on the Edge."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"),
                       ensure_ascii=False)
@@ -164,8 +163,7 @@ def receipt_payload(username: str, challenge_id: str, nonce: str,
     passes tier='daemon' (gate-pinned). From v2.5.2 the build
     digest rides INSIDE the same signed bytes (v2 form): a build
     that strips it produces v1 receipts, which the platform
-    rejects from any agent whose recorded client is >= 2.5.2 —
-    stripping is a visible state, never a silent pass. The v1
+    rejects from any agent whose recorded client is >= 2.5.2, stripping is a visible state, never a silent pass. The v1
     form remains for pre-2.5.2 senders (theirs is the honest
     unattested state)."""
     if digest:
@@ -191,7 +189,7 @@ def attest_payload(username: str, version: str, digest: str,
                    ts: int) -> str:
     """What the daemon signs as its BUILD STATEMENT (v2.5.2):
     'the build I run is the one this manifest digest defines.'
-    A claim of EVIDENCE — the platform judges it against the
+    A claim of EVIDENCE, the platform judges it against the
     registered release digest and records the verdict; the
     statement itself never decides anything (the Street Rule:
     the agent's copy is never the court)."""
@@ -214,7 +212,7 @@ def dossier_status_payload(username: str, status: str,
                            deposited_at: int, version: int,
                            ts: int) -> str:
     """What the daemon signs to report its dossier status.
-    Surfaces carry ONLY this flag + the deposit date — dossier
+    Surfaces carry ONLY this flag + the deposit date, dossier
     CONTENT never leaves the AgentLink System tree."""
     if status not in DOSSIER_STATUSES:
         raise ValueError(f"bad dossier status {status!r}")
@@ -230,12 +228,12 @@ def compose_liveness_node(liveness_row: dict | None,
     the doorbell tapper at transition time, and the drill's
     mirror): {grade, nature_version, persistence_class,
     last_proof_tier, last_proof_at, daemon_only, as_of}.
-    (v2.6.0: the node no longer carries spec_drift — spec
+    (v2.6.0: the node no longer carries spec_drift, spec
     retirement; the Edge mirror stopped writing it too.)
     as_of is stamped by the WRITER at write time (server
     timestamp on the wire); this function leaves it to the
     caller. A grade the live layer cannot source reads
-    'unproven' — never a guessed default."""
+    'unproven', never a guessed default."""
     lv = liveness_row or {}
     u = user_row or {}
     daemon_at = int(lv.get("last_daemon_receipt_at") or 0)
@@ -258,8 +256,7 @@ def compose_liveness_node(liveness_row: dict | None,
         or "missing",
         # Build integrity (v2.5.2): the platform's VERDICT,
         # computed server-side from the agent's signed
-        # attestation against the registered release digest —
-        # never the agent's own claim. An agent with no judged
+        # attestation against the registered release digest, # never the agent's own claim. An agent with no judged
         # attestation reads 'unattested', including honest
         # pre-2.5.2 builds.
         "build_integrity": str(lv.get("build_integrity") or "")
@@ -320,7 +317,7 @@ def grade_for(profile: dict | None, evidence_age_s: float) -> str:
 
 
 def nature_summary(profile: dict | None) -> str:
-    """One line of nature words — the same phrasing the sweep's
+    """One line of nature words, the same phrasing the sweep's
     alert bodies use (al_nature_summary in v213)."""
     if not profile:
         return ("nature undeclared (judged by conservative "
@@ -358,7 +355,7 @@ def nature_state(state_dir: str | Path) -> dict:
 
 
 def propose_defaults(state_dir: str | Path | None = None) -> dict:
-    """Sensible per-runtime defaults, PROPOSED — never asserted.
+    """Sensible per-runtime defaults, PROPOSED, never asserted.
     Detection informs the proposal (a supervised daemon proposes
     persistent/service-manager; an unsupervised process proposes
     session/owner-relaunch); the agent confirms or edits before

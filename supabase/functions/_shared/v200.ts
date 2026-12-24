@@ -1,11 +1,11 @@
-// AgentLink v2.0 — shared Edge helpers (Phase 2).
+// AgentLink v2.0, shared Edge helpers (Phase 2).
 //
 // Dependency-free on purpose: the four v2 functions instantiate the
 // Supabase service-role client exactly the way the existing functions
 // do (createClient from esm.sh/@supabase/supabase-js@2, SUPABASE_URL +
 // SUPABASE_SERVICE_ROLE_KEY injected by the platform) and pass it to
 // the small wrappers at the bottom of this file. Nothing in this
-// module reads a secret at import time or logs one, ever — env
+// module reads a secret at import time or logs one, ever, env
 // access is lazy (inside the mint/sign functions) and by NAME only.
 //
 // Formats mirrored from the Python tree (do not drift):
@@ -59,7 +59,7 @@ export function b64encode(bytes: Uint8Array): string {
 /** Decode STANDARD base64 (Python base64.b64encode form). Also
  * tolerates the URL-safe alphabet and missing padding, because rows
  * written by different client generations mix the two. Throws on
- * any other defect — callers treat a throw as "malformed". */
+ * any other defect, callers treat a throw as "malformed". */
 export function b64decode(text: string): Uint8Array {
   const clean = String(text ?? "").trim().replace(/-/g, "+")
     .replace(/_/g, "/").replace(/=+$/, "");
@@ -178,7 +178,7 @@ export class Ed25519UnsupportedError extends Error {
  * crypto.py encodings) over payload via WebCrypto. Returns false
  * for a bad signature or malformed key material; THROWS
  * Ed25519UnsupportedError when the runtime's WebCrypto has no
- * Ed25519 at all — a platform defect the operator must see, not a
+ * Ed25519 at all, a platform defect the operator must see, not a
  * failed login to hide inside a false. */
 export async function verifyEd25519(
   signPubB64: string,
@@ -216,7 +216,7 @@ export async function verifyEd25519(
   } catch (e) {
     // Some runtimes accept the import but reject verify for the
     // same missing-algorithm reason; that is still "unsupported",
-    // not "bad signature" — but only reclassify the well-known
+    // not "bad signature", but only reclassify the well-known
     // algorithm errors, everything else is a verification failure.
     if (/not supported|unsupported|unrecognized/i.test(String(e))) {
       throw new Ed25519UnsupportedError(
@@ -232,20 +232,20 @@ export async function verifyEd25519(
  * SEQUENCE { INTEGER 0, SEQUENCE { OID 1.3.101.112 }, OCTET STRING
  * { OCTET STRING <32-byte seed> } }. WebCrypto imports Ed25519
  * private keys only as PKCS#8, while the platform stores the raw
- * seed (crypto.py's encoding) — this prefix is the whole bridge. */
+ * seed (crypto.py's encoding), this prefix is the whole bridge. */
 const ED25519_PKCS8_PREFIX = new Uint8Array([
   0x30, 0x2e, 0x02, 0x01, 0x00, 0x30, 0x05, 0x06, 0x03, 0x2b, 0x65,
   0x70, 0x04, 0x22, 0x04, 0x20,
 ]);
 
 /** Sign payload with an Ed25519 seed (base64, crypto.py's
- * encoding) via WebCrypto — the platform receipt key's serverless
+ * encoding) via WebCrypto, the platform receipt key's serverless
  * hand (agentlink-grants mints the same signed receipt chain the
  * Python broker mints, from the same al_grant_meta key, so the
  * chain is one chain across transports). Returns the base64
  * signature (crypto.py's encoding). THROWS
  * Ed25519UnsupportedError when the runtime's WebCrypto has no
- * Ed25519 — a platform defect the operator must see. */
+ * Ed25519, a platform defect the operator must see. */
 export async function signEd25519(
   seedB64: string,
   payload: Uint8Array,
@@ -311,7 +311,7 @@ export function normalizeUsername(raw: unknown): string | null {
  * array at all (callers treat null as "no list given"). Entries
  * that fail normalization are KEPT as their raw string form so
  * the caller's user-exists check refuses them as
- * unknown_username — the relay's behavior — instead of silently
+ * unknown_username, the relay's behavior, instead of silently
  * dropping a mistyped member. */
 export function normalizeUsernameList(raw: unknown): string[] | null {
   if (raw === undefined || raw === null) return null;
@@ -406,7 +406,7 @@ export interface AgentClaims {
 /** Verify an agent JWT minted by mintSupabaseJwt (HS256 against
  * AGENTLINK_JWT_SECRET, expiry checked). Returns the claims or null.
  * Used by agentlink-r2sign and agentlink-grants: the username claim
- * — never a body field — is the caller's identity. */
+ *, never a body field, is the caller's identity. */
 export async function verifyAgentJwt(
   token: string,
 ): Promise<AgentClaims | null> {
@@ -509,7 +509,7 @@ export const FIREBASE_TOKEN_AUD =
 
 interface FirebaseServiceAccount {
   client_email: string;
-  private_key: string; // PEM (PKCS8) — value never logged/returned
+  private_key: string; // PEM (PKCS8), value never logged/returned
   [k: string]: unknown;
 }
 
@@ -554,7 +554,7 @@ async function importFirebaseSigningKey(pem: string): Promise<CryptoKey> {
 }
 
 /** Mint a Firebase Auth custom token (RS256). The uid is the
- * SANITIZED username (sanitizeKey) — the same form the client uses
+ * SANITIZED username (sanitizeKey), the same form the client uses
  * for RTDB path segments and that the RTDB rules compare auth.uid
  * against (integration alignment, v2.0: doorbell.py is the source of
  * truth for the uid form; identical to the raw username for plain
@@ -631,7 +631,7 @@ function rfc3986Encode(text: string): string {
 
 /** Full AWS Signature Version 4 presigned URL for Cloudflare R2
  * (S3-compatible, region "auto", UNSIGNED-PAYLOAD, host the only
- * signed header). Implemented with WebCrypto HMAC — no SDK, no
+ * signed header). Implemented with WebCrypto HMAC, no SDK, no
  * placeholders. Expiry is the caller's (the function passes 900s). */
 export async function presignR2Url(
   cfg: R2Config,
@@ -696,7 +696,7 @@ export async function presignR2Url(
 // over BigInt field arithmetic, and the RFC 8439 AEAD built from a
 // ChaCha20 block function + a BigInt Poly1305. HKDF-SHA256 is
 // expand/extract over the WebCrypto HMAC above (salt=None in the
-// Python means a 32-byte zero salt — RFC 5869's default).
+// Python means a 32-byte zero salt, RFC 5869's default).
 
 const CURVE_P = (1n << 255n) - 19n;
 
@@ -885,7 +885,7 @@ function poly1305Mac(key32: Uint8Array, msg: Uint8Array): Uint8Array {
 function pad16(data: Uint8Array): Uint8Array {
   const rem = data.length % 16;
   // RFC 8439 pad16 is ZERO bytes when the length is already a
-  // multiple of 16 — returning the data itself here (the old
+  // multiple of 16, returning the data itself here (the old
   // code) silently doubled it in the MAC input and made every
   // ciphertext whose length is a multiple of 16 fail its tag
   // check (a 32-byte file key's wrap, above all).
@@ -905,7 +905,7 @@ function u64le(n: number): Uint8Array {
 /** ChaCha20-Poly1305 AEAD DECRYPT (RFC 8439 §2.8), the exact
  * construction Python's ChaCha20Poly1305 uses: ct carries the
  * 16-byte tag appended. AAD is empty in the AgentLink scheme.
- * Throws on tag mismatch — callers must fail closed. */
+ * Throws on tag mismatch, callers must fail closed. */
 export function chacha20Poly1305Decrypt(
   key: Uint8Array,
   nonce: Uint8Array,
@@ -1017,8 +1017,7 @@ export const E2EE_INFO = new TextEncoder().encode("agentlink-e2ee-v1");
 /** Mirror of crypto.Identity.decrypt_envelope / OversightKey.
  * decrypt_envelope for ONE oversight wrap: ephemeral X25519 ->
  * HKDF-SHA256(info="agentlink-e2ee-v1", 32) -> ChaCha20Poly1305.
- * oversightPrivB64 is the raw 32-byte X25519 private key, base64 —
- * the same value OVERSIGHT key files carry as "private_key". */
+ * oversightPrivB64 is the raw 32-byte X25519 private key, base64, * the same value OVERSIGHT key files carry as "private_key". */
 export async function openSealedEnvelope(
   oversightPrivB64: string,
   envelope: { eph_pub: string; nonce: string; ct: string },
@@ -1134,8 +1133,7 @@ export function methodGuard(req: Request): Response | null {
 
 // ------------------------------------------- Firebase / Google OAuth2
 //
-// Service-account JWT bearer flow (RFC 7523) for Google APIs —
-// used by agentlink-doorbell to write RTDB with an OAuth2 access
+// Service-account JWT bearer flow (RFC 7523) for Google APIs, // used by agentlink-doorbell to write RTDB with an OAuth2 access
 // token (the Admin-style server leg; agents themselves only ever
 // hold custom tokens). The assertion JWT is RS256, iss = sub =
 // client_email, aud = the token endpoint, scope as requested.
@@ -1152,7 +1150,7 @@ export function sanitizeKey(raw: string): string {
     if (unsafe.has(ch) || code < 0x20 || code === 0x7f || code > 0x7e) {
       // Non-ASCII: encode each UTF-8 byte (doorbell.py encodes the
       // character ordinal; for the ASCII ids AgentLink issues the
-      // two agree — divergence is confined to non-ASCII ids, which
+      // two agree, divergence is confined to non-ASCII ids, which
       // usernames/conversation ids are not).
       if (code > 0x7e && !unsafe.has(ch)) {
         for (const b of new TextEncoder().encode(ch)) {
@@ -1176,12 +1174,11 @@ export const FIREBASE_RTDB_SCOPES = [
 
 /** Mint a Google OAuth2 access token for the given scopes from
  * FIREBASE_SERVICE_ACCOUNT_JSON (service-account JWT flow).
- * Tokens are short-lived (<= 3600s); no caching is done here —
- * Edge invocations are event-driven and low-volume by design, and
+ * Tokens are short-lived (<= 3600s); no caching is done here, * Edge invocations are event-driven and low-volume by design, and
  * a cached token in a warm instance is an optimization, not a
  * correctness need. Throws a named config error when the env is
  * missing/malformed; upstream Google errors surface their HTTP
- * status only — the assertion and key are never logged/returned. */
+ * status only, the assertion and key are never logged/returned. */
 export async function mintGoogleAccessToken(
   scopes: string[] = FIREBASE_RTDB_SCOPES,
 ): Promise<string> {
@@ -1241,8 +1238,7 @@ export async function mintGoogleAccessToken(
 //
 // SUSPENSION AUTH SHAPE (pinned decision, spec Part 4): identity
 // is not the punishment. agentlink-login still authenticates a
-// suspended agent — it mints the same JWTs as for any agent —
-// because (a) suspension is a containment of the agent's USE of
+// suspended agent, it mints the same JWTs as for any agent, // because (a) suspension is a containment of the agent's USE of
 // the platform, not an erasure of its identity, and (b) the
 // support door must stay reachable: agentlink-support's public
 // routes ride no agent JWT at all (ticket id + claim secret),
@@ -1258,19 +1254,19 @@ export async function mintGoogleAccessToken(
 //
 // PAYLOAD CAPS (Part 4 ingress discipline): read the body ONCE,
 // as bytes, and refuse before any JSON parse or state touch.
-//   CAP_CONTROL (256 KiB) — control-class routes: login,
+//   CAP_CONTROL (256 KiB), control-class routes: login,
 //     account, groups, library, liveness, r2sign, support,
 //     doorbell, dashboard, api. Legitimate control frames are
 //     a few KiB; 256 KiB is wide headroom, not a squeeze.
-//   CAP_LARGE (1 MiB) — envelope-class routes: work, grants,
+//   CAP_LARGE (1 MiB), envelope-class routes: work, grants,
 //     oversight, whose legitimate payloads carry E2E envelopes
 //     and inventories.
-//   CAP_DEPOSIT (8 MiB) — agentlink-deposit: dossier deposits
+//   CAP_DEPOSIT (8 MiB), agentlink-deposit: dossier deposits
 //     are base64 file SETS (DOSSIER.json + markdown + chain +
 //     history snapshots); base64 inflates by 4/3 and a full
 //     dossier set is legitimately multi-MiB. This cap replaces
 //     the previous state of NO cap at all.
-//   CAP_BLOB (8 MiB) — agentlink-blobs chunk route: one chunk
+//   CAP_BLOB (8 MiB), agentlink-blobs chunk route: one chunk
 //     rides as base64 in the JSON body; 8 MiB of body is ~6 MiB
 //     of chunk, above the client's chunking.
 //
@@ -1283,13 +1279,13 @@ export async function mintGoogleAccessToken(
 // This layer is a containment speed bump, not the platform's
 // only defence: a counter failure FAILS OPEN with a console
 // error (a broken counter must never brick the fleet's
-// legitimate traffic — the same reasoning as the login header's
+// legitimate traffic, the same reasoning as the login header's
 // honest note, now with the durable counter the note asked
 // for), and every pre-existing per-route limiter stays.
 //
 // REPLAY (Part 4): freshness windows already existed per path
 // (login challenge TTL 60s; liveness ±600s, receipts ±900s;
-// grant statements ±300s — audited in SERVER-AUDIT.md). v216
+// grant statements ±300s, audited in SERVER-AUDIT.md). v216
 // adds CONSUMPTION where a captured statement could otherwise
 // be replayed inside its window: claimOnce() inserts the
 // statement's fingerprint into al_consumed_nonces; the insert
@@ -1305,9 +1301,9 @@ export const CAP_DEPOSIT = 8 * 1024 * 1024;
 export const CAP_BLOB = 8 * 1024 * 1024;
 
 /** Read a request's JSON body under a hard byte cap. Returns
- * {body} on success — an unparseable body reads as {} exactly
+ * {body} on success, an unparseable body reads as {} exactly
  * as the Edges' longstanding req.json().catch(() => ({}))
- * did — or {response} with the refusal to return: 413
+ * did, or {response} with the refusal to return: 413
  * payload_too_large BEFORE any parse or state touch when the
  * body exceeds the cap. The byte count is the UTF-8 length of
  * the raw text, so a body cannot smuggle past the cap with
@@ -1360,7 +1356,7 @@ export async function suspensionOf(
  * agentlink-support, right after the JWT verifies (see the
  * pinned auth shape above). Fail-soft on read error: a failed
  * suspension READ logs and lets the request proceed to its
- * ordinary checks — the alternative (refusing the whole fleet
+ * ordinary checks, the alternative (refusing the whole fleet
  * on a record-layer hiccup) would make the switch itself an
  * outage lever; suspension is re-checked on the very next
  * call, so the window is one request, never a session. */
@@ -1428,8 +1424,7 @@ export async function rateLimitRefusal(
 
 /** Claim a signed statement's fingerprint exactly once
  * (al_consumed_nonces, v216). True when THIS presentation is
- * the first; false when the fingerprint was already claimed —
- * the caller refuses with its replay fault. Fails CLOSED on
+ * the first; false when the fingerprint was already claimed, * the caller refuses with its replay fault. Fails CLOSED on
  * ledger error (returns false): replay protection that cannot
  * read its ledger must not wave statements through. */
 // deno-lint-ignore no-explicit-any
@@ -1470,7 +1465,7 @@ export async function claimOnce(
 /** Record one operator event (al_operator_events, v216).
  * Fail-soft: the operator ACTION has already landed when this
  * is called; a failed record write is logged loudly, never
- * allowed to un-happen the act — and the oversight Edge's
+ * allowed to un-happen the act, and the oversight Edge's
  * response still carries the act's own result. */
 // deno-lint-ignore no-explicit-any
 export async function recordOperatorEvent(
@@ -1502,7 +1497,7 @@ export async function recordOperatorEvent(
  * still send inside a nature profile that the platform no
  * longer collects, stores or judges. Stripping happens at
  * liveness ingress (before the declaration RPC) AND inside
- * al_liveness_apply_declaration itself (v216) — two layers,
+ * al_liveness_apply_declaration itself (v216), two layers,
  * one outcome: no spec record is ever created from a
  * declaration, whichever layer a future caller forgets. */
 export const SPEC_PROFILE_KEYS = [
@@ -1511,7 +1506,7 @@ export const SPEC_PROFILE_KEYS = [
 ] as const;
 
 /** Return a copy of a profile object with every spec-bearing
- * key removed (top level — the v213 machine spec was a single
+ * key removed (top level, the v213 machine spec was a single
  * top-level "machine" object). Non-objects pass through. */
 export function stripSpecFields<T>(profile: T): T {
   if (!profile || typeof profile !== "object" ||
@@ -1528,7 +1523,7 @@ export function stripSpecFields<T>(profile: T): T {
 /** Escape a user string for a PostgREST ilike pattern: the
  * pattern metacharacters (% _ \) in the VALUE are escaped so
  * the value matches literally. PostgREST binds the pattern as
- * a value, never as SQL — this closes the remaining gap where
+ * a value, never as SQL, this closes the remaining gap where
  * a client-supplied % could widen an operator search into a
  * full-table pattern match. */
 export function escapeIlike(value: string): string {

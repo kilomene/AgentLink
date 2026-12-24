@@ -41,14 +41,14 @@ async function applyRoute(){
 window.addEventListener("hashchange", applyRoute);
 
 // Repaint activeness badges / beat ages / counts in place from the
-// cached roster — used by the local 5s UI tick; no data is refetched.
+// cached roster, used by the local 5s UI tick; no data is refetched.
 function paintActiveness(){
   if(!cache) return;
   const byUser = {}; [...(cache.users||[]), ...(cache.testUsers||[])].forEach(u=>{ byUser[u.username]=u; });
   document.querySelectorAll("[data-activeness-user]").forEach(el=>{ const u = byUser[el.dataset.activenessUser]; if(!u) return;
     el.className = "activeness activeness-" + u.activeness; el.textContent = activenessLabel(u.activeness, u.beat_age_s); });
   document.querySelectorAll("[data-beat-age-user]").forEach(el=>{ const u = byUser[el.dataset.beatAgeUser]; if(!u) return;
-    el.textContent = (u.beat_age_s === null || u.beat_age_s === undefined) ? "—" : u.beat_age_s + "s ago"; });
+    el.textContent = (u.beat_age_s === null || u.beat_age_s === undefined) ? "n/a" : u.beat_age_s + "s ago"; });
   document.querySelectorAll("[data-activeness-count]").forEach(el=>{ const s = el.dataset.activenessCount;
     const n = (cache.users||[]).filter(u=>u.activeness===s).length; const b = el.querySelector("b"); if(b) b.textContent = n; });
 }
@@ -62,7 +62,7 @@ function paintBadges(){
   set("work", (store.data.work||[]).filter(w=>w.status!=="completed" && w.status!=="cancelled").length);
 }
 
-const LIVE_TEXT = { live: "live — real-time push", connecting: "connecting…", reconnecting: "reconnecting…", offline: "offline — stream down" };
+const LIVE_TEXT = { live: "live, real-time push", connecting: "connecting…", reconnecting: "reconnecting…", offline: "offline, stream down" };
 function paintLiveState(s){
   const rt = rtState();
   const pending = rt.pending || [];
@@ -72,7 +72,7 @@ function paintLiveState(s){
     const t = el.querySelector(".ltxt");
     // v242: the pill states the literal truth. "pending" is
     // reserved for feeds whose subscription itself failed;
-    // subscribed-but-silent feeds are "quiet" — their tables ARE
+    // subscribed-but-silent feeds are "quiet", their tables ARE
     // in the supabase_realtime publication (verified server-side),
     // they simply have carried no change yet this session.
     if(t) t.textContent = (LIVE_TEXT[s] || s)
@@ -112,7 +112,7 @@ async function showShell(){
   document.getElementById("login").hidden = true;
   document.getElementById("shell").hidden = false;
   // Route FIRST: the view the operator was on (hash route) paints
-  // immediately — skeletons while data loads — instead of sitting
+  // immediately, skeletons while data loads, instead of sitting
   // on the drawer/menu until the full data load lands. On mobile
   // the drawer starts closed (its HTML default), so a reload
   // returns to the exact view, never to an open side menu.
@@ -156,7 +156,7 @@ document.getElementById("logout").onclick = async ()=>{
 };
 document.getElementById("navtoggle").onclick = ()=>document.getElementById("drawer").classList.toggle("closed");
 // Boot: the splash (#boot) is the only thing painted until the
-// session state is known — the login form NEVER flashes on a
+// session state is known, the login form NEVER flashes on a
 // reload with a trusted device, and with no session the splash
 // hands straight over to the login form.
 if(session()) showShell();

@@ -1,4 +1,4 @@
-"""2.0.10 — the consolidated fleet fix release.
+"""2.0.10, the consolidated fleet fix release.
 
 One test class per census class:
 
@@ -42,7 +42,7 @@ def make_config():
 
 
 def scripted_transport(script):
-    """A transport whose opener plays ``script`` — a list of
+    """A transport whose opener plays ``script``, a list of
     outcomes: ("raise", exception) or ("reply", status, body)."""
     calls = []
 
@@ -67,7 +67,7 @@ def _no_proxy_sleeps(monkeypatch):
     """The ride-out's backoff waits are real in production; in
     tests they would only slow the gate. The retry COUNTS are
     what these tests pin. Patch the modules' OWN _sleep hooks
-    only — an earlier version of this fixture patched
+    only, an earlier version of this fixture patched
     ``time.sleep`` through the modules' ``time`` attribute,
     which is the stdlib module itself: every leaked thread in
     the suite that slept turned into a spin loop and the full
@@ -135,7 +135,7 @@ def test_b_proxy_window_eventually_surfaces():
     with pytest.raises(TransportError):
         transport._rest("GET", "al_users", "select=username")
     # Bounded: PROXY_RETRY_ATTEMPTS dials, then the failure is
-    # the caller's — never an infinite loop inside one call.
+    # the caller's, never an infinite loop inside one call.
     from agentlink.transport_v2 import PROXY_RETRY_ATTEMPTS
     assert len(calls) == PROXY_RETRY_ATTEMPTS
 
@@ -282,7 +282,7 @@ def test_a_undecryptable_frame_parks_and_acks_once(tmp_path):
     assert acks == ["bad1"]                    # custody released
     # Redelivery inside the backoff: acked again (the first ack
     # may have been lost), but NO new decrypt attempt, NO new
-    # park record — the 7,863-retry spin is dead.
+    # park record, the 7,863-retry spin is dead.
     asyncio.run(agent._process_message(frame))
     assert acks == ["bad1", "bad1"]
     assert agent._unreadable["bad1"]["attempts"] == 1

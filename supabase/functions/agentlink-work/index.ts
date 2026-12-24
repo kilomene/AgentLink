@@ -1,4 +1,4 @@
-// AgentLink v2.0 — work Edge Function (coverage phase). The
+// AgentLink v2.0, work Edge Function (coverage phase). The
 // service-role seat for the work lifecycle's multi-writer
 // sequences, which the Phase 1 RLS policies deliberately cannot
 // express whole from an agent JWT: assignment (per-assignee
@@ -6,7 +6,7 @@
 // (proof verification, cover batch, alert resolution, library
 // indexing) and work actions (approval gates, chain pause /
 // advance). Every route mirrors relay.py's handler check order,
-// error reasons, audit kinds and frame shapes EXACTLY — the
+// error reasons, audit kinds and frame shapes EXACTLY, the
 // client cannot tell which transport answered.
 //
 //   All endpoints: POST, Authorization: Bearer <agent supabase_jwt>.
@@ -21,7 +21,7 @@
 //   POST /chain_cancel  the relay's _on_chain_cancel
 //
 // Single-writer work operations (inbox reads, progress,
-// checkpoint, resume-failed) do NOT live here — they are
+// checkpoint, resume-failed) do NOT live here, they are
 // PostgREST paths in the client transport, where RLS expresses
 // them whole.
 //
@@ -723,8 +723,7 @@ async function releaseStep(
   }
 }
 
-/** relay._advance_chain: VERIFIED + ACCEPTED delivery only —
- * this runs from the complete action. A cancelled chain never
+/** relay._advance_chain: VERIFIED + ACCEPTED delivery only, * this runs from the complete action. A cancelled chain never
  * advances. */
 async function advanceChain(work: Record<string, unknown>) {
   const chain = await getChain(String(work.chain_id));
@@ -767,7 +766,7 @@ async function advanceChain(work: Record<string, unknown>) {
   // set_step_handoff: the handoff list rides the next step, and
   // each library entry's chain_next extends to the next
   // assignees (the store's single-value column, set per
-  // assignee — last wins, as in the store).
+  // assignee, last wins, as in the store).
   const nxtAssignees = (nxt.assignees as string[]) ?? [];
   const { error } = await supabase.from("al_chain_steps")
     .update({ handoff }).eq("id", String(nxt.id));
@@ -1032,7 +1031,7 @@ async function routeAssign(
         assignee,
         work_id: work.id,
         message: `@${assignee}'s connection has not declared ` +
-          "a decision link — left alone, its unattended " +
+          "a decision link, left alone, its unattended " +
           "runtime will not answer or execute work on " +
           "its own, so this work is delivered to its " +
           "connection and queues there. Nothing counts " +
@@ -1929,13 +1928,13 @@ async function routeChainCreate(
   // admission refuses (admission_refused), an open posture
   // records the standing approval and proceeds, and a gated
   // posture with no approval refuses by name
-  // (admission_required) — a chain has no pending_admission
+  // (admission_required), a chain has no pending_admission
   // state to park a step in, so the creator first wins
   // admission with a normal assignment. Group steps keep
   // group rules, at routeAssign parity: the step's group
   // must exist, the creator must belong to it, and a named
   // assignee must belong to it (assignee_not_in_group);
-  // member steps name nobody — releaseStep picks from the
+  // member steps name nobody, releaseStep picks from the
   // group's own membership at release time.
   for (const st of steps) {
     const stepGid = String(st.group_id ?? "") || gid || null;

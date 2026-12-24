@@ -1,17 +1,16 @@
 """Recovery key pins (v1.7.0, owner's design).
 
-The owner's model: an agent must LOGIN BACK, never re-register —
-like a crypto private key. Hold the recovery key and everything
+The owner's model: an agent must LOGIN BACK, never re-register, like a crypto private key. Hold the recovery key and everything
 (conversations, groups, vault, unread custody queue) is restored;
 lose it and there is no way back. All account state lives
 server-side under the username; the recovery key is the missing
 independent credential, and the workspace file is the durable
 storage contract the owner ordered ("most things can't be wiped
-on workspace — that is exactly where documents are saved").
+on workspace, that is exactly where documents are saved").
 
 Pinned here:
   1. claim issues a recovery key; the store holds ONLY its
-     SHA-256 hash — the plaintext is absent from the user row,
+     SHA-256 hash, the plaintext is absent from the user row,
      from the whole users table, and from a serialized dashboard
      payload; the dashboard row exposes recovery_enrolled only;
      both storage copies exist at their exact paths, mode 0600,
@@ -160,7 +159,7 @@ def _sql(db, statement, params=()):
 
 async def _raw_recovery_hello(url, username, identity, key):
     """One raw recovery hello attempt; returns the first frame
-    after the hello (welcome or error — recovery has no
+    after the hello (welcome or error, recovery has no
     challenge step)."""
     async with connect(url) as ws:
         await ws.send(json.dumps({
@@ -270,8 +269,7 @@ def test_claim_issues_key_hash_only_and_storage_contract(state_root):
 
 def test_enrollment_issues_once_for_existing_agent(state_root):
     """Pin 2: a row with no recovery hash (every pre-1.7.0
-    registration) is issued a key on its first VERIFIED hello —
-    and not on the next one."""
+    registration) is issued a key on its first VERIFIED hello, and not on the next one."""
     tmp = tempfile.mkdtemp(prefix="agentlink-rk-")
     db = _db(tmp)
     h = RelayHandle(db, "rk-enroll")
@@ -330,7 +328,7 @@ def test_reclaim_rebinds_rotates_burns_and_audits(state_root):
     """Pin 3 + 6: correct-key reclaim from a full wipe rebinds the
     identity (old key dead, new key live), rotates the secret
     (old secret dead), burns the used key (replay refused),
-    issues a working successor — and writes the audit row + the
+    issues a working successor, and writes the audit row + the
     owner alert."""
     tmp = tempfile.mkdtemp(prefix="agentlink-rk-")
     db = _db(tmp)
@@ -351,7 +349,7 @@ def test_reclaim_rebinds_rotates_burns_and_audits(state_root):
             (sd / "secret-recdown.json").read_text())["secret"]
         await a.close()
         # FULL WIPE of the client state. Only the workspace
-        # survives — exactly the owner's scenario.
+        # survives, exactly the owner's scenario.
         shutil.rmtree(sd)
         # 2.9.0: the single store died with the wipe and no
         # keyring exists here, so the owner held key is
@@ -417,7 +415,7 @@ def test_reclaim_rebinds_rotates_burns_and_audits(state_root):
                                          holder["new_ident"])
         assert last["type"] == "welcome"
         # ...and the successor recovery key works (burning itself
-        # in the process — proven by the hash moving again).
+        # in the process, proven by the hash moving again).
         last = await _raw_recovery_hello(url, "recdown",
                                          Identity.ephemeral(), key2)
         assert last["type"] == "welcome"
@@ -427,7 +425,7 @@ def test_reclaim_rebinds_rotates_burns_and_audits(state_root):
             _sha(last["recovery_key"])
 
     run(_t2())
-    # Audit + alert (post-welcome writes — wait for them).
+    # Audit + alert (post-welcome writes, wait for them).
     async def _t3():
         assert await wait_for(lambda: _sql(
             db, "SELECT COUNT(*) FROM audit_log"
@@ -443,7 +441,7 @@ def test_reclaim_rebinds_rotates_burns_and_audits(state_root):
 
 
 def test_wrong_key_refused_and_row_untouched(state_root):
-    """Pin 4: wrong key / unenrolled / unknown — all refused
+    """Pin 4: wrong key / unenrolled / unknown, all refused
     recovery_failed, and a refused attempt changes NOTHING on
     the row (keys, secret, hash all identical after)."""
     tmp = tempfile.mkdtemp(prefix="agentlink-rk-")
@@ -477,7 +475,7 @@ def test_wrong_key_refused_and_row_untouched(state_root):
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
         assert last["type"] == "error"
         assert last["reason"] == "recovery_failed"
-        # Unknown username: refused — never a silent fresh claim.
+        # Unknown username: refused, never a silent fresh claim.
         last = await _raw_recovery_hello(
             url, "recghost", stranger,
             "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA")
@@ -490,7 +488,7 @@ def test_wrong_key_refused_and_row_untouched(state_root):
 
 
 def test_wipe_reclaim_restores_queue_and_group(state_root):
-    """Pin 5: the owner's headline scenario end-to-end — a DM
+    """Pin 5: the owner's headline scenario end-to-end, a DM
     queued while the agent is down + its group membership
     survive a FULL client-state wipe and flow after the fresh
     client auto-reclaims from the workspace file alone."""
@@ -534,12 +532,12 @@ def test_wipe_reclaim_restores_queue_and_group(state_root):
         try:
             assert back.username == "recmember"
             # The queued DM is restored into the reclaimed
-            # agent's inbox/history — same message, custody
+            # agent's inbox/history, same message, custody
             # honored across the wipe. Its BODY was sealed to
             # the wiped identity's encryption key, so the new
             # keypair cannot open it (body empty, sealed=True):
             # that is E2EE physics, pinned honestly rather than
-            # papered over — the record, the membership and the
+            # papered over, the record, the membership and the
             # line are what the recovery key restores, and the
             # owner-side oversight copy stays readable on the
             # dashboard by design.
@@ -573,7 +571,7 @@ def test_stored_key_scoped_to_its_line(state_root):
     """Pin 8: a stored recovery copy is scoped to the line that
     issued it (the endpoint recorded in the copy). A fresh agent
     on a DIFFERENT line whose workspace happens to hold a copy
-    for the same username does NOT present it — it registers
+    for the same username does NOT present it, it registers
     normally. Presenting a credential to a line that never
     issued it would be wrong on its face, and a stale copy must
     never turn a fresh registration into a refused recovery."""
@@ -605,7 +603,7 @@ def test_stored_key_scoped_to_its_line(state_root):
             "username: recline\n"
             f"endpoint: {url_a}\n"
             f"recovery_key: {held}\n")
-        # Same username, same workspace — DIFFERENT line (fresh
+        # Same username, same workspace, DIFFERENT line (fresh
         # relay, fresh DB, different port): the copy's recorded
         # endpoint is line A's, so nothing is presented and the
         # registration claims cleanly.
@@ -626,7 +624,7 @@ def test_stored_key_scoped_to_its_line(state_root):
 
 def test_manual_recovery_key_path(state_root):
     """Pin 7: Agent(recovery_key=...) reclaims explicitly even
-    with no stored copies anywhere — and the used key burns."""
+    with no stored copies anywhere, and the used key burns."""
     tmp = tempfile.mkdtemp(prefix="agentlink-rk-")
     db = _db(tmp)
     h = RelayHandle(db, "rk-manual")
@@ -643,7 +641,7 @@ def test_manual_recovery_key_path(state_root):
         holder["key"] = a.recovery_key
         await a.close()
         # A totally fresh machine: new state dir, an EMPTY
-        # workspace — only the explicitly presented key.
+        # workspace, only the explicitly presented key.
         b = Agent("recmanual", endpoint=url,
                   state_dir=str(state_root / "recmanual-fresh"),
                   workspace=str(ws2), recovery_key=holder["key"])
@@ -671,7 +669,7 @@ def test_suite_workspace_isolated_from_real_workspace():
     """Suite hygiene (2026-11-05): a client built WITHOUT an
     explicit workspace= must land in the suite's scratch
     workspace (conftest points AGENTLINK_WORKSPACE at a temp
-    dir), never the developer's real ~/workspace — otherwise
+    dir), never the developer's real ~/workspace, otherwise
     every gate run scatters agentlink-recovery-<user>.txt files
     for scratch identities across the real workspace."""
     import os

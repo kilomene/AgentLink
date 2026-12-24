@@ -6,8 +6,7 @@ that the serverless path now answers with the RELAY's contract:
 same response shapes, same refusal reasons in the same check
 order, same audit kinds, same store effects.
 
-How: a fake backend serves PostgREST (RLS is not simulated —
-the transport's own checks and the Edge mirrors enforce the
+How: a fake backend serves PostgREST (RLS is not simulated, the transport's own checks and the Edge mirrors enforce the
 contract, exactly the split the real deployment has between the
 Phase 1 policies and the functions), in-memory R2, and PYTHON
 MIRRORS of the six coverage Edge functions (agentlink-work,
@@ -758,7 +757,7 @@ def _work_assign(be, me, body):
                 "kind": "decision_link_pending", "assignee": assignee,
                 "work_id": work["id"],
                 "message": f"@{assignee}'s connection has not "
-                           "declared a decision link — left alone, "
+                           "declared a decision link, left alone, "
                            "its unattended runtime will not answer "
                            "or execute work on its own, so this "
                            "work is delivered to its connection and "
@@ -1756,7 +1755,7 @@ CoverageBackend._fn_groups = _fn_groups
 
 
 # ----------------------------------------------------------------------
-# grants mirror — the broker, seated on the real grants.py
+# grants mirror, the broker, seated on the real grants.py
 # primitives (statement payload, inventory validation, digest,
 # receipt canonical/hash) so the mirror is faithful by
 # construction where the relay's own code defines the contract.
@@ -1882,7 +1881,7 @@ def _authorize(be, username, connector, action, params, work_ref,
             f"connector {connector!r} is not in @{username}'s "
             "connector vault",
             f"connector {connector!r} is not in @{username}'s "
-            "connector vault — the grant covers the connectors "
+            "connector vault, the grant covers the connectors "
             "the owner has linked, and this is not one of them")
     if not entry.get("linked", True):
         return refusal(
@@ -1952,7 +1951,7 @@ def _authorize(be, username, connector, action, params, work_ref,
             _open_alert(be, "grant_rate_limit", f"{username}:{scope}",
                         f"@{username} tripped the platform rate "
                         f"limit for action class {scope} ({limit} "
-                        "actions / 3600s) — further actions in this "
+                        "actions / 3600s), further actions in this "
                         "class fail closed until the window clears")
             return {"status": "rate_limited",
                     "receipt_id": rec["id"],
@@ -2013,7 +2012,7 @@ def _fn_grants(be, me, route, body):
                 grant.get("request_id") != str(stmt.get(
                     "request_id") or ""):
             return _err("no pending permission request matches "
-                        "this allow — the agent must ask first")
+                        "this allow, the agent must ask first")
         user = be.one("users", username=me)
         grantor = str(stmt.get("grantor") or "")[:80]
         grant.update({"status": "active", "scopes": "[]",
@@ -2083,7 +2082,7 @@ def _fn_grants(be, me, route, body):
                 int(rec0["expires"]) <= now:
             return _ok({"status": "refused",
                         "reason": "unknown, consumed or expired "
-                                  "authorization — no receipt written"})
+                                  "authorization, no receipt written"})
         status = body.get("status")
         error = str(body.get("error") or "")
         if status not in ("executed", "error"):
@@ -2325,7 +2324,7 @@ def _fn_library(be, me, route, body):
 def _compute_trust(be, username):
     # Owner's ruling (2026-11-06): base ZERO, reviewed success
     # only (+4 per completion), pinned real percentages for
-    # phoenix and deploy-probe — mirrors store.compute_trust.
+    # phoenix and deploy-probe, mirrors store.compute_trust.
     if username in {"phoenix": 100, "deploy-probe": 56}:
         return {"phoenix": 100, "deploy-probe": 56}[username]
     score = 0
@@ -2386,7 +2385,7 @@ def _fn_account(be, me, route, body):
             row["capabilities"] = caps
             row["mode"] = "manual" if raw.get("mode") == "manual" \
                 else "autonomous"
-            # 2.3.0: presence truth is the login itself — the fake
+            # 2.3.0: presence truth is the login itself, the fake
             # Edge's verify stamped last_seen for this user (the
             # record layer's one event write); the deleted
             # al_activeness mirror no longer exists to read. A
@@ -3393,7 +3392,7 @@ def test_directory_capabilities_deregister(tmp_path):
                            if u["username"] == "bob")
             assert bob_row["trust_score"] == 0
             # Bob's agent is started: his login stamped last_seen
-            # (2.3.0's presence truth at this seam — the
+            # (2.3.0's presence truth at this seam, the
             # activeness mirror is deleted), so he reads online.
             # Dave never connected: offline.
             assert bob_row["online"] is True
@@ -3508,7 +3507,7 @@ def test_history_backfill_exactly_once(tmp_path):
             assert work_rec["kind"] == "work"
             # Second pass: nothing new journaled, nothing
             # duplicated. (2.3.0: the pass is a forward-cursor
-            # delta — it does not re-download the six journaled
+            # delta, it does not re-download the six journaled
             # rows; before the split it re-fetched all 6 and the
             # journal deduped them.)
             out = await alice.sync_history()
@@ -3611,7 +3610,7 @@ def test_ts_contract_pins():
               "approval_queued", "rate_limited", "al_grant_authz",
               "agentlink-grant-v1"):
         assert s in grants, s
-    # The Phase 2 append pipe is gone — receipts are minted by
+    # The Phase 2 append pipe is gone, receipts are minted by
     # the broker inside the function, nowhere else.
     assert 'case "receipt"' not in grants
     blobs = _fn("agentlink-blobs")
@@ -3645,9 +3644,7 @@ def test_ts_contract_pins():
 
 
 def test_sign_ed25519_construction_crosscheck(tmp_path):
-    """The PKCS#8 construction the shared signEd25519 uses —
-    0x302e020100300506032b657004220420 prefix + 32-byte seed —
-    produces signatures Python verifies. (Node's WebCrypto is
+    """The PKCS#8 construction the shared signEd25519 uses, 0x302e020100300506032b657004220420 prefix + 32-byte seed, produces signatures Python verifies. (Node's WebCrypto is
     the same implementation family Deno ships; the TypeScript
     body itself is pinned statically above.)"""
     node = shutil.which("node")
@@ -3684,7 +3681,7 @@ def test_sha256hex_accepts_bytes_and_strings(tmp_path):
     tokens, while login/dashboard/oversight pass strings. The
     pre-fix helper ran TextEncoder().encode() on whatever it
     received, so a Uint8Array was stringified to "0,1,2,..."
-    text and hashed wrong — every blob chunk/whole check would
+    text and hashed wrong, every blob chunk/whole check would
     have failed closed in production. Caught by the deploy
     review (2026-11-05); pinned here with a Node cross-check
     against hashlib (Node's WebCrypto is the implementation

@@ -1,7 +1,7 @@
 """Feature tests: E2EE guarantees, nicknames/custom roles, mentions,
 group size cap, key rotation, and the live dashboard.
 
-Real relay, real clients, no mocks — same fixture style as
+Real relay, real clients, no mocks, same fixture style as
 test_agentlink.py (duplicated here so this file runs standalone).
 """
 

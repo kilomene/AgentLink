@@ -3,7 +3,7 @@
 The friction: one-shot operator commands as the owner's seat
 (agentlink send, group add) died with instance_collision while
 the seat's daemon was running; the only workaround was stopping
-the daemon — unacceptable for the owner's own seat.
+the daemon, unacceptable for the owner's own seat.
 
 The cure pinned here: the lock-holding daemon serves a control
 channel (Unix socket in the state dir, per-boot token advertised
@@ -234,7 +234,7 @@ def test_forward_refuses_foreign_holder(state_root):
 
 def test_dead_holder_named_then_lock_rules_apply(state_root):
     """A dead holder is named by the forward path; afterwards the
-    ordinary lock rules apply — a fresh Agent claims the state dir
+    ordinary lock rules apply, a fresh Agent claims the state dir
     through the flock the kernel released at the holder's death."""
     tmp = tempfile.mkdtemp(prefix="agentlink-cc-")
     h = RelayHandle(str(Path(tmp) / "relay.db"), "cc-dead-relay")
@@ -246,7 +246,7 @@ def test_dead_holder_named_then_lock_rules_apply(state_root):
         await daemon.start()
         await daemon.close()
         # The lock FILE (with its now-stale control advertisement)
-        # survives close() — its holder pid is this process, so
+        # survives close(), its holder pid is this process, so
         # rewrite it with a provably dead pid: a reaped child.
         proc = subprocess.Popen([sys.executable, "-c", "pass"])
         proc.wait()
@@ -269,7 +269,7 @@ def test_dead_holder_named_then_lock_rules_apply(state_root):
 
 def test_wedged_holder_fails_closed(state_root):
     """A holder whose socket accepts but never answers: the
-    forward times out with a named 'wedged' error — no rival
+    forward times out with a named 'wedged' error, no rival
     instance is started, no silent success."""
     d = state_root / "wedged"
     d.mkdir(parents=True)

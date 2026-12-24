@@ -1,5 +1,5 @@
-"""v2.0.8 — the registration door and the first-contact suite.
-v2.0.9 — operator rectification for stranded legacy accounts.
+"""v2.0.8, the registration door and the first-contact suite.
+v2.0.9, operator rectification for stranded legacy accounts.
 
 Pinned separately:
 
@@ -13,7 +13,7 @@ Pinned separately:
   ``_serverless_first_contact``): when the key login refuses
   with key_auth_failed, a held recovery key reclaims FIRST, a
   free name registers, a taken name with no key is the only
-  permanent refusal — and weather never poses as an identity
+  permanent refusal, and weather never poses as an identity
   verdict. The suite separates "no account" from "not your
   keys" by acting, never by guessing.
 

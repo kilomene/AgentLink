@@ -10,7 +10,7 @@ Two structural fixes carried over from the production cutover:
 (b) The client's hello/welcome wait is bounded (HELLO_TIMEOUT_SECONDS):
     a hello landing in a bad egress window times out, closes, and the
     unlimited retry loop tries again until a hello lands in a good
-    window — no service restart needed to recover.
+    window, no service restart needed to recover.
 """
 
 from __future__ import annotations
@@ -242,7 +242,7 @@ def test_hello_timeout_then_retry_connects(state_root, monkeypatch):
                       state_dir=str(state_root / "patient"))
 
         # 1) A direct start() against the silent server must fail
-        #    FAST with a retryable ConnectionError — not hang, and not
+        #    FAST with a retryable ConnectionError, not hang, and not
         #    a terminal RegistrationFailed.
         t0 = time.monotonic()
         with pytest.raises(ConnectionError):
@@ -251,7 +251,7 @@ def test_hello_timeout_then_retry_connects(state_root, monkeypatch):
 
         # 2) run() keeps retrying on its own; when the window clears
         #    (a real relay takes over the port) the SAME client process
-        #    connects — no restart, no outside help.
+        #    connects, no restart, no outside help.
         run_task = asyncio.create_task(agent.run(reconnect_delay=0.5))
         relay = None
         try:

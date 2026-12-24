@@ -1,9 +1,9 @@
-// agentlink-webhooks — signed webhooks, enrolment and delivery
+// agentlink-webhooks, signed webhooks, enrolment and delivery
 // (AgentLink 2.7.0, Advancement Programme Phase 3, SPEC v270
 // Phase 3).
 //
 // Routes (own method routing, like agentlink-cards):
-//   POST set     — enrol or update {url, events} under the
+//   POST set, enrol or update {url, events} under the
 //                  agent's own session. The URL must be https
 //                  and must not resolve to a private or
 //                  loopback address (checked at enrolment and
@@ -12,19 +12,19 @@
 //                  bytes), returned exactly once in this
 //                  response, and stored only as secret_enc
 //                  (AES-GCM under AGENTLINK_WEBHOOK_SIGNING_KEY).
-//   POST show    — the caller's enrolment facts (never the
+//   POST show, the caller's enrolment facts (never the
 //                  secret), plus min_poll_seconds for the long
 //                  poll fallback discipline.
-//   POST test    — send the signed test event now; answers
+//   POST test, send the signed test event now; answers
 //                  with the receiver's status code.
-//   POST disable — enabled=false. Deliveries stop; the
+//   POST disable, enabled=false. Deliveries stop; the
 //                  enrolment row (and its secret) remain so a
 //                  later set re-enables without rotation.
-//   POST rotate  — a new secret, returned once; deliveries
+//   POST rotate, a new secret, returned once; deliveries
 //                  sign with it from the next attempt. The
 //                  receiver side accepts the old secret for a
 //                  24h overlap (agentlink/webhook.py).
-//   POST deliver — INTERNAL (doorbell secret): the pg_cron
+//   POST deliver, INTERNAL (doorbell secret): the pg_cron
 //                  tick's target. Claims at most 50 due
 //                  deliveries and attempts each with a 5s
 //                  timeout. Payloads are metadata only, capped

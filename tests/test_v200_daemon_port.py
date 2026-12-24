@@ -20,14 +20,14 @@ it):
   lookup -> send_dm custody row).
 * Read receipts route through the transport's mark_read.
 * (Coverage phase) the full request surface has serverless
-  paths — work_inbox answers here; the room/voice types remain
+  paths, work_inbox answers here; the room/voice types remain
   the named fail-closed exception, and `servers` answers its
   deliberate empty mesh. The per-type contracts live in
   test_v200_coverage.py.
 * close() tears the session down: supervision stopped, logout
   (offline presence) written.
 * Version: the package is 2.0.0 and update-manifest.json offers
-  2.0.0 — regenerated at the owner's direct release order
+  2.0.0, regenerated at the owner's direct release order
   (2026-11-05) so the fleet can auto-update into this tree.
 """
 
@@ -122,7 +122,7 @@ class FakeBackend:
 
     def _rpc(self, url, body):
         # Database functions (migration v207): al_attach_oversight
-        # with its real semantics — fill the oversight column only
+        # with its real semantics, fill the oversight column only
         # while the row carries none.
         fn = url.rsplit("/", 1)[-1]
         params = json.loads(body or b"{}")
@@ -502,7 +502,7 @@ def test_daemon_start_supervision_delivery_and_close(tmp_path):
         # no peer servers exist in serverless mode.
         assert await agent.servers() == []
         # The room/voice signalling types still fail CLOSED, by
-        # name — the voice leg is parked by the owner's ruling.
+        # name, the voice leg is parked by the owner's ruling.
         with pytest.raises(RequestFailed) as ei:
             await agent._request({"type": "room_open"})
         assert ei.value.reason == "serverless_unsupported"
@@ -515,7 +515,7 @@ def test_daemon_start_supervision_delivery_and_close(tmp_path):
         await agent.close()
         await asyncio.wait_for(serve_task, timeout=10)
         # Teardown (2.3.0): logout wrote the offline presence to
-        # Firebase — and NOTHING to the record layer's activeness
+        # Firebase, and NOTHING to the record layer's activeness
         # table (the mirror is deleted).
         assert doorbell.cleared == ["alice"]
         assert doorbell.heartbeat_stopped is True
@@ -528,8 +528,7 @@ def test_daemon_start_supervision_delivery_and_close(tmp_path):
 def test_signal_fetch_failure_logs_one_warning_no_traceback(
         tmp_path, caplog):
     # 2.0.6 soak catch (2026-11-06): a transient custody-fetch
-    # failure on the signal path is the designed degradation —
-    # slow-sync retries within the minute — but _on_v2_signal
+    # failure on the signal path is the designed degradation, # slow-sync retries within the minute, but _on_v2_signal
     # logged it with log.exception, stamping a crash-shaped
     # traceback on a self-healing event and failing the soak's
     # stderr watch while the daemon delivered on around it. The
@@ -653,7 +652,7 @@ def test_serverless_login_never_replaces_local_oversight_key(tmp_path):
 def test_receiver_rectifies_unwrapped_dm_live(tmp_path):
     # 2.0.6 (owner order: no "sealed" on the dashboard): a DM from
     # an old client carries no oversight wrap. The receiving agent
-    # — which decrypts it legitimately — computes the sender's
+    #, which decrypts it legitimately, computes the sender's
     # content wrap itself and attaches it to the audit row through
     # the pinned database function.
     oversight_id = Identity.ephemeral()
@@ -753,7 +752,7 @@ def test_receiver_rectifies_identity_sealed_group_message(tmp_path):
     # 2.0.7 (the Nova family drill defect, found live 2026-11-06):
     # a sender whose client mis-seals GROUP traffic to a member's
     # identity key instead of the room key. The member can still
-    # read it — via the identity fallback — and the rectification
+    # read it, via the identity fallback, and the rectification
     # wraps the CONTENT (a room-key wrap would open nothing: the
     # envelope was never sealed under the room key).
     oversight_id = Identity.ephemeral()
@@ -881,8 +880,8 @@ def test_history_backfill_rectifies_unwrapped_rows(tmp_path):
 
 def test_unwrap_failure_asks_admins_for_reissue(tmp_path):
     # 2.0.6 key self-heal (swift-otter-7's Nova family defect): a
-    # member whose stored wrap no longer unwraps — its identity
-    # rotated after the wrap was sealed — asks the room's admins
+    # member whose stored wrap no longer unwraps, its identity
+    # rotated after the wrap was sealed, asks the room's admins
     # to re-issue the wrap against its CURRENT directory key,
     # instead of sitting on unreadable history forever.
     backend = FakeBackend()
@@ -974,8 +973,7 @@ def test_version_230_and_manifest_offers_230():
     assert "agentlink/doorbell.py" in manifest["files"]
     assert "agentlink/transport_v2.py" in manifest["files"]
     assert "agentlink/retry.py" in manifest["files"]  # new in 2.3.0
-    # 2.0.11: the retired relay era no longer ships to installs —
-    # relay.py/dashboard.py stay in the source tree (the suite's
+    # 2.0.11: the retired relay era no longer ships to installs, # relay.py/dashboard.py stay in the source tree (the suite's
     # local-relay harness imports them) but are NOT distributed;
     # the mirror-purge + first-boot clean remove leftover copies
     # from agent installs.
@@ -1026,7 +1024,7 @@ def test_login_refusal_classification_405_retries_401_key_auth_final(
     monkeypatch.setattr(transport, "login", refuse_key)
 
     # 2.0.8 refinement: key_auth_failed first runs the
-    # first-contact suite — a FREE name would register and a held
+    # first-contact suite, a FREE name would register and a held
     # recovery key would reclaim. Here the name is taken and no
     # key is held, so the suite exhausts and the refusal stands
     # as the permanent identity verdict it always was.

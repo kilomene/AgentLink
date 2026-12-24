@@ -28,18 +28,18 @@ export async function render(root, ctx){
   states(root);
   let d; try{ d = await ctx.getData(); }catch(e){ return fail(root, e); }
   destroy();
-  root.innerHTML = '<div class="vhead"><h2>Connector Grants</h2><div class="vsub">The one-time admin permission — <b>oversight only</b>. The agent asks its own user, agent-side; the user allows it once, there. Nothing on this page can issue, revoke or approve. <b>Payment instruments are never in scope.</b></div></div>' +
+  root.innerHTML = '<div class="vhead"><h2>Connector Grants</h2><div class="vsub">The one-time admin permission, <b>oversight only</b>. The agent asks its own user, agent-side; the user allows it once, there. Nothing on this page can issue, revoke or approve. <b>Payment instruments are never in scope.</b></div></div>' +
     '<div class="card"><h3>Agent Grants &amp; Connector Linkage</h3><div class="linkage"></div></div>' +
-    '<div class="card"><h3>Red-Line Approvals — decided by each agent\'s owner (display only)</h3><div class="approvals"></div></div>' +
-    '<div class="card"><h3><span class="live-dot"></span> Grant Activity — signed receipts, live</h3><div class="receipts"></div></div>' +
-    '<div class="card"><h3>Grant Activity — Probe Tests</h3><div class="testreceipts"></div></div>';
+    '<div class="card"><h3>Red-Line Approvals, decided by each agent\'s owner (display only)</h3><div class="approvals"></div></div>' +
+    '<div class="card"><h3><span class="live-dot"></span> Grant Activity, signed receipts, live</h3><div class="receipts"></div></div>' +
+    '<div class="card"><h3>Grant Activity, Probe Tests</h3><div class="testreceipts"></div></div>';
   const paint = () => {
     const dd = ctx.store.data;
     root.querySelector(".linkage").innerHTML = table(
       [["Agent", r => "<b>@" + esc(r.username) + "</b>"], ["Permission", r => r.grant ? pill(r.grant.status, r.grant.status === "active" ? "green" : "amber") : pill("none", "grey")],
        ["Grantor", r => esc(r.grant ? (r.grant.granted_by || "") : "")], ["Granted", r => r.grant ? pt(r.grant.granted_at) : ""],
-       ["Connector vault", r => connNames(r.connectors).map(esc).join(", ") || "—"],
-       ["Derived capabilities", r => derived(r.connectors).map(c => pill(c, "blue")).join(" ") || "—"],
+       ["Connector vault", r => connNames(r.connectors).map(esc).join(", ") || "n/a"],
+       ["Derived capabilities", r => derived(r.connectors).map(c => pill(c, "blue")).join(" ") || "n/a"],
        ["Scopes", r => (parseJson(r.grant?.scopes, []) || []).map(esc).join(", ")]], dd.users);
     root.querySelector(".approvals").innerHTML = table(
       [["When", r => pt(r.ts)], ["Agent", r => "@" + esc(r.username)], ["Connector", r => esc(r.connector)], ["Action", r => esc(r.action)], ["Target", r => esc(r.target || "")],

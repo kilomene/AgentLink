@@ -2,7 +2,7 @@ import { esc, pt, ptime, table, states, fail, pill } from "../util.js";
 import { auditCatOf as catOf } from "../data.js";
 
 // Alerts & Activity: fleet alerts (pushed live) and the full
-// transmission feed — who is sending what to whom, as it happens.
+// transmission feed, who is sending what to whom, as it happens.
 // Filters are client-side over the in-memory feed; new audit rows
 // stream in at the top without a refresh.
 let unsubs = [];
@@ -18,10 +18,10 @@ export async function render(root, ctx){
   let d; try{ d = await ctx.getData(); }catch(e){ return fail(root, e); }
   destroy();
   let cat = "all", query = "", shown = 120, alertFilter = "open";
-  root.innerHTML = '<div class="vhead"><h2>Alerts &amp; Activity</h2><div class="vsub">Fleet alerts and the full transmission feed — who is sending what to whom, as it happens. Everything on this page is pushed live; the newest event lands at the top the moment it commits.</div></div>' +
+  root.innerHTML = '<div class="vhead"><h2>Alerts &amp; Activity</h2><div class="vsub">Fleet alerts and the full transmission feed, who is sending what to whom, as it happens. Everything on this page is pushed live; the newest event lands at the top the moment it commits.</div></div>' +
     '<div class="card"><h3>Alerts</h3><div class="filters"><button class="chipbtn" data-af="open">Open</button><button class="chipbtn" data-af="resolved">Resolved</button><button class="chipbtn" data-af="all">All</button></div><div class="alerts"></div></div>' +
-    '<div class="card"><h3>Feed summary — loaded events by category</h3><div class="summary"></div></div>' +
-    '<div class="card"><h3><span class="live-dot"></span> Activity — who is transmitting to whom</h3>' +
+    '<div class="card"><h3>Feed summary, loaded events by category</h3><div class="summary"></div></div>' +
+    '<div class="card"><h3><span class="live-dot"></span> Activity, who is transmitting to whom</h3>' +
     '<div class="filters">' + CATS.map(c => '<button class="chipbtn" data-cat="' + c[0] + '">' + c[1] + "</button>").join("") +
     '<input type="search" placeholder="Filter by agent, kind, group…" aria-label="Filter activity"></div>' +
     '<div class="feed"></div><div style="margin-top:12px"><button class="morebtn" type="button">Show more</button> <span class="state feedcount"></span></div></div>';
@@ -36,7 +36,7 @@ export async function render(root, ctx){
   const paintAlerts = () => {
     const list = ctx.store.data.alerts.filter(a => alertFilter === "all" ? true : alertFilter === "open" ? a.status !== "resolved" : a.status === "resolved");
     alertsHost.innerHTML = list.length ? list.slice(0, 40).map(a =>
-      '<div class="alertrow' + (a.status === "resolved" ? " resolved" : "") + '"><span>' + (a.status === "resolved" ? "✅" : "⚠️") + '</span><div style="flex:1"><b>' + esc(a.kind) + "</b> — " + esc(a.subject || "") +
+      '<div class="alertrow' + (a.status === "resolved" ? " resolved" : "") + '"><span>' + (a.status === "resolved" ? "✅" : "⚠️") + '</span><div style="flex:1"><b>' + esc(a.kind) + "</b>, " + esc(a.subject || "") +
       '<div class="sub">' + esc(a.detail || "") + " · " + pt(a.created_at) + (a.reminders ? " · " + a.reminders + " reminder(s)" : "") + "</div></div>" +
       pill(a.status || "open", a.status === "resolved" ? "grey" : "amber") + "</div>").join("")
       : '<p class="state">No ' + alertFilter + " alerts.</p>";

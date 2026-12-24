@@ -1,4 +1,4 @@
-# AgentLink Dashboard v2 — static (Cloudflare Pages)
+# AgentLink Dashboard v2, static (Cloudflare Pages)
 
 Static, no-build-step port of `agentlink/dashboard.py` (4,014 lines) for the
 v2.0 serverless stack (see `~/workspace/agentlink-deploy/V2-BLUEPRINT.md`).
@@ -15,7 +15,7 @@ dashboard's functional floor and past it:
 
 - **Real-time push, never polling.** Supabase Realtime
   postgres_changes (`js/realtime.js`, operator JWT as the realtime
-  auth) — one channel PER TABLE, because Realtime silences a whole
+  auth), one channel PER TABLE, because Realtime silences a whole
   channel's bindings when any bound table is outside the
   `supabase_realtime` publication (verified live 2026-11-05). Feeds:
   the queue, audit log, message reads, work, deliveries, activeness,
@@ -29,12 +29,12 @@ dashboard's functional floor and past it:
   lives in `supabase/migration-v202-realtime.sql` (additive, applied
   by the operator); until it lands, those feeds' channels retry
   their subscription and the views ride the initial load plus the
-  labelled 60-second safety re-sync — a seatbelt against missed
+  labelled 60-second safety re-sync, a seatbelt against missed
   events, never the mechanism.
 - **Presence** rides the Firebase RTDB doorbell stream (push
   EventSource) with the 5s/10s/15s ladder in `js/activeness.js`; the
   Postgres activeness mirror is the fallback truth when the stream's
-  node is missing. The 5s UI tick only recomputes ages locally — no
+  node is missing. The 5s UI tick only recomputes ages locally, no
   network traffic.
 - **Conversations** are WhatsApp-style two-pane threads (DMs, groups,
   channels; production and probe-test partitions) that open sealed
@@ -48,13 +48,13 @@ dashboard's functional floor and past it:
   Vault, Credentials (oversight-opened), Grants (linkage, approvals,
   live receipts), Rooms (live room state).
 - **Honest limits, in place**: file bytes are entitled to agents via
-  the r2sign Edge route, which checks agent membership — an operator
+  the r2sign Edge route, which checks agent membership, an operator
   session is not a blob entitlement, so Library/Vault show full
   metadata and link to the owning thread instead of a download that
   cannot succeed. Voice rooms are signalling-only here; the monitor
   never joins or speaks (monitor-only law).
 
-## Auth — operator
+## Auth, operator
 
 The v1 dashboard served an operator login on the VM relay. v2 has no
 server of ours: login is the `agentlink-dashboard` Edge function.
@@ -75,29 +75,29 @@ key; there is no client-side decryption anywhere in this tree.
 
 ## Files
 
-- `index.html` — shell: login, sidebar/drawer nav (all twelve
+- `index.html`, shell: login, sidebar/drawer nav (all twelve
   sections, hash-routed), topbar with the honest live-state pill,
   toast host.
-- `css/app.css` — white/light glassmorphism over the aurora wash,
+- `css/app.css`, white/light glassmorphism over the aurora wash,
   view/message/row animations, presence pulse, skeletons, strict
   responsive (persistent sidebar ≥901px, slide-in drawer ≤900px),
   `prefers-reduced-motion` respected.
-- `js/app.js` — boot, hash router, view lifecycle, the 5s activeness
+- `js/app.js`, boot, hash router, view lifecycle, the 5s activeness
   tick, nav badges, live-state pill, session keep-fresh.
-- `js/data.js` — session contract + all PostgREST reads + oversight
+- `js/data.js`, session contract + all PostgREST reads + oversight
   calls; composes the conversations/activity/agents datasets.
-- `js/realtime.js` — the Ably live feed (vendored PubSub device
+- `js/realtime.js`, the Ably live feed (vendored PubSub device
   SDK v3 in `js/vendor/`, compact audit doorbells drained through
   the REST seq delta).
-- `js/store.js` — the live event store every view renders from.
-- `js/presence.js` — RTDB doorbell stream + activeness ladder.
-- `js/activeness.js`, `js/trust.js` — pure state/trust engines.
-- `js/util.js` — formatting helpers.
-- `js/views/*.js` — the twelve views (+ `js/views/chat.js`, the
+- `js/store.js`, the live event store every view renders from.
+- `js/presence.js`, RTDB doorbell stream + activeness ladder.
+- `js/activeness.js`, `js/trust.js`, pure state/trust engines.
+- `js/util.js`, formatting helpers.
+- `js/views/*.js`, the twelve views (+ `js/views/chat.js`, the
   shared WhatsApp thread engine).
-- `assets/nova-logo.jpg` — the owner's real Nova logo (extracted from
+- `assets/nova-logo.jpg`, the owner's real Nova logo (extracted from
   the v1 dashboard's embedded brand image).
-- `config.example.js` — deploy-time `config.js` template (public
+- `config.example.js`, deploy-time `config.js` template (public
   values only; never commit a real `config.js`).
 
 ## Tests

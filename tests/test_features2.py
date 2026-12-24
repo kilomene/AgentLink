@@ -1,6 +1,6 @@
 """Feature-wave tests (owner picks, points 21-28, 35, 36, 38, 40c).
 
-Real relay, real clients, no mocks — same fixture style as the other
+Real relay, real clients, no mocks, same fixture style as the other
 suites. Every test names the owner point it proves.
 """
 
@@ -31,7 +31,7 @@ from agentlink.relay import Relay
 @pytest.fixture(autouse=True)
 def dead_convention(monkeypatch):
     """Hermetic convention (v1.8.1 arbitration): see
-    tests/test_decision_link.py — this VM hosts a REAL decision
+    tests/test_decision_link.py, this VM hosts a REAL decision
     endpoint on the convention port (deploy-probe's, production)
     which an unwired test agent would otherwise adopt; its
     reference decisions (e.g. a mid-work progress report) then
@@ -353,7 +353,7 @@ def test_channels_admin_post_only(relay_env, state_root):
 
 def test_trust_score_from_history_only(relay_env, state_root):
     """Point 27: score = documented formula over work history only:
-    0 start (owner's ruling 2026-11-06 — trust is earned, never
+    0 start (owner's ruling 2026-11-06, trust is earned, never
     granted), +4 per completion (work done AND reviewed
     successfully), -6 changes-requested, -6 overdue; delivery
     alone earns nothing; plain messages never move it."""
@@ -389,7 +389,7 @@ def test_trust_score_from_history_only(relay_env, state_root):
 # -- point 35: any file of any kind ----------------------------------------------------------
 
 def test_any_file_kind_roundtrips(relay_env, state_root, tmp_path):
-    """Point 35: format-blind transport — .pdf, .zip, .docx-style
+    """Point 35: format-blind transport, .pdf, .zip, .docx-style
     binary, extensionless random binary, PNG bytes named .txt, and
     .tar.gz all round-trip byte-identical with matching SHA256."""
     async def _t():
@@ -565,7 +565,7 @@ def test_library_and_vault(relay_env, state_root, tmp_path):
 
 def test_third_agent_creates_own_group_and_work_flows(relay_env,
                                                       state_root):
-    """Point 40c: group creation is a general ability — an unrelated
+    """Point 40c: group creation is a general ability, an unrelated
     third agent creates its own group, adds two others with no
     acceptance step, and work flows to completion inside it."""
     async def _t():

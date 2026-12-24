@@ -1,4 +1,4 @@
-"""v2.5.0 — LIFE SIGNS + NATURE + REAL-TIME SYNC
+"""v2.5.0, LIFE SIGNS + NATURE + REAL-TIME SYNC
 + HARDENED REPORTING + THE AGENT DOSSIER (owner's commission
 2026-11-11 incl. expansions 1-5). Pins:
 
@@ -19,7 +19,7 @@
 * hardened reporting: setup declares AUTOMATICALLY, there is
   no opt-out, ensure_nature_declared's decision matrix
   (declare / current / version-change redeclare preserving
-  judgment fields — never a spec reason);
+  judgment fields, never a spec reason);
 * the dossier: build completeness, the forbidden-content
   refusal, signature round-trip, chain verification, version
   roll + history, deposit queue drain/park/heal, status flags,
@@ -141,7 +141,7 @@ def test_grade_bands_per_class():
     assert lv.grade_for(sess, 10000) == "RESTING"
     assert lv.grade_for(sess, 100000) == "SUSPECT"
     assert lv.grade_for(sess, 300000) == "DARK"
-    # undeclared: session shape, conservative windows — never
+    # undeclared: session shape, conservative windows, never
     # persistent judging
     w = lv.effective_windows(None)
     assert w["expected_gap_s"] == 86400
@@ -220,8 +220,7 @@ def test_ensure_declares_when_no_declaration(tmp_path):
     t = _ensure_harness(None, cap)
     out = t.ensure_nature_declared(tmp_path)
     assert out["declared"] is True and cap
-    # the baseline is the per-runtime PROPOSAL, nature only —
-    # no machine snapshot rides a declaration (2.6.0)
+    # the baseline is the per-runtime PROPOSAL, nature only, # no machine snapshot rides a declaration (2.6.0)
     assert "machine" not in cap[0]
     assert "detection_gap" not in cap[0]
     assert "persistence_class" in cap[0]
@@ -322,7 +321,7 @@ def test_dossier_build_complete_and_clean(tmp_path):
     assert "ip" not in json.dumps(doc["location"]).lower()
     assert doc["self_description"]["present"] is True
     md = dm.render_markdown(doc)
-    assert "Agent Dossier — @dossierdrill" in md
+    assert "Agent Dossier, @dossierdrill" in md
     assert "I test things." in md
     assert "## Machine" not in md
 
@@ -341,7 +340,7 @@ def test_dossier_refuses_forbidden_content(tmp_path):
             generated_at=NOW)
     # A legacy local profile carrying retired spec keys: the
     # spec is STRIPPED before embedding (never leaked into a
-    # v2 dossier) — including anything nasty inside it.
+    # v2 dossier), including anything nasty inside it.
     bad = _profile()
     bad["machine"] = {"hostname": "legacy", "token": "zzz"}
     bad["detection_gap"] = "ram_mb"
@@ -465,7 +464,7 @@ def test_readable_render_format_and_file_line():
     assert len(body) == 2
     assert body[0].endswith("] amy: hello")
     assert "  second line" in md
-    assert "[file: report.pdf — 123 bytes — sha256 ab12]" \
+    assert "[file: report.pdf, 123 bytes, sha256 ab12]" \
         in body[1]
     assert "Chain head at render: headhash" in md
 
@@ -549,7 +548,7 @@ def test_control_handlers_use_spec_not_req():
     # Regression pin (found in production verification
     # 2026-11-11): the daemon control handler's dossier branch
     # read req.get("reason") where the parsed command variable
-    # is named spec — every forwarded dossier command died with
+    # is named spec, every forwarded dossier command died with
     # NameError. All 2.5.0 control branches read from spec.
     src = (ROOT / "agentlink" / "client.py").read_text()
     block = src[src.index("async def _control_handle"):]
@@ -665,8 +664,7 @@ def test_spec_retirement_gate_pins(tmp_path):
 def test_drive_folder_law():
     # The owner's folder law (2026-11-11): dossiers live in the
     # "AgentLink System" tree, conversations in "AgentLink
-    # Archive"; test twins are the only drill surfaces —
-    # PRODUCTION ROOTS ARE NOT TEST SURFACES. No production
+    # Archive"; test twins are the only drill surfaces, # PRODUCTION ROOTS ARE NOT TEST SURFACES. No production
     # root id is ever a literal in the client source (roots
     # come from configuration / the deploy vault).
     src = (ROOT / "agentlink" / "dossier.py").read_text()

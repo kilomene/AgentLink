@@ -6,14 +6,13 @@ these records are not required and are not part of onboarding.
 [--ttl-hours N]` and `... revoke --username <u>` call the
 oversight Edge's operator routes (provisioning_issue /
 provisioning_revoke on agentlink-oversight, built by WS-B).
-Those routes ride the oversight function's own operator auth —
-checked server-side immediately before the operator acts: a
+Those routes ride the oversight function's own operator auth, checked server-side immediately before the operator acts: a
 valid dashboard session token OR an operator JWT (HS256,
 operator claim) presented as Bearer. There is no lesser door
 and no client-side precedent for holding that credential, so
 this CLI reads it the way the Edge expects it:
 
-  AGENTLINK_OPERATOR_TOKEN — a dashboard session token or an
+  AGENTLINK_OPERATOR_TOKEN, a dashboard session token or an
   operator JWT, held in the operator's environment only. It is
   sent as the Bearer header and as the body's session_token
   (the two shapes the oversight function accepts), and it is
@@ -52,7 +51,7 @@ def _operator_token() -> str:
         raise OperatorError(
             "operator_credential_missing",
             f"set {OPERATOR_TOKEN_ENV} to a dashboard session "
-            f"token or operator JWT for the oversight Edge — "
+            f"token or operator JWT for the oversight Edge, "
             f"the credential the oversight function itself "
             f"checks (dashboard session or operator claim); "
             f"there is no other door")
@@ -64,7 +63,7 @@ def oversight_call(action: str, payload: dict | None = None,
     """One operator act on the agentlink-oversight Edge. Rides
     the hardened proxy-racing opener like every other client
     call. Raises OperatorError with the server's named fault
-    on any refusal — never a silent success."""
+    on any refusal, never a silent success."""
     token = _operator_token()
     cfg = ServerlessConfig.from_env()
     url = cfg.supabase_url + "/functions/v1/agentlink-oversight"
@@ -86,7 +85,7 @@ def oversight_call(action: str, payload: dict | None = None,
                 raw = exc.read()
             except Exception:
                 raw = b""
-        except Exception as exc:  # transport weather — retry
+        except Exception as exc:  # transport weather, retry
             last = exc
             raw, status = b"", 0
         if status == 407 or (status and not raw) or status == 0:

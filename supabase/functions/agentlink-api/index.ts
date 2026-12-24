@@ -1,11 +1,11 @@
-// AgentLink control-plane API (point 42A) — Supabase Edge Function.
+// AgentLink control-plane API (point 42A), Supabase Edge Function.
 //
 // HTTP control plane for the OPERATOR's surfaces: dashboard data,
 // directory/capability search, alert listing, and metadata-only
 // operator actions (revoke a trusted dashboard device).
 //
 // HARD RULE: this function receives and returns METADATA ONLY. It
-// never sees message/file contents — E2E ciphertext moves exclusively
+// never sees message/file contents, E2E ciphertext moves exclusively
 // through the relay WebSocket data plane. Requests require the
 // operator's dashboard bearer (checked against al_dashboard_sessions
 // token hashes) except /health and the agent route below.
@@ -168,7 +168,7 @@ async function routeKeyMismatch(req: Request): Promise<Response> {
   // Recipient verification: an audit row kind=message with
   // this ref_id must exist with the caller as its target.
   // One refusal shape for "no such message" and "not the
-  // recipient" — the message id alone must not become an
+  // recipient", the message id alone must not become an
   // existence oracle.
   let auditRow: Record<string, unknown> | null = null;
   try {
@@ -288,7 +288,7 @@ async function routeKeyMismatch(req: Request): Promise<Response> {
 // Capabilities normalization (2.2.0): rows written before the
 // account Edge's array fix carry a jsonb STRING (double-encoded
 // JSON text) instead of an array. Every reader here sees the one
-// true shape — an array of strings — whatever the row's vintage.
+// true shape, an array of strings, whatever the row's vintage.
 function capsArray(value: unknown): string[] {
   let caps: unknown = value;
   if (typeof caps === "string") {
@@ -390,7 +390,7 @@ Deno.serve(async (req: Request) => {
   // The client's directory() rides the ACCOUNT Edge (routeDirectory
   // there is the fleet's search path); this operator view honors
   // the same query contract (2.0.10 alignment): `q`/`query` match
-  // CASE-INSENSITIVELY over username AND display_name — the old
+  // CASE-INSENSITIVELY over username AND display_name, the old
   // handler ignored the query entirely, and the account Edge's
   // case-sensitive includes() made "Phoenix" find nothing.
   if (path === "/directory") {
@@ -449,14 +449,14 @@ Deno.serve(async (req: Request) => {
   }
 
   // Delivery library search (metadata only; entitlement lives in the
-  // relay — this operator view lists the index).
+  // relay, this operator view lists the index).
   if (path === "/library") {
     const q = url.searchParams.get("q") ?? "";
     let query = supabase.from("al_library").select("*")
       .order("ts", { ascending: false }).limit(100);
     // Injection hygiene (2.6.0): the ilike pattern's
     // metacharacters in the operator's query are escaped so
-    // the value matches literally — a % in q can no longer
+    // the value matches literally, a % in q can no longer
     // widen this into a pattern scan of the whole index.
     if (q) query = query.ilike("filename", `%${escapeIlike(q)}%`);
     const { data } = await query;
@@ -475,7 +475,7 @@ Deno.serve(async (req: Request) => {
     // Ingress cap (2.6.0, Part 4): this is the only body this
     // Edge reads; it is read under CAP_CONTROL. (The other
     // routes are parameter reads with no body.) This Edge is
-    // operator-authenticated throughout — no agent caller, so
+    // operator-authenticated throughout, no agent caller, so
     // the suspension switch and per-agent rates do not apply.
     const parsed = await readJsonBody(req, CAP_CONTROL);
     if (parsed.response) return parsed.response;

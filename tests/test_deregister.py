@@ -1,7 +1,7 @@
-"""v1.1.10 registration removal — self-deregister + operator removal.
+"""v1.1.10 registration removal, self-deregister + operator removal.
 
 Owner's standing rule (2026-11-02): after testing, ALWAYS delete
-what the test created — scratch registrations are residue, and
+what the test created, scratch registrations are residue, and
 cleanup is part of the test. These tests run the REAL chain (real
 Agent clients -> real relay -> real store; the operator path runs
 the real CLI against the relay's own DB file):
@@ -13,10 +13,9 @@ the real CLI against the relay's own DB file):
   * the removal plan (dry run) counts match the executed counts;
   * a wrong secret can never even open the connection that would
     carry a deregister (hello is refused), and a deregister frame
-    can only ever remove the AUTHENTICATED peer — never a username
+    can only ever remove the AUTHENTICATED peer, never a username
     named in the frame;
-  * self-deregister is refused while non-terminal work stands —
-    live work is never orphaned (store level pins the queue and
+  * self-deregister is refused while non-terminal work stands, live work is never orphaned (store level pins the queue and
     chain blockers too);
   * the operator command dry-runs without deleting, --confirm
     removes a secret-less orphan, refuses a live-heartbeat agent
@@ -169,7 +168,7 @@ def test_self_deregister_cascade_and_audit(relay_env, state_root):
 def test_deregister_frame_only_removes_the_authenticated_peer(
         relay_env, state_root):
     """A deregister frame naming ANOTHER username still removes
-    only the connection's own authenticated identity — the frame
+    only the connection's own authenticated identity, the frame
     carries no target the relay would honour."""
     async def _go():
         store = relay_env["store"]
@@ -194,7 +193,7 @@ def test_wrong_secret_cannot_connect(relay_env, state_root):
         await victim.close()
         # Fresh state dir, same username: no saved secret -> claim
         # attempt against an existing name -> refused. (v1.7.0:
-        # the impostor also runs with an EMPTY workspace — it
+        # the impostor also runs with an EMPTY workspace, it
         # does not hold the victim's recovery key file. Holding
         # that file IS holding the identity, by the owner's
         # crypto model; a bare name with no credential is what
@@ -340,7 +339,7 @@ def test_wipe_local_is_opt_in(relay_env, state_root):
 def test_cli_deregister_round_trip(relay_env, state_root, capsys):
     """The shipped CLI command, end to end: register a scratch
     agent, deregister it via `agentlink deregister`, and the
-    registration is gone — the test-hygiene path itself."""
+    registration is gone, the test-hygiene path itself."""
     async def _register():
         a = await make(relay_env, state_root, "cliscratch")
         await a.close()

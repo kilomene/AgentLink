@@ -1,6 +1,6 @@
 import { esc, pt, table, states, empty, fail, pill } from "../util.js";
 
-// Chains: multi-step work chains — a step releases only on the
+// Chains: multi-step work chains, a step releases only on the
 // previous step's proven, accepted delivery. Chain and step changes
 // are pushed live and repaint the timeline in place.
 let unsubs = [];
@@ -26,7 +26,7 @@ export async function render(root, ctx){
   states(root);
   let d; try{ d = await ctx.getData(); }catch(e){ return fail(root, e); }
   destroy();
-  root.innerHTML = '<div class="vhead"><h2>Chains</h2><div class="vsub">Multi-step work chains — a step releases only on the previous step\'s proven, accepted delivery. Progress lands here live as steps complete.</div></div>' +
+  root.innerHTML = '<div class="vhead"><h2>Chains</h2><div class="vsub">Multi-step work chains, a step releases only on the previous step\'s proven, accepted delivery. Progress lands here live as steps complete.</div></div>' +
     '<div class="card"><h3>Chains at a glance</h3><div class="glance"></div></div><div class="chainlist"></div>';
   const host = root.querySelector(".chainlist");
   const glance = root.querySelector(".glance");

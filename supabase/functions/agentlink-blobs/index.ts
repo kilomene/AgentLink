@@ -1,4 +1,4 @@
-// AgentLink v2.0 — blobs Edge Function (coverage phase). The
+// AgentLink v2.0, blobs Edge Function (coverage phase). The
 // service-role seat for the blob operations the Phase 2 r2sign
 // contract deliberately cannot serve: it presigns whole-blob
 // GET/PUT only for EXISTING al_blobs rows, and chunk objects
@@ -278,7 +278,7 @@ Deno.serve(async (req: Request) => {
   const me = claims.username;
   // Containment (2.6.0, Part 4): suspension, cap, rate. The
   // cap is CAP_BLOB (8 MiB): the chunk route carries one chunk
-  // as base64 in the body. The rate is 600/min — a legitimate
+  // as base64 in the body. The rate is 600/min, a legitimate
   // multi-chunk upload is the fleet's bursty case and gets
   // headroom, not a squeeze.
   const suspended = await suspendedRefusal(supabase, me);
@@ -293,7 +293,7 @@ Deno.serve(async (req: Request) => {
   // platform's ids are [A-Za-z0-9._-] only; anything carrying
   // a path separator or traversal segment is refused before
   // it can shape a key. (presignR2Url also encodes each key
-  // segment — this is the second layer, at the door.)
+  // segment, this is the second layer, at the door.)
   for (const idField of ["blob_id", "session_id"]) {
     const v = body[idField];
     if (v !== undefined &&

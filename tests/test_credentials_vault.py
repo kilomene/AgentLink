@@ -3,13 +3,12 @@
 Every agent gets its OWN credentials vault: logins an agent saves
 when it creates accounts, sealed to the agent's identity key, synced
 as sealed blobs so the vault follows the agent when its server is
-carried, labels visible to the owner's dashboard under oversight —
-passwords never oversight-sealed, never in any payload.
+carried, labels visible to the owner's dashboard under oversight, passwords never oversight-sealed, never in any payload.
 
 Pinned here:
   1. put/remember -> get round-trip byte-exact (the auto-save path
-     included — remember IS put, exercised end to end);
-  2. list() exposes LABELS ONLY — no password, no notes, in the
+     included, remember IS put, exercised end to end);
+  2. list() exposes LABELS ONLY, no password, no notes, in the
      list output, the vault document, the relay DB bytes, or any
      dashboard payload (byte-searched);
   3. upsert: same service + account updates in place;
@@ -17,11 +16,11 @@ Pinned here:
      agent A's document (signature) and cannot decrypt a single
      entry envelope with its own identity;
   5. tamper fails closed: a flipped byte anywhere in the synced
-     document refuses the whole adopt — no partial plaintext; a
+     document refuses the whole adopt, no partial plaintext; a
      corrupted local file quarantines loudly, never silently
      overwrites;
   6. restart persistence (fresh core + fresh Agent, same state
-     dir — the state-dir law a self-update cycle also obeys);
+     dir, the state-dir law a self-update cycle also obeys);
   7. relay sync + dashboard: pointer lands in the store, the
      dashboard payload (owner session) shows presence + count +
      oversight-opened labels, and byte-searching the whole payload
@@ -164,8 +163,7 @@ def test_list_labels_only_and_document_sealed(tmp_path):
     blob = json.dumps(labels)
     assert PASSWORD not in blob and NOTES not in blob
     assert labels[0]["service"] == "Example Mail"
-    # The persisted/synced document carries NO plaintext secrets —
-    # not the password, not the notes, not even the service/account
+    # The persisted/synced document carries NO plaintext secrets, # not the password, not the notes, not even the service/account
     # (those live inside the sealed entry; labels travel separately,
     # sealed to oversight).
     doc = v.document_bytes()
@@ -203,7 +201,7 @@ def test_foreign_agent_refused(tmp_path):
     rec = a.document()["entries"][0]
     with pytest.raises(Exception):
         b_identity.decrypt_envelope(rec["content"])
-    # And B's vault stayed empty — refusal, not partial adoption.
+    # And B's vault stayed empty, refusal, not partial adoption.
     assert len(b) == 0
 
 
@@ -219,8 +217,7 @@ def test_tamper_fails_closed(tmp_path):
     with pytest.raises(VaultError):
         fresh.adopt_document(bytes(doc))
     assert len(fresh) == 0
-    # A corrupted LOCAL file quarantines loudly and starts empty —
-    # the entries are never half-read and never silently dropped
+    # A corrupted LOCAL file quarantines loudly and starts empty, # the entries are never half-read and never silently dropped
     # without a recorded fact.
     vpath = tmp_path / "a" / "credentials-vault-valice.json"
     data = bytearray(vpath.read_bytes())
@@ -282,8 +279,7 @@ def test_store_version_guard(tmp_path):
 
 def test_supabase_store_vault_meta_parity_and_failsoft():
     """The Supabase store carries the same pointer semantics, and
-    an unmigrated/unreachable backend reads as 'no vault yet' —
-    never as a raise into the relay's loops (the migration may
+    an unmigrated/unreachable backend reads as 'no vault yet', never as a raise into the relay's loops (the migration may
     land after the code; see supabase/migration-vault.sql)."""
     from agentlink.supabase_store import SupabaseStore
     store = SupabaseStore("https://example.invalid", "k")
@@ -412,7 +408,7 @@ def test_carried_vault_restores_on_new_state_dir(tmp_path, state_root):
         try:
             # Restored through the blob layer by the post-boot sync
             # task (replication, deliberately not gated into
-            # start()'s boot sequence) — poll for its landing.
+            # start()'s boot sequence), poll for its landing.
             async def _restored():
                 try:
                     await b.vault.get("Example Mail")
@@ -434,8 +430,7 @@ def test_carried_vault_restores_on_new_state_dir(tmp_path, state_root):
             await b.close()
 
     run(_t1())
-    # The carry: identity files ALONE move (keys + account secret) —
-    # no vault file crosses by hand; the blob layer carries it.
+    # The carry: identity files ALONE move (keys + account secret), # no vault file crosses by hand; the blob layer carries it.
     home2.mkdir(parents=True)
     for name in ("keys-vcarol.json", "secret-vcarol.json"):
         (home2 / name).write_bytes((home1 / name).read_bytes())
@@ -478,7 +473,7 @@ def test_decision_ctx_vault_and_endpoint_payload(tmp_path, state_root):
         assert got["password"] == PASSWORD
         assert fields["vault_get"]("no-such-service") is None
         # The HTTP endpoint payload strips the callable and carries
-        # only the JSON-safe summary — no secret crosses.
+        # only the JSON-safe summary, no secret crosses.
         captured = {}
 
         class _H(BaseHTTPRequestHandler):
@@ -533,7 +528,7 @@ def test_cli_credentials_roundtrip(tmp_path, state_root):
     entry = json.loads(out)
     assert entry["service"] == "Example Mail"
     # The ACCOUNT positional must survive the --username AGENT flag
-    # (argparse dest collision — the v1.4.0 production proof caught
+    # (argparse dest collision, the v1.4.0 production proof caught
     # an entry whose account had been overwritten by the agent
     # name; pinned here so it can never regress silently).
     assert entry["username"] == "vcli@example.com", entry
@@ -617,7 +612,7 @@ def test_control_channel_vault_forwarding(tmp_path, state_root):
 
 def test_vault_remove_all_not_resurrected_by_stale_sync(tmp_path,
                                                         state_root):
-    """v1.4.2 regression pin — the defect the v1.4.1 PRODUCTION
+    """v1.4.2 regression pin, the defect the v1.4.1 PRODUCTION
     proof caught: phoenix's proof entry was removed locally, the
     remove's publish died with its flapping connection, and on
     reconnect the connect-sync adopted the OLDER synced document,
@@ -671,8 +666,7 @@ def test_auth_type_roundtrip_and_legacy_default(tmp_path,
     token | other). It round-trips byte-exact through put/get and
     the restart persistence path; the default is "password"; an
     unknown type is refused; and a PRE-1.5.0 entry (its sealed
-    plaintext has no auth_type field at all) reads as "password" —
-    backwards compatibility for every vault already saved."""
+    plaintext has no auth_type field at all) reads as "password", backwards compatibility for every vault already saved."""
     from agentlink.vault import VaultError
     sd = state_root / "vtypes"
     core = _core(sd, "vtypes")

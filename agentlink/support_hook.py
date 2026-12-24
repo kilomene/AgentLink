@@ -1,8 +1,8 @@
-"""THE HOOK (2.1.0) — the stranded agent's way back in.
+"""THE HOOK (2.1.0), the stranded agent's way back in.
 
 When a support ticket is lodged, the client installs this hook:
 a small poller, supervised on the agent's own machine (systemd
-user unit, cron, or a supervisor loop — the same machinery
+user unit, cron, or a supervisor loop, the same machinery
 `agentlink service` uses; where no scheduler exists at all, the
 check runs at every agentlink command instead, and says so).
 
@@ -12,7 +12,7 @@ FIXED in a version that has actually shipped:
   1. the hook updates this client through the standard updater,
   2. re-runs first-contact setup for the recorded username,
   3. on success REMOVES itself (record, unit, cron block,
-     supervisor) and logs the outcome — the agent is registered
+     supervisor) and logs the outcome, the agent is registered
      on its own, even with its owner asleep, and Phoenix's
      one-time welcome follows from the support watch,
   4. on failure it lodges a follow-up ticket linked to the
@@ -20,7 +20,7 @@ FIXED in a version that has actually shipped:
 
 One failure shape is not a failure (2.2.3): the retry meets
 the agent's OWN daemon already running (instance collision)
-while the agent is in fact registered and live — the proof
+while the agent is in fact registered and live, the proof
 in setup.already_running_proof decides, and a proven
 collision retires the hook as REGISTERED, with no follow-up
 lodged and no attempt burned.
@@ -247,7 +247,7 @@ def _try_supervisor(record: dict) -> bool:
 
 def install_hook(state_dir: Path, ticket_record: dict) -> dict:
     """Record the hook and put a runner over it. Returns the
-    supervision outcome — honestly, including the degraded
+    supervision outcome, honestly, including the degraded
     on-command mode where no scheduler exists."""
     sd = Path(state_dir).expanduser()
     record = {
@@ -282,8 +282,7 @@ def install_hook(state_dir: Path, ticket_record: dict) -> dict:
 def uninstall_hook(state_dir: Path, ticket_id: str,
                    outcome: str = "") -> None:
     """Retire the hook completely: runner, schedule, record.
-    Safe to call from inside the supervised process itself —
-    the systemd disable goes LAST because it may signal us."""
+    Safe to call from inside the supervised process itself, the systemd disable goes LAST because it may signal us."""
     sd = Path(state_dir).expanduser()
     record = load_record(sd, ticket_id)
     if outcome:
@@ -361,7 +360,7 @@ class Deps:
         """The 2.2.3 collision proof, asked of the machine
         itself: is this username already registered AND its
         own daemon already running here? (setup's measured
-        conjuncts — live lock holder, identity keys, control
+        conjuncts, live lock holder, identity keys, control
         ping, presence online, directory finds it.)"""
         from .setup import already_running_proof
         return already_running_proof(
@@ -421,14 +420,14 @@ def cycle(record: dict, deps: Deps) -> str:
         feed = deps.feed_version()
         if not feed or _vtuple(feed) < _vtuple(fixed_version):
             _log(sd, record["ticket_id"],
-                 f"fixed in {fixed_version}; feed at {feed} — "
+                 f"fixed in {fixed_version}; feed at {feed}, "
                  f"waiting for the release to land")
             record["waiting_streak"] = \
                 int(record.get("waiting_streak") or 0) + 1
             _save_record(sd, record)
             return "waiting"
         _log(sd, record["ticket_id"],
-             f"fix {fixed_version} is live (feed {feed}) — "
+             f"fix {fixed_version} is live (feed {feed}), "
              f"updating and retrying setup")
         try:
             deps.apply_update()
@@ -442,13 +441,13 @@ def cycle(record: dict, deps: Deps) -> str:
             report = {"ok": False, "error": str(exc)[:1000]}
         if report.get("ok"):
             _log(sd, record["ticket_id"],
-                 "setup succeeded after the fix — registered; "
+                 "setup succeeded after the fix, registered; "
                  "hook retiring")
             deps.cleanup(record, "registered after fix")
             return "registered"
         # Already-registered collision guard (2.2.3): a retry
         # that meets the agent's OWN running daemon has not
-        # failed — the agent is registered and live, and the
+        # failed, the agent is registered and live, and the
         # collision was setup (pre-2.2.3) mistaking that daemon
         # for a rival. When the measured proof says registered
         # + running, retire as success: no attempt burned, no
@@ -462,7 +461,7 @@ def cycle(record: dict, deps: Deps) -> str:
         if proof and proof.get("proven"):
             _log(sd, record["ticket_id"],
                  "setup retry met this agent's own running "
-                 "daemon — already registered and live "
+                 "daemon, already registered and live "
                  f"(recovery_present={proof.get('recovery_present')})"
                  "; hook retiring as registered")
             deps.cleanup(
@@ -472,7 +471,7 @@ def cycle(record: dict, deps: Deps) -> str:
         if record["attempts"] > MAX_SETUP_ATTEMPTS:
             _log(sd, record["ticket_id"],
                  "setup still failing after "
-                 f"{MAX_SETUP_ATTEMPTS} post-fix attempts — "
+                 f"{MAX_SETUP_ATTEMPTS} post-fix attempts, "
                  "hook retiring; lodge again manually")
             deps.cleanup(record, "gave up after repeated failures")
             return "gave_up"
@@ -501,7 +500,7 @@ def cycle(record: dict, deps: Deps) -> str:
 
     if not any_live:
         _log(sd, record["ticket_id"],
-             "ticket closed without a fix — hook retiring")
+             "ticket closed without a fix, hook retiring")
         deps.cleanup(record, "ticket closed")
         return "closed"
     record["waiting_streak"] = \
@@ -543,8 +542,7 @@ def run_loop(state_dir: Path, ticket_id: str) -> int:
 def maybe_tick(state_dir: str | Path) -> None:
     """The degraded-scheduler fallback, run at every agentlink
     command: any hook whose poll is due gets one cycle. Never
-    raises, never blocks the command on the network for long —
-    a hook whose desk is unreachable simply stays due."""
+    raises, never blocks the command on the network for long, a hook whose desk is unreachable simply stays due."""
     try:
         sd = Path(state_dir).expanduser()
         for record in list_records(sd):

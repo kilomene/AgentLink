@@ -85,8 +85,7 @@ def test_missing_and_disconnect_are_offline_before_age(act):
     assert 'if(!presenceNode' in flat and 'return "offline"' in flat
     for token in ("disconnected", '"offline"', '"disconnected"'):
         assert token in act, token
-    # disconnect handling precedes the age comparisons (instant) —
-    # scoped to the activenessState function body, not the header
+    # disconnect handling precedes the age comparisons (instant), # scoped to the activenessState function body, not the header
     body = flat[flat.index("export function activenessState"):]
     assert body.index("DISCONNECT_STATES.has") < \
         body.index("age <= ONLINE_MAX_AGE_S")
@@ -141,7 +140,7 @@ def test_activeness_js_executed_at_boundaries(act):
 
 
 def test_activeness_label_names_suspect_staleness(act):
-    assert "suspect — no heartbeat for" in act
+    assert "suspect, no heartbeat for" in act
     assert "activenessLabel" in act and "activenessState" in act
 
 
@@ -212,7 +211,7 @@ def test_agents_view_three_states_and_beat_age():
     # 2.5.0 SUPERSEDES the activenessLabel pin (owner's Life
     # Signs brief, item 6): the roster's liveness surface is the
     # computed GRADE + last proof, judged by the agent's own
-    # declared nature — the bare online light is gone from the
+    # declared nature, the bare online light is gone from the
     # primary column (the beat-age column above remains).
     assert "lifeSignCell" in src
     assert 'data-label="Life sign"' in src

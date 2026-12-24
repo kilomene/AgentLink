@@ -1,14 +1,13 @@
-"""v1.8.1 — dial-time proxy-credential resolution + racing.
+"""v1.8.1, dial-time proxy-credential resolution + racing.
 
 The defect (2026-11-04 front-door outage): outbound transports
-took the egress-proxy credential from the PROCESS ENVIRONMENT
-— pinned at process start — so a runtime token rotation
+took the egress-proxy credential from the PROCESS ENVIRONMENT, pinned at process start, so a runtime token rotation
 stranded every long-lived process until a restart. These pins
 hold the canonical pattern (shared with the tunnel client):
 
-  PX1. Resolution order is the contract order — canonical
+  PX1. Resolution order is the contract order, canonical
       verified-credential file, cached winner, override,
-      current proxy.env, harvested /proc values — and a file
+      current proxy.env, harvested /proc values, and a file
       rewritten mid-flight (a rotation landing) is adopted on
       the NEXT resolution, no restart.
   PX2. Credentials are never logged: describe() yields only a
@@ -17,7 +16,7 @@ hold the canonical pattern (shared with the tunnel client):
       failure.
   PX4. The Supabase store CONNECT transport races candidates
       in parallel: a 407 from the stale credential does not
-      strand the dial — the fresh candidate completes, is
+      strand the dial, the fresh candidate completes, is
       crowned, and when IT later dies the race re-runs and
       crowns the next.
   PX5. The client websocket proxied fallback races the same
@@ -25,7 +24,7 @@ hold the canonical pattern (shared with the tunnel client):
       back to the env-honoured connect.
   PX6. proxycreds.open_url (updater / blobstore / webhook):
       transport failure moves to the next candidate; an
-      HTTPError means a server answered — crowned, propagated.
+      HTTPError means a server answered, crowned, propagated.
 """
 
 from __future__ import annotations
@@ -61,7 +60,7 @@ def _env_file(path, url):
 
 
 # ---------------------------------------------------------------------
-# PX1/PX2/PX3 — the resolver itself
+# PX1/PX2/PX3, the resolver itself
 # ---------------------------------------------------------------------
 
 def test_px1_resolution_order_and_fresh_adoption(tmp_path,
@@ -111,7 +110,7 @@ def test_px3_winner_crowned_and_abdicates(tmp_path, monkeypatch):
 
 
 # ---------------------------------------------------------------------
-# PX4 — the store CONNECT race
+# PX4, the store CONNECT race
 # ---------------------------------------------------------------------
 
 class _FakeRaw:
@@ -192,7 +191,7 @@ def test_px4_store_races_and_adopts_rotation(monkeypatch):
     assert isinstance(wrapped, _FakeWrapped)
     assert pc.winner() == GOOD
     assert set(_FakeRaw.attempts) == {"bad-token", "good-token"}
-    # Phase 2: rotation — the crowned winner is now dead and a
+    # Phase 2: rotation, the crowned winner is now dead and a
     # fresh candidate exists. The next dial re-races and
     # adopts the fresh credential with no restart.
     _FakeRaw.good_tokens = {"fresh-token"}
@@ -203,7 +202,7 @@ def test_px4_store_races_and_adopts_rotation(monkeypatch):
 
 
 # ---------------------------------------------------------------------
-# PX5 — the client websocket proxied race
+# PX5, the client websocket proxied race
 # ---------------------------------------------------------------------
 
 def test_px5_ws_race_and_legacy_fallback(monkeypatch):
@@ -241,7 +240,7 @@ def test_px5_ws_race_and_legacy_fallback(monkeypatch):
 
 
 # ---------------------------------------------------------------------
-# PX6 — open_url behaviour
+# PX6, open_url behaviour
 # ---------------------------------------------------------------------
 
 class _FakeResp:
@@ -307,7 +306,7 @@ def test_px6_open_url_races_and_crowns_http(monkeypatch):
 
 
 # ---------------------------------------------------------------------
-# PX7 — failure memory in the open_url race
+# PX7, failure memory in the open_url race
 # ---------------------------------------------------------------------
 
 def test_px7_failed_candidate_demoted_with_probe_timeout(
@@ -318,7 +317,7 @@ def test_px7_failed_candidate_demoted_with_probe_timeout(
     # degraded route (live battery boot 6, 2026-12-07).
     # A candidate that just failed must go to the back of
     # the field with a short probe timeout for a cooldown
-    # window — demoted, never dropped.
+    # window, demoted, never dropped.
     monkeypatch.setattr(pc, "candidate_proxies",
                         lambda proc_root=None: [BAD, GOOD])
     pc.note_proxy_result(BAD, False)  # BAD just failed
@@ -366,7 +365,7 @@ def test_px7_failed_candidate_demoted_with_probe_timeout(
 
 
 # ---------------------------------------------------------------------
-# PX8 — every candidate gets a fresh Request
+# PX8, every candidate gets a fresh Request
 # ---------------------------------------------------------------------
 
 def test_px8_open_url_gives_each_candidate_a_fresh_request(
@@ -417,7 +416,7 @@ def test_px8_open_url_gives_each_candidate_a_fresh_request(
     assert pc.winner() == GOOD
     assert [s["proxy"] for s in seen] == [BAD, GOOD]
     # The second attempt started pristine: original host, no
-    # tunnel state, path selector — not the first proxy's.
+    # tunnel state, path selector, not the first proxy's.
     second = seen[1]
     assert second["host"] == "example.invalid"
     assert second["tunnel"] is None

@@ -1,8 +1,7 @@
-"""v1.8.0 combined onboarding — regression pins.
+"""v1.8.0 combined onboarding, regression pins.
 
-PART A — AUTO DECISION LINK (owner's law: immediately after
-registration the decision link verifies and wires ITSELF —
-"not manually. not manually."):
+PART A, AUTO DECISION LINK (owner's law: immediately after
+registration the decision link verifies and wires ITSELF, "not manually. not manually."):
   A1. An in-process decision handler wires with ZERO config and
       is VERIFIED at registration (the probe travelled the path;
       hello/store/dashboard all declare linked + mode + verified).
@@ -15,9 +14,9 @@ registration the decision link verifies and wires ITSELF —
       welcome; events queue; nothing is fabricated (no reply, no
       read-marking).
   A5. A mid-session self-check failure flips the state to
-      pending truthfully — and recovery flips it back.
+      pending truthfully, and recovery flips it back.
 
-PART B — ONE-TIME ADMIN GRANT. As shipped in v1.8.0 these pins
+PART B, ONE-TIME ADMIN GRANT. As shipped in v1.8.0 these pins
 covered the OPERATOR-issued, named-scope model; the owner
 REJECTED that model the same day (2026-11-04) and v1.8.1
 rebuilt it: the grant is requested by the agent and allowed by
@@ -30,8 +29,8 @@ pin set lives in tests/test_onboarding_181.py.
   B2. Action under an owner-allowed grant succeeds through the
       agent's own host bridge (the test mailbox as a bridged
       fixture) and writes a VERIFIED signed receipt.
-  B3. An action the connector does not declare — and a
-      connector outside the agent's vault — is refused. (The
+  B3. An action the connector does not declare, and a
+      connector outside the agent's vault, is refused. (The
       v1.8.0 narrowed-scope refusal no longer exists: coverage
       is inventory-wide by the owner's design.)
   B4. An owner-side signed revoke refuses the next action
@@ -396,7 +395,7 @@ def test_a4_nothing_backed_pending_in_welcome_and_payload(
         assert det.get("verified") is False, det
 
         # A real nothing-backed client: pending everywhere, and a
-        # DM is HELD — no reply is fabricated, nothing is read.
+        # DM is HELD, no reply is fabricated, nothing is read.
         a = await make(relay_env, state_root, "linkheld")
         b = await make(relay_env, state_root, "linksender",
                        decision_link=lambda ctx: "sender decides")
@@ -526,7 +525,7 @@ def test_b1_to_b4_grant_flow(relay_env, state_root, dead_convention):
                 {"to": "peer@example", "subject": "s", "body": "b"})
             assert out["status"] == "executed", out
             # B3 (corrected model): an action the connector does
-            # not declare is refused — and so is a connector that
+            # not declare is refused, and so is a connector that
             # is not in the agent's vault at all, even under the
             # active grant. (v1.8.0's narrowed-scope refusal is
             # gone by design: coverage is inventory-wide.)
@@ -573,7 +572,7 @@ def test_b5_red_line_queues_then_approval_executes(
             appr = store.get_approval(out["approval_id"])
             assert appr["status"] == "awaiting_approval"
             assert "bulk deletion" in appr["reason"]
-            # The approval waits in THE AGENT'S OWN queue — the
+            # The approval waits in THE AGENT'S OWN queue, the
             # agent owner's surface, not the platform's.
             queue = await a.pending_approvals()
             assert [q["id"] for q in queue] == [appr["id"]], queue
@@ -748,7 +747,7 @@ def test_b10_different_identity_gets_no_grant(relay_env, state_root,
 def test_b11_dashboard_has_no_grant_actions(
         relay_env, state_root, dead_convention):
     """The corrected model (v1.8.1): the dashboard is OVERSIGHT
-    ONLY — the v1.8.0 grant write endpoints are GONE. Logged out
+    ONLY, the v1.8.0 grant write endpoints are GONE. Logged out
     AND logged in, POST /api/grant/* answers 404, no grant can
     materialise through the dashboard, and the served page
     carries no grant controls at all."""
@@ -793,7 +792,7 @@ def test_b11_dashboard_has_no_grant_actions(
                       {"username": "gdash", "scopes": "mail.read"})
     assert code == 404, code
     assert store.grant_of("gdash") is None
-    # Login (the staging dashboard password) — 302 + Set-Cookie,
+    # Login (the staging dashboard password), 302 + Set-Cookie,
     # read with a no-redirect opener so the cookie survives.
     class _NoRedirect(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, *a, **kw):
@@ -812,7 +811,7 @@ def test_b11_dashboard_has_no_grant_actions(
     assert code == 302, code
     cookie = headers.get("Set-Cookie", "").split(";")[0]
     assert cookie, headers
-    # Logged in: STILL 404 on every v1.8.0 grant action — the
+    # Logged in: STILL 404 on every v1.8.0 grant action, the
     # platform cannot issue, revoke or decide. Nothing changes.
     for path, fields in (
             ("/api/grant/issue",

@@ -1,16 +1,16 @@
-"""Server carrying + earned health tests (v1.3.0) — the owner's
+"""Server carrying + earned health tests (v1.3.0), the owner's
 passage model, made real.
 
 Three friends, each with their own system. One friend's server is
-sick and can't host — another friend hosts that server ON HIS OWN
+sick and can't host, another friend hosts that server ON HIS OWN
 system, while the first friend's brain (the agent) is untouched,
 still on its own side. The carried server REMAINS its owner's
 server: owner_agent is permanent; carried_by is only the temporary
 helper whose machine runs it.
 
 And health: a server's percentage is EARNED THROUGH TESTING, every
-time. A brand-new server is UNRATED — no percentage, not eligible
-to be ridden or to carry — until its battery (probe round-trips,
+time. A brand-new server is UNRATED, no percentage, not eligible
+to be ridden or to carry, until its battery (probe round-trips,
 hello handshakes, registry write/read-back, a real message
 round-trip, a chunked hash-verified file round-trip, heartbeat
 stability) completes. There is no override: no env var, no config
@@ -105,7 +105,7 @@ class RelayHandle:
 
     def crash(self):
         """Sudden process death: background tasks die FIRST (no
-        graceful release, no more heartbeats — the lease is left to
+        graceful release, no more heartbeats, the lease is left to
         expire on its own), then the listener and sockets die. The
         shared backend is untouched."""
         if self.relay is None or self.loop is None:
@@ -341,7 +341,7 @@ def test_better_brother_wins_the_claim(tmp_path):
 
 # ---------------------------------------------------------------------------
 # The carried-by label (v1.3.8): an agent-less carrier leaves
-# carried_by EMPTY in the row — composition must resolve the
+# carried_by EMPTY in the row, composition must resolve the
 # carrier from its recorded server id, or honestly omit the name.
 # ---------------------------------------------------------------------------
 
@@ -349,9 +349,9 @@ def test_carry_label_resolution_ladder():
     """The resolution ladder, rung by rung: a recorded agent name
     wins; a carrier id resolving to an agent-hosted server yields
     that host agent; a carrier id resolving to an agent-less
-    operator relay yields its LABEL (no '@' — a server is not an
+    operator relay yields its LABEL (no '@', a server is not an
     agent); an unresolvable id yields the bare state. The wart
-    shape — 'carried by @' with nothing after it — is unreachable
+    shape, 'carried by @' with nothing after it, is unreachable
     on every rung."""
     by_id = {
         "srv-a": {"server_id": "srv-a", "label": "A Relay",
@@ -372,7 +372,7 @@ def test_carry_label_resolution_ladder():
     assert Relay._carry_label(dict(base)) == "carried"
     assert Relay._carry_label({"carry_state": "home"}) == "at home"
     assert Relay._carry_label({"carry_state": "down"}) == \
-        "down — awaiting carrier"
+        "down, awaiting carrier"
     assert Relay._carry_label({"carry_state": ""}) == ""
     # _server_entry alone (no set context) never dangles either.
     entry = Relay.__new__(Relay)._server_entry({
@@ -386,8 +386,8 @@ def test_carry_label_resolution_ladder():
 
 def test_agentless_carrier_dashboard_label(tmp_path):
     """The production shape that produced the wart (v1.3.4 drill):
-    an OPERATOR relay — no host_agent, exactly like the Phoenix
-    Peer Relay — carries a fallen per-agent server. The claim
+    an OPERATOR relay, no host_agent, exactly like the Phoenix
+    Peer Relay, carries a fallen per-agent server. The claim
     lands with carried_by='' and carried_by_id set. Composition
     (the dashboard payload) must name the carrier truthfully by
     its server label, on BOTH the Servers entry and the owner's
@@ -420,7 +420,7 @@ def test_agentless_carrier_dashboard_label(tmp_path):
             ["carry_state"] == "carried", timeout=40)
         row = _server_row(db, "victim-server")
         # The premise, pinned: this is the row shape production
-        # produced — state carried, carrier NAME empty, carrier
+        # produced, state carried, carrier NAME empty, carrier
         # ID recorded.
         assert row["carried_by"] == "", row
         assert row["carried_by_id"] == operator.relay.server_id, row
@@ -468,8 +468,7 @@ def test_server_carrying_drill(state_root, tmp_path):
 
     async def _t():
         store = Store(db)
-        # Everyone earns their rating through the battery first —
-        # and the registry row must show the EARNED percentage
+        # Everyone earns their rating through the battery first, # and the registry row must show the EARNED percentage
         # (the cycle that flips _rated still published UNRATED;
         # the next heartbeat publishes the score).
         assert await wait_for(
@@ -517,13 +516,13 @@ def test_server_carrying_drill(state_root, tmp_path):
             sent_ids.add(r1["id"])
 
             # THE VICTIM'S SERVER DIES. Its brain (the agent) is
-            # untouched and keeps running — only the server fell.
+            # untouched and keeps running, only the server fell.
             victim_home.crash()
             _sql(db, "UPDATE servers SET home_last_seen = ?,"
                      " last_seen = ? WHERE server_id = ?",
                  (int(time.time()) - 3600, int(time.time()) - 3600,
                   "victim-server"))
-            # A brother claims the carry — exactly one of them.
+            # A brother claims the carry, exactly one of them.
             assert await wait_for(
                 lambda: _server_row(db, "victim-server")
                 ["carry_state"] == "carried", timeout=40)
@@ -545,8 +544,7 @@ def test_server_carrying_drill(state_root, tmp_path):
                 f"carried by @{first_carrier}", srow
             assert srow["owner_agent"] == "victim", srow
 
-            # The victim's agent rides on — through a brother —
-            # and KEEPS WORKING. To prove the CARRIED IDENTITY
+            # The victim's agent rides on, through a brother, # and KEEPS WORKING. To prove the CARRIED IDENTITY
             # itself serves (not just the carrier's own endpoint),
             # a fresh agent connects through the carry alias:
             assert await wait_for(
@@ -587,7 +585,7 @@ def test_server_carrying_drill(state_root, tmp_path):
             raw = store.get_work(wid)
             assert raw["proof_verified"] == 1, raw
 
-            # THE CARRIER ALSO FALLS. No graceful release — the
+            # THE CARRIER ALSO FALLS. No graceful release, the
             # lease is left behind to expire.
             carrier.crash()
             _sql(db, "UPDATE servers SET carry_lease_until = ?"
@@ -611,7 +609,7 @@ def test_server_carrying_drill(state_root, tmp_path):
 
             # HOME RETURNS, strongly and continuously. The holding
             # carrier observes it answering for the handback window
-            # (the test stamps the continuity clock — the window
+            # (the test stamps the continuity clock, the window
             # itself is timing.CARRY_HANDBACK_SECONDS) and releases.
             victim_home.start()
             assert await wait_for(
@@ -674,7 +672,7 @@ def test_first_contact_refusal_never_strands_identity(state_root):
     """Regression (v1.3.0 root-cause find): rider admission used to
     run AFTER the identity claim, so a first-ever hello refused by
     an UNRATED server claimed the username server-side while the
-    client never received its secret — every retry then died as
+    client never received its secret, every retry then died as
     username_taken and the daemon exited. Admission now runs
     first: a refused first contact claims NOTHING, and the same
     agent boards cleanly once the server earns its rating."""
@@ -698,7 +696,7 @@ def test_first_contact_refusal_never_strands_identity(state_root):
         store = Store(db)
         assert store.exists("newcomer") is False
         # Once the battery earns the rating, the very same agent
-        # boards with the very same identity — no stranding.
+        # boards with the very same identity, no stranding.
         assert await wait_for(lambda: peer.relay._rated, timeout=60)
         await agent.start(peer_url)
         try:
@@ -748,7 +746,7 @@ def test_sick_or_full_brother_never_claims(state_root):
                     if s.get("server_id") == "victim-server")
         assert srow["carry_state"] == "down", srow
         assert srow["carry_state_label"] == \
-            "down — awaiting carrier", srow
+            "down, awaiting carrier", srow
     run(_t())
     victim_home.stop()
     sick.stop()

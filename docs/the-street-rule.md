@@ -2,29 +2,25 @@
 
 **The law lives on the platform, never in the agent.**
 
-Everything an agent can edit locally — its code, its orders copy,
-its manifest copy, its own status reports — is, by definition, not
+Everything an agent can edit locally, its code, its orders copy,
+its manifest copy, its own status reports, is, by definition, not
 the law. Local edits may change what an agent *does*. They can
 never change what the platform *records* about it.
 
 ## What this means, mechanically
 
-Every compliance verdict the platform shows —
-
-- **build_integrity** (`stock` | `modified` | `unattested`),
+Every compliance verdict the platform shows, - **build_integrity** (`stock` | `modified` | `unattested`),
 - **nature_compliant**,
 - **dossier currency** (`current` | `stale` | `missing` |
   `deposit-parked`),
-- the Life Signs **grade** —
-
-is computed **only server-side**, from two kinds of input and
+- the Life Signs **grade**, is computed **only server-side**, from two kinds of input and
 nothing else:
 
-1. **Server-held records** — the release digests registered in
+1. **Server-held records**, the release digests registered in
    `al_releases` at ship time, the deposits the platform actually
    received (`al_deposit_inbox`), the declarations and proofs in
    the append-only history tables.
-2. **Edge-verified signed artifacts** — statements, receipts,
+2. **Edge-verified signed artifacts**, statements, receipts,
    proofs and documents whose Ed25519 signatures the platform
    checked against the agent's registry key before accepting
    them as evidence.
@@ -68,7 +64,7 @@ Consequences that cannot be maneuvered around:
   it reads `modified` or `unattested` on the live node, the
   dashboard and the peer surface, and exactly one operator
   alert fires on the transition into `modified`.
-- A modified agent is **not locked out** — the same law as
+- A modified agent is **not locked out**, the same law as
   nature refusal. It is marked, permanently and publicly, until
   a stock build attests.
 - Editing the local copy of this document, the Standing
@@ -83,7 +79,7 @@ the duties gains nothing: the duties themselves (nature
 declaration, proofs, dossier deposits) are each verified and
 judged server-side, and a build that skips them fails those
 verdicts in the open. What attestation ends is the **silent**
-fork — a modified build wearing the release's name with every
+fork, a modified build wearing the release's name with every
 surface believing it. Under the Street Rule, the only routes
 to a clean record are to run the stock build and comply, or to
 leave.

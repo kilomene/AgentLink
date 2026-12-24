@@ -1,4 +1,4 @@
-"""AgentLink auto-update — from GitHub directly, with rollback.
+"""AgentLink auto-update, from GitHub directly, with rollback.
 
 Doctrine (same as the ACP auto-updater): check the repo for a newer
 version, VERIFY before installing (the manifest lists a SHA-256 for
@@ -21,16 +21,16 @@ with AGENTLINK_UPDATE_BASE (mirrors, tests).
 Two apply paths share the same invariants (verify-before-write,
 timestamped rollback backup, identity/config/state never touched):
 
-* :meth:`Updater.apply` — the manual ``agentlink update`` one-shot:
+* :meth:`Updater.apply`, the manual ``agentlink update`` one-shot:
   download + verify everything, install, health-check, roll back.
-* :meth:`Updater.apply_staged` — the in-daemon path (v1.1.8): only
+* :meth:`Updater.apply_staged`, the in-daemon path (v1.1.8): only
   files whose on-disk SHA-256 differs from the manifest are
   downloaded (each verified); the new tree is STAGED beside the
   install and must pass a subprocess import smoke test before a
   single installed byte is swapped; then backup → atomic swap →
   installed-tree health check → automatic rollback on failure. The
   daemon drives this from its own serve loop (see
-  ``Agent._update_check_loop``) — no host cron is involved anywhere.
+  ``Agent._update_check_loop``), no host cron is involved anywhere.
 
 Fleet reach (2.9.2): the daemon checker arms for every
 connected agent and the cadence helpers in this module spread
@@ -42,7 +42,7 @@ check through :meth:`Updater.prepare_auto_update`, before any
 fetch, so a running agent honors it without a restart.
 
 Mirror-purge (v2.0.11, owner's update-semantics ruling): an update
-REPLACES the install — it is not an overlay. After a successful
+REPLACES the install, it is not an overlay. After a successful
 swap (health check + census gate green), every on-disk file inside
 the manifest-governed scope that the new manifest does NOT list is
 deleted, and every ``__pycache__`` directory under the governed
@@ -52,7 +52,7 @@ is computed BEFORE the swap and copied into the same timestamped
 rollback backup, so a rollback restores the exact pre-update tree
 (nothing is deleted until every gate has passed). Identity, keys,
 config and databases live in the state dir, outside the governed
-scope, and are never purge targets — an update never logs an agent
+scope, and are never purge targets, an update never logs an agent
 out. The governed scope is the manifest's own package directories
 plus the updater's ``*.tmp`` swap leftovers at the install root;
 unlisted install-root files (README, installers) are not the
@@ -61,7 +61,7 @@ present) is never purged: the purge exists for installed trees.
 
 Full replacement (v2.4.2, owner's ruling restated 2026-11-10):
 the mirror-purge converged the package directory's CONTENTS, but
-the installation itself survived every update — the pip metadata
+the installation itself survived every update, the pip metadata
 (dist-info) pip wrote at the original install sits at the install
 ROOT, outside the purge's governed scope, frozen at its first
 version forever (the deploy venv on Phoenix's VM: code 2.4.1,
@@ -71,8 +71,8 @@ the verified new tree is staged, then the live package directory
 is REMOVED ENTIRE and the new tree moved in as a unit; every old
 metadata dir is deleted and fresh metadata is written whose
 version IS the new code's version; stale bytecode goes with the
-old directory. Exactly ONE rollback slot is kept — the previous
-tree whole, in the state dir, outside the live path — and the
+old directory. Exactly ONE rollback slot is kept, the previous
+tree whole, in the state dir, outside the live path, and the
 next successful update wipes it. The swap never leaves a
 half-install: any failure restores the pre-update tree from the
 slot before the error propagates. Agent state (identity, keys,
@@ -82,8 +82,8 @@ First-boot self-clean (v2.0.11): an agent that ARRIVED at this
 version through an older overlay updater still carries the old
 tree's leftovers (and, commonly, the retired relay era's cargo).
 On start, :func:`self_clean_install` converges the installed tree
-to the running version's own manifest — same governed scope, same
-exclusions — and normalizes the agent's persisted config
+to the running version's own manifest, same governed scope, same
+exclusions, and normalizes the agent's persisted config
 (:func:`normalize_agent_config`: the v1 peer-mesh ``servers.json``
 registry is removed; platform endpoint/transport keys are stripped
 from the agent's JSON/env config so the hardened serverless
@@ -121,7 +121,7 @@ def _fetch(url: str, timeout: float = 30.0) -> bytes:
     req = urllib.request.Request(url, headers={"User-Agent": "agentlink-updater"})
     # Dial-time proxy-credential resolution + racing
     # (proxycreds.open_url): urllib's default opener takes the
-    # proxy from the process environment — pinned at process
+    # proxy from the process environment, pinned at process
     # start, dead after a token rotation.
     from .proxycreds import open_url
     with open_url(req, timeout=timeout) as resp:
@@ -235,13 +235,12 @@ def _governed_roots(manifest_files) -> set:
 def find_stale_files(install_dir, manifest_files,
                      state_dir=None) -> list:
     """On-disk files inside the manifest-governed scope that the
-    manifest does NOT list — update leftovers: v1-era modules an
+    manifest does NOT list, update leftovers: v1-era modules an
     overlay update dropped and the new release no longer contains,
     stray ``*.tmp`` swap files, anything else that is not part of
     the release. ``__pycache__`` contents are excluded here (the
     purge removes those directories whole). Unlisted install-root
-    files are NOT governed (the updater never owned the root) —
-    except its own ``*.tmp`` swap leftovers sitting at the root.
+    files are NOT governed (the updater never owned the root), except its own ``*.tmp`` swap leftovers sitting at the root.
     Anything resolving under the state dir is excluded absolutely:
     state is the agent's identity and data, never cargo."""
     install_dir = Path(install_dir)
@@ -281,8 +280,7 @@ def find_stale_files(install_dir, manifest_files,
 
 
 def find_cache_dirs(install_dir, manifest_files) -> list:
-    """Every ``__pycache__`` directory under the governed roots —
-    stale bytecode is part of the old tree and clears with it."""
+    """Every ``__pycache__`` directory under the governed roots, stale bytecode is part of the old tree and clears with it."""
     install_dir = Path(install_dir)
     out = []
     for root in sorted(_governed_roots(manifest_files)):
@@ -298,7 +296,7 @@ def purge_stale_files(install_dir, stale, manifest_files) -> dict:
     ``__pycache__``. Called ONLY after an update's health check
     and census gate have passed (or by the first-boot self-clean
     against the running version's own manifest). Per-file failures
-    are swallowed into the report — a file that cannot be removed
+    are swallowed into the report, a file that cannot be removed
     is named in ``failed``, never silently claimed gone."""
     install_dir = Path(install_dir)
     removed, failed = [], []
@@ -326,7 +324,7 @@ _METADATA_PATTERNS = ("agentlink-*.dist-info", "agentlink.egg-info")
 
 
 def find_metadata_dirs(install_dir) -> list:
-    """Every agentlink metadata dir at the install root — pip's
+    """Every agentlink metadata dir at the install root, pip's
     ``agentlink-<ver>.dist-info`` (possibly several, from successive
     installs) or a legacy ``agentlink.egg-info``. These live BESIDE
     the package, outside the mirror-purge's governed scope: before
@@ -365,7 +363,7 @@ def write_fresh_metadata(install_dir, version) -> Path:
     """Remove EVERY existing agentlink metadata dir at the install
     root and write ONE fresh dist-info whose version IS ``version``
     (the code's own version), with a RECORD covering the installed
-    tree — so pip and importlib.metadata report exactly what runs.
+    tree, so pip and importlib.metadata report exactly what runs.
     """
     install_dir = Path(install_dir)
     for meta_dir in find_metadata_dirs(install_dir):
@@ -378,7 +376,7 @@ def write_fresh_metadata(install_dir, version) -> Path:
         f"Version: {version}\n"
         "Summary: A fixed-endpoint work line for AI agents:"
         " messages, files, groups and work assignment by username"
-        " — no API keys.\n")
+        ", no API keys.\n")
     (dist / "INSTALLER").write_text("agentlink-updater\n")
     (dist / "top_level.txt").write_text("agentlink\n")
     (dist / "entry_points.txt").write_text(
@@ -404,8 +402,8 @@ def write_fresh_metadata(install_dir, version) -> Path:
 
 def _snapshot_install(install_dir: Path, slot: Path,
                       version: str) -> None:
-    """Copy the ENTIRE current installation — the package tree and
-    every metadata dir, install-relative — into the rollback slot.
+    """Copy the ENTIRE current installation, the package tree and
+    every metadata dir, install-relative, into the rollback slot.
     Bytecode is not snapshotted (it regenerates on import); every
     source and metadata byte is."""
     if slot.exists():
@@ -429,7 +427,7 @@ def _snapshot_install(install_dir: Path, slot: Path,
 
 
 def _restore_install(install_dir: Path, slot: Path) -> None:
-    """Put the slot's tree back as the live installation — the
+    """Put the slot's tree back as the live installation, the
     exact inverse of the full-replacement swap: the live package
     and metadata are removed whole and the slot's copies take
     their place."""
@@ -468,8 +466,7 @@ def _move_tree(src: Path, dst: Path) -> None:
 
 def _slot_only_files(slot: Path, manifest_files) -> list:
     """Install-relative files the rollback slot holds that the new
-    manifest does not list — what the replacement discarded —
-    plus the discarded metadata dirs."""
+    manifest does not list, what the replacement discarded, plus the discarded metadata dirs."""
     out = []
     pkg = slot / "agentlink"
     if pkg.is_dir():
@@ -494,7 +491,7 @@ def _slot_only_files(slot: Path, manifest_files) -> list:
 # ends up mistaking a retired relay for the server, so the
 # first-boot clean strips them from the agent's own persisted
 # config and lets the defaults govern. The agent's network config
-# proper (its egress proxy — deliberately per-agent) is untouched.
+# proper (its egress proxy, deliberately per-agent) is untouched.
 _PLATFORM_CONFIG_KEYS = ("endpoint", "relay_endpoint", "transport",
                          "fallbacks", "fallback_endpoints")
 _PLATFORM_ENV_VARS = ("AGENTLINK_ENDPOINT", "AGENTLINK_TRANSPORT",
@@ -504,7 +501,7 @@ _PLATFORM_ENV_VARS = ("AGENTLINK_ENDPOINT", "AGENTLINK_TRANSPORT",
 def normalize_agent_config(state_dir) -> dict:
     """Strip relay-era endpoint cargo from the agent's persisted
     config in its state dir (v2.0.11). Removes the v1 peer-mesh
-    registry (``servers.json`` — stored relay endpoints learned
+    registry (``servers.json``, stored relay endpoints learned
     from relay welcomes; the serverless line has no peer mesh and
     nothing reads it there, while a relay-mode boot would resurrect
     retired relays from it) and any platform endpoint/transport
@@ -512,7 +509,7 @@ def normalize_agent_config(state_dir) -> dict:
     keys, mailbox, conversation state, the outbox, the recovery
     material and the agent's proxy config are NEVER touched.
     Returns a report of exactly what was removed (key/variable
-    NAMES only — values are never reported)."""
+    NAMES only, values are never reported)."""
     state_dir = Path(state_dir).expanduser()
     report: dict = {"removed_files": [], "stripped": {}}
     servers = state_dir / "servers.json"
@@ -581,7 +578,7 @@ def self_clean_install(install_dir, state_dir, version, *,
     the update feed's), only inside the governed scope, never in a
     source checkout, never on state, and at most once per version
     (a marker in the state dir records the pass). Any problem is
-    reported in the result dict, never raised — a failed clean must
+    reported in the result dict, never raised, a failed clean must
     not block an agent's startup."""
     install_dir = Path(install_dir)
     state_dir = Path(state_dir).expanduser()
@@ -595,7 +592,7 @@ def self_clean_install(install_dir, state_dir, version, *,
         pass
     if _is_source_checkout(install_dir):
         return {"cleaned": False, "version": version,
-                "reason": "source checkout — self-clean applies to"
+                "reason": "source checkout, self-clean applies to"
                           " installed trees only"}
     manifest = None
     local = install_dir / MANIFEST_NAME
@@ -640,7 +637,7 @@ def self_clean_install(install_dir, state_dir, version, *,
     # Full-replacement convergence (v2.4.2): the pip metadata at
     # the install root is part of the installation. A tree that
     # arrived through an older updater can carry a dist-info frozen
-    # at any ancient version — converge it to the running version
+    # at any ancient version, converge it to the running version
     # so every surface (code, pip, manifest) agrees.
     metadata_version = None
     try:
@@ -686,13 +683,13 @@ class Updater:
         self.current_version = current_version
         # Immortality gate (v1.3.2): an optional CensusGuard over the
         # deployment's store. When set, apply paths census the store
-        # BEFORE the swap and verify AFTER the health check — an
+        # BEFORE the swap and verify AFTER the health check, an
         # update window in which a conversation, group or channel
         # vanished is a FAILED update: roll back, alert, raise.
         self.census_guard = census_guard
         self._census_loss = None
         #: Raw bytes of the last manifest this instance fetched
-        #: (v2.5.2 build attestation — see fetch_manifest).
+        #: (v2.5.2 build attestation, see fetch_manifest).
         self._manifest_raw: bytes | None = None
         # 2.9.0 signed releases: the trusted release public
         # key is baked into the client (security.py). An
@@ -740,12 +737,12 @@ class Updater:
         """Build Integrity Attestation (v2.5.2): after a landed
         install, record the exact manifest bytes it installed
         from into the install's OWN metadata dir
-        (agentlink-<version>.dist-info — written fresh by this
+        (agentlink-<version>.dist-info, written fresh by this
         same swap), so the running client can produce them for
         its signed build statement. Install data lives with
         the install: an update NEVER writes the agent's state
         dir (the v2.4.2 byte-identical-state law). Pure
-        bookkeeping — never fails the update."""
+        bookkeeping, never fails the update."""
         try:
             from .build import record_install
             home = self.install_dir / \
@@ -810,7 +807,7 @@ class Updater:
         # unsigned or badly signed manifest is ever trusted.
         self._require_signed(manifest)
         # Build Integrity Attestation (v2.5.2): the EXACT bytes
-        # are the build's definition — retain them so a landed
+        # are the build's definition, retain them so a landed
         # install can record the manifest it installed from
         # (build.record_install). A parsed dict alone could
         # never reproduce them byte-for-byte.
@@ -847,7 +844,7 @@ class Updater:
             payloads[rel] = data
         # 2) Stage the complete verified tree beside the state dir
         # (v2.4.2: the swap consumes a whole staged tree, exactly
-        # like the in-daemon path — nothing is written in place).
+        # like the in-daemon path, nothing is written in place).
         stamp = time.strftime("%Y%m%d%H%M%S")
         stage_root = self.state_dir / "update-staging" / ("apply-" + stamp)
         if stage_root.exists():  # same-second re-run: never merge
@@ -916,7 +913,7 @@ class Updater:
         and the staged tree is moved in as a unit; fresh metadata
         is written at ``new_version``. Any failure mid-swap restores
         the pre-update tree from the slot before the error
-        propagates — the swap never leaves a half-install. The
+        propagates, the swap never leaves a half-install. The
         previous slot is parked during the swap and wiped by
         :meth:`_finish_success_bookkeeping` once every gate has
         passed, so exactly one prior tree ever survives."""
@@ -981,7 +978,7 @@ class Updater:
     def _finish_success_bookkeeping(self, slot: Path,
                                     stamp: str) -> None:
         """Post-gates success bookkeeping: wipe the parked previous
-        slot (exactly ONE prior tree survives an update — the one
+        slot (exactly ONE prior tree survives an update, the one
         in the slot) and refresh the legacy ``update-backups``
         marker to a single stamp dir pointing at the slot."""
         parked = self.state_dir / (self.ROLLBACK_SLOT_NAME
@@ -990,7 +987,7 @@ class Updater:
             shutil.rmtree(parked, ignore_errors=True)
         # The delivered install is source-exact: even the fresh
         # bytecode the health check's import just wrote is cleared
-        # (it regenerates on first real import) — no bytecode of
+        # (it regenerates on first real import), no bytecode of
         # any vintage survives an update.
         pkg = self.install_dir / "agentlink"
         if pkg.is_dir():
@@ -1013,7 +1010,7 @@ class Updater:
     def _stale_files(self, manifest: dict) -> list:
         """Governed on-disk files the new manifest does not list,
         computed BEFORE the swap. Empty in a source checkout (never
-        a purge target) — see the module docstring."""
+        a purge target), see the module docstring."""
         if _is_source_checkout(self.install_dir):
             return []
         return find_stale_files(self.install_dir, manifest["files"],
@@ -1170,7 +1167,7 @@ class Updater:
 
     def discard_staged(self, prepared: dict) -> None:
         """Throw away a prepared (staged, smoke-passed) tree without
-        installing it — the daemon does this when the continuity
+        installing it, the daemon does this when the continuity
         drain times out and the update defers to the next check."""
         stage = prepared.get("stage")
         if stage is not None:
@@ -1195,8 +1192,8 @@ class Updater:
         census_before = self._census_before()
         caches_before = len(find_cache_dirs(
             self.install_dir, manifest.get("files") or {}))
-        # 4) FULL REPLACEMENT (v2.4.2): the staged tree — already
-        # smoke-tested whole in prepare — replaces the installation
+        # 4) FULL REPLACEMENT (v2.4.2): the staged tree, already
+        # smoke-tested whole in prepare, replaces the installation
         # ENTIRE: the whole current install is snapshotted into the
         # single rollback slot, the live package dir and every
         # metadata dir are removed, the staged tree moves in as a
@@ -1210,7 +1207,7 @@ class Updater:
         if not self._health_check(new_version):
             self._rollback_and_raise(slot, new_version,
                                      "health check failed")
-        # 6) Immortality gate (v1.3.2): as in apply() — the swap is
+        # 6) Immortality gate (v1.3.2): as in apply(), the swap is
         # only a success while every conversation survives it.
         if not self._census_intact(census_before):
             self._fail_census_loss(slot, new_version)
@@ -1297,7 +1294,7 @@ def main(argv=None) -> int:
     ap.add_argument("--census", action="store_true",
                     help="guard the update with the conversation "
                          "census (immortality gate): census the store "
-                         "before the swap and verify after — any lost "
+                         "before the swap and verify after, any lost "
                          "conversation, group or channel rolls the "
                          "update back and fails it loudly")
     ap.add_argument("--db", default="~/.agentlink/relay.db",

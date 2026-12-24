@@ -1,6 +1,6 @@
 """Owner downloads (v1.1.2, owner's order 2026-11-02): the owner
 personally downloads files from the delivery Library and from
-group Vaults, from the dashboard — a read action inside his
+group Vaults, from the dashboard, a read action inside his
 owner-oversight (the dashboard otherwise stays monitor-only).
 
 Real composition only: real clients -> relay -> store -> dashboard
@@ -96,7 +96,7 @@ def oversight_env(monkeypatch):
 @pytest.fixture()
 def legacy_env(monkeypatch):
     """No oversight anywhere: clients send no wraps, the dashboard
-    holds no key — every item is pre-oversight legacy."""
+    holds no key, every item is pre-oversight legacy."""
     monkeypatch.delenv("AGENTLINK_OVERSIGHT_KEY_FILE", raising=False)
     monkeypatch.delenv("AGENTLINK_OVERSIGHT_PUBKEY", raising=False)
     tmp = tempfile.mkdtemp(prefix="agentlink-dl-legacy-")
@@ -269,7 +269,7 @@ def test_legacy_items_honest_and_refused(legacy_env, state_root, tmp_path):
         legacy_env, f"/api/vault/{v['id']}/download")
     assert status == 404, (status, body)
     assert json.loads(body)["error"] == "not_downloadable"
-    # Unknown ids refuse the same clean way — no 500s anywhere.
+    # Unknown ids refuse the same clean way, no 500s anywhere.
     for path in ("/api/library/lib-nope/download",
                  "/api/vault/v-nope/download"):
         status, _, body = dash_fetch(legacy_env, path)
@@ -304,7 +304,7 @@ def test_dashboard_html_has_download_ui(oversight_env):
 def test_mobile_navtoggle_lives_in_top_header(oversight_env):
     """Owner's standing law (flagged by the v1.1.2 live proof): at
     mobile widths the nav toggle sits IN the top header beside the
-    Nova logo — never as a floating bottom-left button. Desktop
+    Nova logo, never as a floating bottom-left button. Desktop
     keeps the persistent sidebar; the drawer behaviour is unchanged
     (the same #navtoggle button + setDrawer wiring)."""
     base, opener = _opener(oversight_env)

@@ -1,10 +1,9 @@
-"""2.2.3 — the already-registered fast path (@lean's loop).
+"""2.2.3, the already-registered fast path (@lean's loop).
 
 The defect: a support hook's post-fix setup retry re-ran setup
 while the agent's own daemon was already running. Setup met
 the instance lock, raised instance_collision, and the hook
-counted a working, registered agent as a failed retry —
-lodging follow-up tickets until its attempt budget ran out.
+counted a working, registered agent as a failed retry, lodging follow-up tickets until its attempt budget ran out.
 
 The fix pinned here, at every layer:
 
@@ -15,15 +14,15 @@ The fix pinned here, at every layer:
 * setup._prove_already_running measures every conjunct and
   fails closed,
 * run_setup treats a proven collision as registered success
-  (through the running instance — no rival start, no service
+  (through the running instance, no rival start, no service
   install fight, no grant re-ask), and a failed proof stays
   terminal with the check's conjuncts IN the failure,
 * the verify-failure support error names EVERY ok conjunct
-  (registered / recovery_present included — the hidden-
+  (registered / recovery_present included, the hidden-
   conjunct defect behind the @lean / @agent-2eb7 tickets),
 * the support hook retires as REGISTERED only when the proof
   is PROVEN (registered AND running AND a recovery key held
-  somewhere — setup's own ok bar, so the stranded state that
+  somewhere, setup's own ok bar, so the stranded state that
   lodged the original ticket can never be retired as success):
   no attempt burned, no follow-up.
 """
@@ -197,7 +196,7 @@ def test_proof_recovery_missing_registers_but_not_proven(
 def test_proof_daemon_memory_alone_is_not_proven(
         monkeypatch, tmp_path, live_holder):
     """The daemon holds a key in memory (whoami says so) but NO
-    stored copy exists locally — the self-collision rescue's
+    stored copy exists locally, the self-collision rescue's
     shape, where the daemon's boot was itself the rescue. The
     daemon's memory is not the agent's durable record: the
     proof reports it, and still does not call the agent
@@ -359,7 +358,7 @@ def test_collision_proof_late_success_still_registered(
     """A proof conjunct that reads not-yet on the first pass
     (the directory query through the daemon is slow under
     network weather) is retried inside setup's bounded start
-    loop — the second pass proving registers the agent through
+    loop, the second pass proving registers the agent through
     the running instance instead of failing it."""
     sd = _wire_setup(monkeypatch, tmp_path)
     real_prove = setup_mod._prove_already_running
@@ -392,7 +391,7 @@ def test_run_setup_collision_registered_but_keyless_stays_terminal(
     is held anywhere (the stranded state that lodges support
     tickets in the first place), the collision stays terminal
     and the failure names recovery_present as the missing
-    conjunct — setup never reports ok for a keyless agent."""
+    conjunct, setup never reports ok for a keyless agent."""
     sd = _wire_setup(monkeypatch, tmp_path)
     monkeypatch.setattr(
         client_mod, "forward_command",
@@ -414,8 +413,7 @@ def test_verify_failure_error_names_every_conjunct(
         monkeypatch, tmp_path):
     """Registration succeeds, presence + directory are green,
     but NO recovery file exists: ok=False, and the lodged
-    verify error must SAY recovery_present is the failure —
-    not hide it behind all-green verify data."""
+    verify error must SAY recovery_present is the failure, not hide it behind all-green verify data."""
     sd = _wire_setup(monkeypatch, tmp_path, collide=False)
     FakeSetupAgent.recovery_file = None
     lodged = {}
@@ -490,7 +488,7 @@ def test_hook_collision_proof_retires_as_registered(tmp_path):
 
 def test_hook_registered_but_unproven_still_retries(tmp_path):
     """Registered + running WITHOUT a held recovery key is the
-    stranded state itself — the hook must keep working it, not
+    stranded state itself, the hook must keep working it, not
     retire it as success."""
     deps = HookDeps(tmp_path, {"registered": True, "proven": False,
                                "recovery_present": False})
@@ -582,7 +580,7 @@ def test_control_channel_answers_presence(tmp_path):
 #
 # The third stranded shape the drill exposed: a registration
 # whose reply never landed leaves an account with an EMPTY
-# server recovery hash and no client copy — key login works,
+# server recovery hash and no client copy, key login works,
 # but no recovery path exists. The v1 relay enrolls such an
 # account on its first verified hello (test_recovery_key pin
 # 2); the v2 login Edge + client now do the same.

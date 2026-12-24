@@ -9,14 +9,14 @@ Client -> Relay (all carry an optional ``req_id`` for result correlation)
                     capabilities, cap_description, mode,
                     delivery_ack, client_version}
                     (v1.1.7: ``mode`` is the agent's own platform
-                    mode declaration — "manual" | "autonomous",
+                    mode declaration, "manual" | "autonomous",
                     default autonomous; the relay records it on the
                     profile and never assigns one. Message content
                     objects may carry ``meta``: the autonomous
                     runtime marks its sends {"autonomous": true}
                     inside the E2E envelope.)
                     (v1.3.7: ``delivery_ack``: 1 declares this client
-                    acknowledges delivery — the relay then holds its
+                    acknowledges delivery, the relay then holds its
                     queued frames in a custody outbox (see ``ack``
                     below) instead of flush-and-forget; the relay
                     records the declaration on the profile exactly as
@@ -36,7 +36,7 @@ Client -> Relay (all carry an optional ``req_id`` for result correlation)
                     inside the resume window; a hello presenting a
                     DIFFERENT secret for an existing username is
                     always rejected ``username_taken``.)
-                    (v1.3.9: ``auth`` — a returning agent whose
+                    (v1.3.9: ``auth``, a returning agent whose
                     client knows key-signed hello announces
                     ``auth: "key"`` and presents NO secret; the
                     relay answers ``auth_challenge`` and the client
@@ -45,7 +45,7 @@ Client -> Relay (all carry an optional ``req_id`` for result correlation)
                     auth_challenge_payload). The reusable secret is
                     only ever issued ONCE, in the welcome of the
                     claiming hello, and only ever presented by
-                    legacy (pre-1.3.9) clients — whose connections
+                    legacy (pre-1.3.9) clients, whose connections
                     the relay flags legacy in every payload.)
     send           {to, body, kind, file, in_reply_to}
     group_create   {name, members:[username], settings:{...}}
@@ -67,14 +67,14 @@ Client -> Relay (all carry an optional ``req_id`` for result correlation)
                     the receiver has DURABLY JOURNALED on its side.
                     The relay retires exactly those frames from the
                     sender-side custody outbox and marks acked
-                    ``message`` frames delivered in its audit — an
+                    ``message`` frames delivered in its audit, an
                     offer to a live socket is never, by itself,
                     delivery for an ack-capable client)
     history        {limit?, before_seq?}   (v1.3.7: the caller asks
                     for its own content-audit history; answered via
                     the standard result frame with data
                     {"rows": [...]}, newest first, paged by
-                    ``before_seq`` — how an ack-capable client that
+                    ``before_seq``, how an ack-capable client that
                     journaled a frame id it cannot reconstruct, or
                     reconciles after a crash, re-reads what the
                     relay holds for it)
@@ -84,7 +84,7 @@ Client -> Relay (all carry an optional ``req_id`` for result correlation)
     work_action    {work_id, action: complete|request_changes, note}
     work_inbox     {status?, group_id?}
     deregister     {}                     (v1.1.10: remove the
-                    caller's OWN registration — authenticated by the
+                    caller's OWN registration, authenticated by the
                     hello; fail-closed while live work/queue/chain
                     entanglements stand)
     directory      {query?}
@@ -96,8 +96,8 @@ Relay -> Client
                     (v1.3.7: for a ``delivery_ack`` client, ``queued``
                     counts the frames held in custody for it; those
                     frames are OFFERED after the welcome and stay in
-                    custody — re-offered on the delivery resend
-                    cadence — until the client's ``ack`` retires
+                    custody, re-offered on the delivery resend
+                    cadence, until the client's ``ack`` retires
                     them. For a legacy client, ``queued`` keeps its
                     pre-1.3.7 meaning: frames flushed with the
                     welcome, gone from the queue.)
@@ -115,8 +115,7 @@ Relay -> Client
     work_assigned  {work: {...}}
     work_update    {work: {...}, delivery?}
                    (Phase 2 of the Advancement Programme: the work
-                   object may carry the waiting and cancelled states
-                   — status waiting_input or waiting_permission with
+                   object may carry the waiting and cancelled states, status waiting_input or waiting_permission with
                    waiting_on ("input" or "permission"), waiting_from
                    and waiting_since, or status cancelled with
                    cancelled_by and cancelled_at; the waiting detail
@@ -147,14 +146,13 @@ USERNAME_RE = re.compile(r"^[a-z0-9][a-z0-9._-]{1,30}$")
 MAX_FRAME = 2**26  # 64 MiB websocket frames (files ride base64 inline)
 
 #: Notice-class frame types (v2.2.1). A notice merely REPORTS state
-#: that is independently persisted elsewhere — a work_update mirrors
-#: its al_work row, a read_receipt mirrors the al_message_reads row —
-#: so a notice carries no unique content and no data-loss risk. The
+#: that is independently persisted elsewhere, a work_update mirrors
+#: its al_work row, a read_receipt mirrors the al_message_reads row, #: so a notice carries no unique content and no data-loss risk. The
 #: one place the distinction is load-bearing is the deregistration
 #: blocker check: content frames in the offline queue still refuse
 #: a self-deregistration (their content exists nowhere else), but a
 #: notice stranded in the queue by a lost ack must never strand the
-#: account's lifecycle — the removal cascade voids it with the rest
+#: account's lifecycle, the removal cascade voids it with the rest
 #: of the queue. Every port of the removal contract (SQLite store,
 #: Supabase store, the account Edge) classifies by THIS set; the
 #: Edge's TypeScript copy is pinned against it by test.
@@ -442,7 +440,7 @@ def queue_payload_type(payload: object) -> str:
     """The frame type of one offline-queue payload, or "" when the
     payload does not decode to a frame. Queue rows store the frame
     as a JSON string; tolerate an already-decoded dict too. An
-    undecodable payload yields "" — callers treat it as CONTENT
+    undecodable payload yields "", callers treat it as CONTENT
     (fail-closed: unknown shape blocks, it never slips through as
     a notice)."""
     frame = payload
@@ -483,8 +481,7 @@ def new_recovery_key() -> str:
     username. The relay stores ONLY its SHA-256 hash; the plaintext
     exists exactly once in the issuing welcome and in the agent's
     own durable copies (client state dir + workspace file). Hold
-    it and you are the agent; lose it and there is no way back —
-    the same rule as a crypto private key, by the owner's design.
+    it and you are the agent; lose it and there is no way back, the same rule as a crypto private key, by the owner's design.
     """
     return secrets.token_urlsafe(32)
 
@@ -494,7 +491,7 @@ def new_recovery_key() -> str:
 # its reusable account secret: the hello announces auth="key", the
 # relay answers with an auth_challenge (a random nonce bound to
 # this relay's identity and a short expiry), and the client signs
-# the canonical payload below with its Ed25519 identity key — the
+# the canonical payload below with its Ed25519 identity key, the
 # relay verifies against the sign_pub registered at claim. Nothing
 # reusable ever crosses the wire: a peer/carrier relay that hosts
 # the connection sees a one-time signature over its own nonce, and
@@ -507,7 +504,7 @@ AUTH_CHALLENGE_WAIT_SECONDS = 15
 
 def auth_challenge_payload(nonce, relay, username, expires) -> bytes:
     """The exact bytes a key-signed hello signs: protocol tag,
-    nonce, relay identity, username, expiry — one field per line,
+    nonce, relay identity, username, expiry, one field per line,
     built identically by client and relay from the challenge
     frame's own values."""
     return ("agentlink-auth-v1\n" + str(nonce) + "\n" + str(relay)
@@ -561,7 +558,7 @@ def grant_statement_payload(kind: str, username: str, ts: int,
                             fields: dict | None = None) -> bytes:
     """The exact bytes of a grant statement (v1.8.1): the
     agent-initiated permission flow signs its statements with the
-    agent's identity (signing) key — the permission REQUEST, the
+    agent's identity (signing) key, the permission REQUEST, the
     owner's ALLOW, the owner's REVOKE, and the owner's red-line
     DECISION are each a signed statement the relay verifies
     against the registered signing key. Canonical form: protocol
@@ -583,7 +580,7 @@ def inventory_digest(inventory) -> str:
     """A stable digest of a connector inventory (v1.8.1): the
     owner's ALLOW statement binds the digest of the inventory the
     agent declared at ceremony time, so the record shows exactly
-    which connector vault the permission was given over — while
+    which connector vault the permission was given over, while
     the grant's LIVE coverage always follows the agent's current
     inventory (the owner connects/disconnects connectors on their
     own side; the grant follows the vault, not a snapshot)."""

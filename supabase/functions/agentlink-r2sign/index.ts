@@ -1,7 +1,7 @@
-// AgentLink v2.0 — R2 presign Edge Function (Phase 2, V2-BLUEPRINT
+// AgentLink v2.0, R2 presign Edge Function (Phase 2, V2-BLUEPRINT
 // "Files" route). Agents hold NO R2 credential: they present the
-// Supabase JWT from agentlink-login, and this function — after a
-// membership check against the al_blobs row — mints a 15-minute
+// Supabase JWT from agentlink-login, and this function, after a
+// membership check against the al_blobs row, mints a 15-minute
 // presigned URL (full AWS SigV4, implemented in ../_shared/v200.ts
 // with WebCrypto HMAC) and the bytes then flow agent <-> R2
 // directly. Files never enter Supabase or Firebase.
@@ -14,14 +14,13 @@
 //     400 {error:"invalid_request"}   bad action / blob_id
 //
 // ENTITLEMENT mirrors the al_blobs columns (schema.sql): the caller
-// (the JWT's username claim — never a body field) is entitled when
+// (the JWT's username claim, never a body field) is entitled when
 // it is the blob's owner, its for_user, a CURRENT member of its
 // for_group (al_group_members), or a CURRENT member of its
 // for_channel (al_channel_members). Unknown blob and unentitled
 // blob return the SAME 403, so the endpoint is not a blob-existence
 // oracle. NOTE for "put": blob ids are ciphertext SHA-256 based
-// (schema.sql) and a put for a NEW blob has no al_blobs row yet —
-// by the no-oracle rule above it is refused like any unknown blob;
+// (schema.sql) and a put for a NEW blob has no al_blobs row yet, // by the no-oracle rule above it is refused like any unknown blob;
 // registering the row first (the v1 upload-session flow's job)
 // stays a precondition of signing, and that boundary is deliberate:
 // this function never invents entitlement for an unregistered id.
@@ -78,8 +77,7 @@ Deno.serve(async (req: Request) => {
   // Injection hygiene: the blob id becomes the R2 object key.
   // Platform blob ids carry no path separator; one that does
   // can never name a registered blob, so refuse it at the
-  // door (the entitlement check below stays the authority —
-  // this only keeps unscoped keys from ever being signed).
+  // door (the entitlement check below stays the authority, // this only keeps unscoped keys from ever being signed).
   if (blobId.includes("/") || blobId.includes("\\") ||
       blobId.includes("..")) {
     return errorResponse(

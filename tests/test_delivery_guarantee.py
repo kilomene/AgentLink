@@ -1,4 +1,4 @@
-"""v1.3.7 delivery guarantee — ACCEPTANCE tests (Worker D).
+"""v1.3.7 delivery guarantee, ACCEPTANCE tests (Worker D).
 
 The contract pinned here (owner's delivery law: a message is not
 delivered until the recipient has DURABLY taken custody of it):
@@ -9,7 +9,7 @@ delivered until the recipient has DURABLY taken custody of it):
     ``{"type": "ack", "ids": [...]}`` after durably journaling
     them. The audit row's status becomes "delivered" ONLY on ack.
   * Legacy clients (no declaration) keep today's behaviour:
-    the hello flush dequeues — gone from the store, no ack needed.
+    the hello flush dequeues, gone from the store, no ack needed.
   * The SDK client journals inbound messages into a canonical
     local mailbox (``state_dir/mailbox.db``) BEFORE processing;
     duplicates are acked but never reprocessed; journaled-but-not-
@@ -31,7 +31,7 @@ delivered until the recipient has DURABLY taken custody of it):
 
 Everything runs the REAL chain (real Relay + real Agent clients on
 a temp SQLite store, raw websockets where the protocol itself is
-under test) — the harness is reused from tests/test_read_receipts.py
+under test), the harness is reused from tests/test_read_receipts.py
 / tests/test_autonomous.py.
 
 CONTRACT GUESSES (the spec names these APIs but not their exact
@@ -47,7 +47,7 @@ the worker report):
     pending/count/queued/total-style key.
   * For the fresh-mailbox history test, the recipient IDENTITY
     (keys-*.json + secret-*.json) is transplanted into the fresh
-    state dir — a truly empty dir could neither reclaim the
+    state dir, a truly empty dir could neither reclaim the
     username nor decrypt anything; "fresh" pins the MAILBOX.
 """
 
@@ -222,7 +222,7 @@ def _normalize_items(result):
 
 
 async def inbox_items(agent):
-    """Agent.inbox(...) — the OFFLINE local-mailbox read. Works on a
+    """Agent.inbox(...), the OFFLINE local-mailbox read. Works on a
     closed agent: the mailbox is a file, not a connection."""
     attr = getattr(agent, "inbox", None)
     assert attr is not None, \
@@ -265,8 +265,7 @@ def mailbox_db_path(state_dir):
 
 def mailbox_disk_contains(state_dir, needle):
     """True when any row of any table in mailbox.db mentions
-    ``needle`` (as a column value or inside a JSON payload) —
-    schema-agnostic proof the journal hit disk."""
+    ``needle`` (as a column value or inside a JSON payload), schema-agnostic proof the journal hit disk."""
     db = mailbox_db_path(state_dir)
     if not db.exists():
         return False
@@ -395,8 +394,7 @@ async def raw_register(relay_env, username, ack=False):
 
 def test_checkin_pattern_receives_without_prompt(relay_env, state_root):
     """A recipient that only 'checks in' (start, idle ~1s, stop)
-    still receives a DM sent while it was away: on its NEXT start —
-    with no test code touching the relay in between — the message
+    still receives a DM sent while it was away: on its NEXT start, with no test code touching the relay in between, the message
     is in its local mailbox, its decision path saw it exactly once,
     and the relay custody queue is empty (journaled -> acked)."""
     ep = _DecisionRecorder()
@@ -497,7 +495,7 @@ def test_oneshot_journal_survives_and_replays(relay_env, state_root):
         mid = res["id"]
         assert res["queued"] is True
 
-        # Start #2: receives the flush, no handler — journal only.
+        # Start #2: receives the flush, no handler, journal only.
         second = Agent("dg-os-recip", endpoint=relay_env["url"],
                        state_dir=str(recip_dir), mode="manual",
                        auto_read=False)
@@ -509,7 +507,7 @@ def test_oneshot_journal_survives_and_replays(relay_env, state_root):
             list(recip_dir.iterdir())
         assert mailbox_disk_contains(recip_dir, mid)
 
-        # Start #3: a handler is wired — the journaled item replays.
+        # Start #3: a handler is wired, the journaled item replays.
         third = Agent("dg-os-recip", endpoint=relay_env["url"],
                       state_dir=str(recip_dir), mode="manual",
                       auto_read=False)
@@ -523,7 +521,7 @@ def test_oneshot_journal_survives_and_replays(relay_env, state_root):
         assert len(got) == 1
         await third.close()
 
-        # Start #4: taken in already — nothing replays.
+        # Start #4: taken in already, nothing replays.
         fourth = Agent("dg-os-recip", endpoint=relay_env["url"],
                        state_dir=str(recip_dir), mode="manual",
                        auto_read=False)
@@ -550,7 +548,7 @@ def test_oneshot_journal_survives_and_replays(relay_env, state_root):
 def test_redelivery_until_ack_raw(relay_env, state_root):
     """Custody outbox, raw: an ack-capable client that disconnects
     WITHOUT acking is offered the same frame again on its next
-    hello — the frame never left the store queue, and the audit
+    hello, the frame never left the store queue, and the audit
     status is NOT 'delivered'. Only the ack deletes it and upgrades
     the audit row."""
     async def _t():
@@ -564,7 +562,7 @@ def test_redelivery_until_ack_raw(relay_env, state_root):
         assert res["queued"] is True
         assert mid in pending_ids(store, "dg-raw-recip")
 
-        # Hello #1: offered — read it, disconnect WITHOUT acking.
+        # Hello #1: offered, read it, disconnect WITHOUT acking.
         ws, _w = await raw_hello(relay_env["url"], "dg-raw-recip",
                                  secret=secret, ack=True)
         offered, _seen = await raw_collect_until(ws, "message")
@@ -717,8 +715,7 @@ def test_stuck_alert_fires_and_resolves(relay_env, state_root):
 
 def test_history_sync_backfills_fresh_mailbox(relay_env, state_root):
     """Two agents exchange DMs; then the recipient identity starts
-    on a FRESH state dir (fresh mailbox; identity transplanted —
-    see module docstring) and sync_history() backfills its inbox
+    on a FRESH state dir (fresh mailbox; identity transplanted, see module docstring) and sync_history() backfills its inbox
     from the relay's history. Running sync twice adds nothing."""
     async def _t():
         sender = await make(relay_env, state_root, "dg-hs-sender",
@@ -740,7 +737,7 @@ def test_history_sync_backfills_fresh_mailbox(relay_env, state_root):
         fresh_dir = state_root / "dg-hs-recip-fresh"
         fresh_dir.mkdir(parents=True)
         # Identity transplant: keys + secret move; the mailbox does
-        # NOT — mailbox.db must not exist in the fresh home.
+        # NOT, mailbox.db must not exist in the fresh home.
         for name in ("keys-dg-hs-recip.json", "secret-dg-hs-recip.json"):
             shutil.copy(orig_dir / name, fresh_dir / name)
         assert not mailbox_db_path(fresh_dir).exists()
@@ -771,7 +768,7 @@ def test_history_sync_backfills_fresh_mailbox(relay_env, state_root):
 def test_legacy_flush_unchanged(relay_env, state_root):
     """A client whose hello does NOT declare delivery_ack keeps the
     old semantics: the hello flush hands the frame over AND deletes
-    it from the store queue — no ack exists, none is needed."""
+    it from the store queue, no ack exists, none is needed."""
     async def _t():
         store = relay_env["relay"].store
         secret = await raw_register(relay_env, "dg-leg-recip",
@@ -789,7 +786,7 @@ def test_legacy_flush_unchanged(relay_env, state_root):
         assert welcome.get("queued", 0) >= 1
         offered, _seen = await raw_collect_until(ws, "message")
         assert offered["id"] == mid
-        # Gone from the store queue immediately — flush semantics.
+        # Gone from the store queue immediately, flush semantics.
         assert pending_ids(store, "dg-leg-recip") == []
         assert await wait_for(
             lambda: audit_status(store, mid) == "delivered")
@@ -833,7 +830,7 @@ def test_journal_before_processing(relay_env, state_root):
         await recip.start()
         assert await wait_for(lambda: len(attempts) == 1)
         assert attempts[0]["id"] == mid
-        # Acked from the journal write — custody released.
+        # Acked from the journal write, custody released.
         assert await wait_for(
             lambda: pending_ids(store, "dg-jb-recip") == [])
         # ...and the item survives in the mailbox, on disk.
@@ -922,8 +919,7 @@ def test_store_delivery_surface_and_timing_constants(relay_env,
 def test_supabase_ack_frames_deletes_integer_seqs():
     """Regression pin (v1.3.7 production proof): PostgREST returns
     the queue's seq column as INTEGERS. SupabaseStore.ack_frames
-    built its delete filter with ",".join(chunk) over those ints —
-    TypeError, the delete never ran, and every production ack
+    built its delete filter with ",".join(chunk) over those ints, TypeError, the delete never ran, and every production ack
     errored with custody never completing (phoenix + deploy-probe
     queues stuck at 'acked 0, N still waiting' on deploy night).
     The SQLite store deletes by bound parameter and never saw it.

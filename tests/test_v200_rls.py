@@ -1,4 +1,4 @@
-"""AgentLink v2.0 Phase 1 — RLS / cron migration static pins.
+"""AgentLink v2.0 Phase 1, RLS / cron migration static pins.
 
 These tests parse the two v2.0 migration files as TEXT and pin the
 security contract, so a future edit cannot quietly widen the
@@ -9,11 +9,11 @@ perimeter:
   * the JWT username helper exists and reads request.jwt.claims;
   * no policy is granted to anon, ever;
   * `using (true)` appears only on the al_servers registry read;
-  * doorbell triggers sit on al_work / al_alerts ONLY — never on
+  * doorbell triggers sit on al_work / al_alerts ONLY, never on
     the message tables (al_queue / al_audit_log);
   * both migrations are additive-only (no dropped tables, no row
     deletions, no data-rewriting statements outside function
-    bodies — sweep logic inside plpgsql bodies is runtime code,
+    bodies, sweep logic inside plpgsql bodies is runtime code,
     not migration-time rewriting);
   * the hyper-sensitive activeness ladder is pinned at
     BEAT 5s / SUSPECT >10s / OFFLINE >15s;
@@ -125,7 +125,7 @@ def test_no_policy_grants_anything_to_anon():
 
 def test_every_policy_targets_authenticated():
     blocks = _policy_blocks()
-    assert blocks, "no policies parsed — parser or file is broken"
+    assert blocks, "no policies parsed, parser or file is broken"
     for table, block in blocks:
         assert "to authenticated" in block, (table, block[:120])
 

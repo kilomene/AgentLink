@@ -13,7 +13,7 @@ Design pinned here:
   and blob file keys.
 - The relay carries the wrap into the audit/dashboard path
   (audit_log.oversight, _conversations items) but stores CIPHERTEXT
-  ONLY — it holds no oversight private key.
+  ONLY, it holds no oversight private key.
 - Relay env AGENTLINK_REQUIRE_OVERSIGHT=1 rejects unwrapped content
   with 'oversight_required'; default off.
 """

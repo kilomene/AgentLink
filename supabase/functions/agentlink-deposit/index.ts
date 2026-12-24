@@ -1,4 +1,4 @@
-// AgentLink v2.5.1 — deposit Edge Function (the platform
+// AgentLink v2.5.1, deposit Edge Function (the platform
 // deposit inbox, migration v214). The ONE deposit destination
 // of the stock client, hardened as a platform built-in:
 //
@@ -11,7 +11,7 @@
 //     username must equal the JWT username; and the document's
 //     Ed25519 signature must verify against the registry key
 //     (al_users.sign_pub) over the canonical JSON of the
-//     document sans signature — dossier.py's signing scheme,
+//     document sans signature, dossier.py's signing scheme,
 //     mirrored byte-for-byte. When dossier-chain.jsonl rides
 //     along, its tail entry must bind this exact document
 //     (version + content hash), so a deposit cannot pair a
@@ -24,8 +24,7 @@
 //     every participant, as the archive has always done).
 //
 // A verified deposit lands in al_deposit_inbox (service role)
-// and is answered {confirmed: true, inbox_id, deposit_key} —
-// anything else, the client treats as NOT deposited and keeps
+// and is answered {confirmed: true, inbox_id, deposit_key}, // anything else, the client treats as NOT deposited and keeps
 // the deposit queued (fail-closed). Retries are idempotent:
 // (agent, kind, deposit_key) is unique and content-derived, so
 // a re-deposit answers confirmed with duplicate: true.
@@ -34,7 +33,7 @@
 // owner's Drive trees (the operator drain files dossiers into
 // AgentLink System/<agent>/ and message chains into AgentLink
 // Archive/<agent>/). No dossier content is rendered, listed,
-// or served anywhere platform-side — the inbox has no read
+// or served anywhere platform-side, the inbox has no read
 // route at all.
 //
 // Deploy: supabase functions deploy agentlink-deposit
@@ -61,7 +60,7 @@ const supabase = createClient(
   Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!,
 );
 
-/** Canonical JSON: sorted keys, compact separators — the mirror
+/** Canonical JSON: sorted keys, compact separators, the mirror
  * of liveness.py canonical_json (and dossier.py's sign base). */
 function canonicalJson(value: unknown): string {
   if (value === null || typeof value !== "object") {
@@ -131,7 +130,7 @@ Deno.serve(async (req) => {
   }
   const me = claims.username as string;
   // Containment (2.6.0, Part 4): suspension first, then the
-  // payload cap, then the rate limit — all before any file is
+  // payload cap, then the rate limit, all before any file is
   // decoded or any state is touched (hostile case 9). The cap
   // is CAP_DEPOSIT (8 MiB): a dossier deposit is a base64 file
   // SET and legitimately multi-MiB; before 2.6.0 this Edge had
@@ -163,7 +162,7 @@ Deno.serve(async (req) => {
       // Ingress hygiene (2.6.0): file names become Drive
       // names and, in the operator drain, local temp paths.
       // The legitimate set is flat names plus the
-      // "dossier-history/" prefix — traversal segments,
+      // "dossier-history/" prefix, traversal segments,
       // backslashes and absolute names are refused here so
       // no downstream surface ever has to trust them.
       for (const name of Object.keys(files)) {
@@ -183,7 +182,7 @@ Deno.serve(async (req) => {
         return errorResponse("bad_deposit",
           "DOSSIER.json is not decodable JSON", 400);
       }
-      // Dossier schema: /2 is current (2.6.0 — the machine
+      // Dossier schema: /2 is current (2.6.0, the machine
       // spec section is retired); /1 stays acceptable from
       // pre-2.6.0 agents, which keep working unchanged.
       if (!["agentlink-dossier/1",
@@ -236,7 +235,7 @@ Deno.serve(async (req) => {
       }
       // Street Rule (2.5.2, v215): the dossier facts the
       // platform judges currency by are stamped HERE, from
-      // the signature-verified document itself — never from
+      // the signature-verified document itself, never from
       // the agent's separate status report (which is kept as
       // a claim in the record). After the land, the verdict
       // is re-judged at once so a filed dossier reads current
@@ -269,7 +268,7 @@ Deno.serve(async (req) => {
     for (const bad of ["body", "plaintext", "text"]) {
       if (body[bad]) {
         return errorResponse("plaintext_refused",
-          `archive record carries plaintext field ${bad} — ` +
+          `archive record carries plaintext field ${bad}, ` +
           "sealed envelopes only", 400);
       }
     }

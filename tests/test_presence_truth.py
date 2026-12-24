@@ -1,11 +1,11 @@
-"""Presence truth (v1.3.4) — the dashboard must state BACKEND
+"""Presence truth (v1.3.4), the dashboard must state BACKEND
 facts, never the serving relay's local observations.
 
 THE DEFECT (flagged by the v1.3.3 crew, confirmed live):
 Relay._dashboard_data() computed each user's `online` from the
-SERVING relay's local peer table only. deploy-probe — registered
+SERVING relay's local peer table only. deploy-probe, registered
 and heartbeating on its own server (x3, the per-agent-server
-topology of v1.3.1) — read "offline — work protected" on the home
+topology of v1.3.1), read "offline, work protected" on the home
 dashboard while actually online. The same local lie lived in the
 agent-facing directory call. And the Voice Rooms view read only
 the serving relay's local room table, so rooms hosted by a brother
@@ -16,7 +16,7 @@ THE FIX, pinned here:
   connected in the shared store (connection registry);
 * presence composes from the shared last_seen (the timing law:
   5s heartbeat, 15s grace) and the current server from the
-  freshest connection note, labelled honestly — "online (home)",
+  freshest connection note, labelled honestly, "online (home)",
   "online (via <peer>)", "online (own server)", "online (via
   carried server)", or a bare "online" when the heartbeat is
   fresh but the server is momentarily unknown (never a guess);
@@ -100,7 +100,7 @@ def _mesh(tmp_path):
 
 def test_agent_on_brother_server_reads_online_on_home_dashboard(tmp_path):
     """THE core defect: connected ONLY to the peer relay, the agent
-    must read online — via that peer — on the HOME dashboard."""
+    must read online, via that peer, on the HOME dashboard."""
     store, home, peer = _mesh(tmp_path)
     store.claim("rider", "Rider")
     _connect(peer, store, "rider", PEER_EP, PEER_EP, HOME_EP)
@@ -200,15 +200,14 @@ def test_offline_truth_carries_store_last_seen(tmp_path):
     conn.close()
     u = _user(home._dashboard_data(), "ghost")
     assert u["online"] is False
-    assert u["reachability"] == "unreachable — work protected"
+    assert u["reachability"] == "unreachable, work protected"
     assert u["last_seen"] == old
     assert u["current_server"] is None
 
 
 def test_fresh_heartbeat_unknown_server_never_guessed(tmp_path):
     """A fresh shared heartbeat with an AGED-OUT connection note
-    (the migration instant): online is a fact, the server is not
-    — the dashboard says 'online' and names no server."""
+    (the migration instant): online is a fact, the server is not, the dashboard says 'online' and names no server."""
     store, home, peer = _mesh(tmp_path)
     store.claim("moving", "Moving")
     store.note_connection("moving", PEER_EP, PEER_EP, HOME_EP)
@@ -228,8 +227,7 @@ def test_rooms_compose_backend_wide(tmp_path):
     """A room opened on a brother server (its live state in the
     shared store since v1.3.9) is a room on THIS dashboard;
     closing it removes it; the local relay's own live rooms merge
-    in. Participants are live via the shared connection registry —
-    the same presence facts every other surface reads."""
+    in. Participants are live via the shared connection registry, the same presence facts every other surface reads."""
     store, home, peer = _mesh(tmp_path)
     store.claim("probe", "Probe")
     store.claim("phoenix", "Phoenix")

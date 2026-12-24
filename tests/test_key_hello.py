@@ -1,8 +1,8 @@
 """Key-signed hello pins (v1.3.9, WS6).
 
 The defect: the client hello carried the RAW reusable account
-secret, presented to ANY relay — including peer/carrier relays
-during failover — a bearer credential a carrier could reuse to
+secret, presented to ANY relay, including peer/carrier relays
+during failover, a bearer credential a carrier could reuse to
 impersonate the agent anywhere until rotation.
 
 The cure pinned here:
@@ -10,15 +10,14 @@ The cure pinned here:
      it presents NO secret (relay-side frame capture) and
      authenticates by Ed25519 challenge-response;
   2. a forged signature / wrong key is refused (key_auth_failed);
-  3. a captured signature replays nowhere — not to a different
+  3. a captured signature replays nowhere, not to a different
      relay, not after the challenge expiry;
   4. a legacy secret hello still connects during the transition
      AND is recorded + flagged legacy (row auth_method, dashboard
      payload auth_legacy, audit trail auth:<method>);
   6. a brand-new registration bootstraps once and authenticates
      by key on every later hello.
-(Pin 5 — failover with key-signed reconnect, work exactly once —
-lives in test_key_hello_failover inside this file too.)
+(Pin 5, failover with key-signed reconnect, work exactly once, lives in test_key_hello_failover inside this file too.)
 """
 
 from __future__ import annotations
@@ -191,7 +190,7 @@ def _db(tmp):
 
 def test_key_hello_no_secret_to_unseen_relay(state_root):
     """Pin 1 + 6: bootstrap on relay A; the SAME identity then
-    connects to relay B (never seen it) — relay-side capture shows
+    connects to relay B (never seen it), relay-side capture shows
     the hello carries auth='key' and NO secret value, a challenge
     is issued and answered, and the row records auth_method=key."""
     tmp = tempfile.mkdtemp(prefix="agentlink-kh-")
@@ -239,7 +238,7 @@ def test_key_hello_no_secret_to_unseen_relay(state_root):
 def test_forged_signature_refused(state_root):
     """Pin 2: an attacker who knows the username (and even puts
     the victim's real pubkeys in the hello) but signs with the
-    WRONG key is refused with key_auth_failed — never downgraded
+    WRONG key is refused with key_auth_failed, never downgraded
     to a weaker gate."""
     tmp = tempfile.mkdtemp(prefix="agentlink-kh-")
     db = _db(tmp)
@@ -256,7 +255,7 @@ def test_forged_signature_refused(state_root):
         frames, last = await _raw_key_hello(url, "victim", attacker)
         assert last["type"] == "error"
         assert last["reason"] == "key_auth_failed"
-        # The genuine key still works afterwards — a failed forgery
+        # The genuine key still works afterwards, a failed forgery
         # changed nothing.
         frames, last = await _raw_key_hello(url, "victim", real)
         assert last["type"] == "welcome"
@@ -323,7 +322,7 @@ def test_signature_replay_refused(state_root):
 
     run(_t())
 
-    # Expiry: shrink the relay's TTL below zero — a correctly
+    # Expiry: shrink the relay's TTL below zero, a correctly
     # signed answer to an already-expired challenge is refused.
     import agentlink.relay as relay_mod
     old_ttl = relay_mod.AUTH_CHALLENGE_TTL_SECONDS
@@ -345,7 +344,7 @@ def test_signature_replay_refused(state_root):
 
 def test_legacy_secret_hello_flagged(state_root):
     """Pin 4: a pre-1.3.9-style hello (the raw secret, no auth
-    announcement) still connects during the transition — and is
+    announcement) still connects during the transition, and is
     recorded auth_method='secret', flagged auth_legacy in the
     dashboard payload, and written to the audit trail."""
     tmp = tempfile.mkdtemp(prefix="agentlink-kh-")
@@ -380,7 +379,7 @@ def test_legacy_secret_hello_flagged(state_root):
         # The online activity line is a deferred hello record
         # (v1.6.2): it lands when the hello handler finishes
         # applying its batch, which can trail the welcome under
-        # load — poll for its landing.
+        # load, poll for its landing.
         deadline = asyncio.get_event_loop().time() + 15
         while "auth:secret" not in _audit_statuses(db, "oldtimer",
                                                   "online"):
@@ -394,7 +393,7 @@ def test_legacy_secret_hello_flagged(state_root):
 
 def test_registration_then_key_thereafter(state_root):
     """Pin 6 (row-level): a brand-new agent's claiming hello is
-    recorded 'bootstrap'; its very next hello — same relay — is a
+    recorded 'bootstrap'; its very next hello, same relay, is a
     key hello, recorded 'key', with the audit trail to match."""
     tmp = tempfile.mkdtemp(prefix="agentlink-kh-")
     db = _db(tmp)
@@ -504,7 +503,7 @@ def _work_status(db, wid):
 
 
 def test_ping_inside_auth_window_does_not_kill_hello(state_root):
-    """v1.6.0 pin — the 44-race gate failure, root-caused: a
+    """v1.6.0 pin, the 44-race gate failure, root-caused: a
     liveness ping landing between the auth_challenge and the
     auth_response must be answered with a pong while the
     authentication proceeds. The pre-fix relay waited with a
@@ -514,7 +513,7 @@ def test_ping_inside_auth_window_does_not_kill_hello(state_root):
     new socket mid-handshake had its hello assassinated by its
     own ping, and its queued work then waited on a session that
     never landed. Equally pinned: a NON-liveness frame in the
-    same window still fails the authentication — the tolerance
+    same window still fails the authentication, the tolerance
     is for pings only, and the signature gate is unchanged."""
     tmp = tempfile.mkdtemp(prefix="agentlink-kh-")
     db = _db(tmp)
@@ -547,7 +546,7 @@ def test_ping_inside_auth_window_does_not_kill_hello(state_root):
         await first.close()
         real = Identity("pingvic", str(state_root / "pingvic"))
         # The interleave is a ping: a pong must come back, and the
-        # NEXT frame after it must be a fresh decision point — the
+        # NEXT frame after it must be a fresh decision point, the
         # challenge is still outstanding, so we then answer it.
         frames = []
         async with connect(url) as ws:

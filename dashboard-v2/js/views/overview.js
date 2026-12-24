@@ -69,7 +69,7 @@ export async function render(root, ctx){
   const paintUsageError = (e) => {
     if(usagePainted) return;
     usageCard.innerHTML = '<div class="card"><h3>Usage</h3><p class="sub">Could not load provider usage: '
-      + esc((e && e.message) || e || "unknown error") + ' — retrying every 30 seconds.</p></div>';
+      + esc((e && e.message) || e || "unknown error") + ', retrying every 30 seconds.</p></div>';
   };
   usageCard.innerHTML = '<div class="card"><h3>Usage</h3><p class="sub">Loading usage...</p></div>';
   root.appendChild(usageCard);
@@ -79,7 +79,7 @@ export async function render(root, ctx){
     else { usagePainted = true; usageCard.innerHTML = '<div class="card"><h3>Usage</h3><p class="sub">No providers reported.</p></div>'; }
   }).catch(paintUsageError);
   unsubs.push(startUsageRefresh(ps => { if(ps.length) paintUsage(ps); }, paintUsageError));
-  // Fleet nature census (2.5.0): the fleet's real shape — how
+  // Fleet nature census (2.5.0): the fleet's real shape, how
   // many of each runtime / host / supervision class, which
   // grades are live right now, how many machines carry a GPU,
   // and who is non-compliant. Composed from the signed nature
@@ -91,7 +91,7 @@ export async function render(root, ctx){
     const users = dd.users || [];
     const by = (fn) => { const m = {}; for(const u of users){ const k = fn(u); m[k] = (m[k] || 0) + 1; } return m; };
     const dist = (m) => Object.entries(m).sort((a, b) => b[1] - a[1])
-      .map(([k, n]) => esc(k) + " <b>" + n + "</b>").join(" · ") || "—";
+      .map(([k, n]) => esc(k) + " <b>" + n + "</b>").join(" · ") || "n/a";
     const runtime = by(u => (u.nature_profile || {}).runtime_kind || "undeclared");
     const hosts = by(u => (u.nature_profile || {}).host_class || "undeclared");
     const supervision = by(u => (u.nature_profile || {}).supervision || "undeclared");
@@ -105,7 +105,7 @@ export async function render(root, ctx){
       if(rec) return !rec.nature_compliant;
       return !(u.nature_version > 0);
     }).length;
-    natureCard.innerHTML = '<div class="card"><h3>Fleet nature — the fleet\'s real shape (declared)</h3>' +
+    natureCard.innerHTML = '<div class="card"><h3>Fleet nature, the fleet\'s real shape (declared)</h3>' +
       '<p class="sub">Runtime: ' + dist(runtime) + '<br>Host: ' + dist(hosts) +
       '<br>Supervision: ' + dist(supervision) + '<br>Persistence class: ' + dist(classes) +
       '<br>Grades now: ' + dist(grades) + '<br>Hardware: <b>' + gpuCount + "</b> GPU-equipped of " +

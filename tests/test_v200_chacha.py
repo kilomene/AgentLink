@@ -2,7 +2,7 @@
 
 The TS pad16() once returned the data itself when its length
 was already a multiple of 16, doubling it in the Poly1305 MAC
-input — every ciphertext whose length was a multiple of 16 then
+input, every ciphertext whose length was a multiple of 16 then
 failed its tag check in the Edge layer. A file key is always 32
 bytes, so EVERY content_key wrap of a file key failed oversight
 verification and blob-form files could never render or download

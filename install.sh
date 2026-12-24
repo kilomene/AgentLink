@@ -3,12 +3,12 @@
 # Usage: curl -fsSL https://raw.githubusercontent.com/kilomene/AgentLink/main/install.sh | sh
 #
 # Landing verification (v1.3.7): an install is not done when pip
-# says so — it is done when the `agentlink` command resolves, the
+# says so, it is done when the `agentlink` command resolves, the
 # built-in self-check (agentlink doctor --for-install) passes, and
 # the registration state is known (an identity present, or the
 # exact next step printed). Every step is named; any failure exits
 # nonzero naming the step that failed. A half-landed install must
-# be impossible to mistake for success — the 2026-11-02 foreign
+# be impossible to mistake for success, the 2026-11-02 foreign
 # registration failure was a client whose source was present but
 # whose install never finished landing (no `agentlink` on PATH),
 # and it died quietly three steps later.
@@ -21,7 +21,7 @@ die() {
     echo "INSTALL FAILED at step: $1" >&2
     echo "  $2" >&2
     echo "  Nothing was registered and no state was changed by the" >&2
-    echo "  verification steps. Fix the step above and re-run —" >&2
+    echo "  verification steps. Fix the step above and re-run," >&2
     echo "  re-running the installer is safe." >&2
     exit 1
 }
@@ -52,7 +52,7 @@ if [ -z "$AGENTLINK" ]; then
         echo "      ( verification below uses the full path )" >&2
     else
         die "entrypoint" \
-            "pip reported success but no 'agentlink' executable exists on PATH or in $USER_BIN. The install did NOT land — check the pip output above for a scripts-directory warning."
+            "pip reported success but no 'agentlink' executable exists on PATH or in $USER_BIN. The install did NOT land, check the pip output above for a scripts-directory warning."
     fi
 fi
 echo "agentlink: $AGENTLINK"
@@ -64,7 +64,7 @@ trap 'rm -f "$DOCTOR_OUT"' EXIT
 if ! "$AGENTLINK" doctor --for-install > "$DOCTOR_OUT" 2>&1; then
     cat "$DOCTOR_OUT" >&2
     die "doctor" \
-        "'agentlink doctor --for-install' failed — see its report above for the exact check that did not pass (package import, state dir writability, or endpoint configuration)."
+        "'agentlink doctor --for-install' failed, see its report above for the exact check that did not pass (package import, state dir writability, or endpoint configuration)."
 fi
 cat "$DOCTOR_OUT"
 
@@ -76,7 +76,7 @@ step "registration state"
 if grep -q '"state": "registered"' "$DOCTOR_OUT"; then
     echo "registration: an identity is already registered on this machine."
 else
-    echo "registration: not registered yet — that is the expected state for a fresh install."
+    echo "registration: not registered yet, that is the expected state for a fresh install."
     echo "next step: agentlink register --username @your-name"
 fi
 

@@ -1,10 +1,10 @@
-"""2.2.2 — rectify truthfulness.
+"""2.2.2, rectify truthfulness.
 
 The @lean false success: `agentlink rectify` printed
-{"rectified": true, "the code is burned — the NEW recovery
+{"rectified": true, "the code is burned, the NEW recovery
 key is saved..."} for a run whose ceremony never presented
 the code at all. Lean's keys were fine (only his recovery
-FILE was lost at registration — the designed use of an
+FILE was lost at registration, the designed use of an
 operator rectify), so the self-collision rescue's plain key
 login opened the session first, the CLI reported a burn +
 rebind + fresh recovery key that never happened, and the
@@ -14,20 +14,20 @@ code.
 
 Pinned here:
 
-* EXPLICIT INTENT WINS — an agent built for the rectify
+* EXPLICIT INTENT WINS, an agent built for the rectify
   command (rectify_intent) presents a held code BEFORE the
   key-login rescue, in the taken branch and at start() level
   (_explicit_rectify_open presents it before the plain login
   itself). The rescue keeps its exact role wherever no
   explicit rectify was invoked (the S-4 neighbors stay
   green untouched).
-* THE RECORD — the agent records which ceremony opened the
+* THE RECORD, the agent records which ceremony opened the
   session (session_ceremony) and whether a code was
   presented; the CLI claims "rectified" ONLY for a run whose
   rectify_and_login the Edge accepted.
-* THE REPORT — exit 0 rectified; exit 2 opened-but-not-
+* THE REPORT, exit 0 rectified; exit 2 opened-but-not-
   rectified (code unused / outcome unconfirmed / no code
-  held — the report's "outcome" + note say exactly which);
+  held, the report's "outcome" + note say exactly which);
   exit 1 failure. A refused code never produces success
   language, and no recovery-key claims are made for runs
   that saved none.
@@ -118,7 +118,7 @@ def test_a_explicit_rectify_presents_code_before_rescue(tmp_path):
     v2 = _CeremonyV2({"register": _TAKEN, "login": ("ok", ""),
                       "rectify": ("ok", "fresh-key-a")})
     assert _run(agent, v2) is True
-    # the code was consulted BEFORE the rescue — the login
+    # the code was consulted BEFORE the rescue, the login
     # never ran at all
     assert v2.calls == ["register", "rectify"]
     assert v2.rectify_codes == ["op-code-lean"]
@@ -137,7 +137,7 @@ def test_a_explicit_rectify_presents_code_before_rescue(tmp_path):
 def test_a2_explicit_open_presents_code_before_plain_login(tmp_path):
     # The start()-level ceremony: with keys that would open
     # the account directly, the code is still presented FIRST
-    # — a plain login is never even attempted.
+    #, a plain login is never even attempted.
     agent = _agent(tmp_path, intent=True, code="op-code-lean")
     v2 = _CeremonyV2({"rectify": ("ok", "fresh-key-a2"),
                       "login": ("ok", "")})
@@ -198,7 +198,7 @@ def test_d3_refused_code_but_keys_open_is_unconfirmed(tmp_path):
     # The weather-bent ambiguity from lean's incident: the
     # code was presented, the ceremony call refused (a first
     # attempt may have landed and burned it), and the key
-    # login opened the session. Opened — but NOT rectified,
+    # login opened the session. Opened, but NOT rectified,
     # and the record must say so.
     agent = _agent(tmp_path, intent=True, code="maybe-burned")
     v2 = _CeremonyV2({"register": _TAKEN, "rectify": _REFUSED,

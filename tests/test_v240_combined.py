@@ -5,7 +5,7 @@ Firebase compute split.
 
 Pinned rules (owner directives 2026-11-10 + DESIGN-BRIEF):
 * A legacy room envelope with NO epoch stamp, sealed under a
-  PRIOR epoch, opens after rotation — stamped dispatch alone
+  PRIOR epoch, opens after rotation, stamped dispatch alone
   (2.3.1) left the Nova family's unstamped epoch-1 rows sealed
   even with the epoch archived. An epoch never held still
   fails closed.
@@ -380,7 +380,7 @@ def test_transport_read_body_detects_partial_wedge():
 
 def test_transport_read_body_tolerates_unprovable_clip():
     # No Content-Length: the terminator was lost but the payload
-    # may be whole — downstream parsing judges, as before.
+    # may be whole, downstream parsing judges, as before.
     class _ClipResp(io.RawIOBase):
         headers = {}
 
@@ -473,7 +473,7 @@ def test_firebase_functions_exist_capped_and_complete():
     core = (ROOT / "firebase" / "functions"
             / "archiveCore.js").read_text()
     # Portability: the core REQUIRES no platform SDK (prose in
-    # its header names what it avoids — imports are the law).
+    # its header names what it avoids, imports are the law).
     assert 'require("firebase-admin")' not in core
     assert 'require("googleapis")' not in core
     assert 'require("firebase-functions")' not in core

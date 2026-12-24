@@ -1,15 +1,15 @@
-"""Agent media leg pins (v1.3.9, WS1 — the headline workstream).
+"""Agent media leg pins (v1.3.9, WS1, the headline workstream).
 
 The defect, proven live 2026-11-03: voice rooms carried
 signalling only; SDK agents had no media engine, so the owner
 stepped into a live room and heard silence.
 
 The cure pinned here: an agent with the optional media stack
-(aiortc — the agentlink[media] extra) joins a room with a REAL
+(aiortc, the agentlink[media] extra) joins a room with a REAL
 WebRTC audio track: it publishes a WAV and the peer records the
 received track to a WAV that verifiably carries the audio
 (duration + sample energy + sane size). And the absence path:
-without the stack, media is a declared capability fact — the
+without the stack, media is a declared capability fact, the
 agent runs normally, carries no media capability, and media_join
 raises MediaUnavailable instead of crashing.
 """
@@ -95,7 +95,7 @@ async def wait_for(pred, timeout=20.0):
 
 
 def _write_tone_wav(path, seconds=2.0, rate=48000):
-    """A distinctive two-tone signal (440 Hz + 880 Hz) — energy a
+    """A distinctive two-tone signal (440 Hz + 880 Hz), energy a
     silent or empty recording cannot fake."""
     frames = int(seconds * rate)
     with wave.open(str(path), "wb") as w:
@@ -135,8 +135,7 @@ def state_root():
                     reason="aiortc not installed in this environment")
 def _udp_sendto_blocked():
     """Probe the one fact the media transport depends on: may a
-    process here send an unconnected UDP datagram at all? (aioice
-    — aiortc's ICE stack — sends connectivity checks exactly that
+    process here send an unconnected UDP datagram at all? (aioice, aiortc's ICE stack, sends connectivity checks exactly that
     way.) On the build VM the sandbox policy answers EPERM even
     for loopback, for systemd units too; where UDP is permitted
     this returns False and the recording assertions in the media
@@ -158,7 +157,7 @@ def test_media_leg_publishes_and_records(state_root, tmp_path):
     recording verifiably carries the audio. Signalling, SDP
     negotiation and track arrival are asserted unconditionally;
     the audio-flow assertions bind wherever UDP can flow, and
-    skip — with the probe evidence — only where the host forbids
+    skip, with the probe evidence, only where the host forbids
     unconnected UDP outright (no ICE implementation could
     connect there)."""
     tmp = tempfile.mkdtemp(prefix="agentlink-md-")
@@ -212,10 +211,10 @@ def test_media_leg_publishes_and_records(state_root, tmp_path):
     h.stop()
     if not outcome.get("connected"):
         assert _udp_sendto_blocked(), \
-            "media did not connect AND UDP is not blocked here — " \
+            "media did not connect AND UDP is not blocked here, " \
             "that is a real media-leg failure, not an environment fact"
         pytest.skip("host network policy forbids unconnected UDP "
-                    "(sendto EPERM) — ICE cannot complete on this "
+                    "(sendto EPERM), ICE cannot complete on this "
                     "host; negotiation + track proven, audio flow "
                     "unverifiable here")
     stats = _wav_stats(recorded)
@@ -228,10 +227,10 @@ def test_media_leg_publishes_and_records(state_root, tmp_path):
 def test_media_enable_room_answers_offers(state_root, tmp_path):
     """media_enable_room is the answerer-side wiring: an enabled
     agent that never called media_join still answers an incoming
-    offer — route_signal spawns its session (with the room's
-    publication pending) — and media_disable_room retires the
+    offer, route_signal spawns its session (with the room's
+    publication pending), and media_disable_room retires the
     room so later offers spawn nothing. Track arrival is asserted
-    (negotiation needs no UDP); connection state is not — see the
+    (negotiation needs no UDP); connection state is not, see the
     environment note in the publish/record pin."""
     tmp = tempfile.mkdtemp(prefix="agentlink-md-")
     h = RelayHandle(str(Path(tmp) / "relay.db"), "md-relay3")

@@ -1,4 +1,4 @@
--- AgentLink — Supabase project schema (point 42A).
+-- AgentLink, Supabase project schema (point 42A).
 --
 -- Control-plane / data-plane split (the Agent Exchange shape):
 --   * Postgres (this file) holds the registry + metadata model.
@@ -34,7 +34,7 @@ create table if not exists al_users (
     capabilities jsonb not null default '[]',
     cap_desc text not null default '',
     mode text not null default 'autonomous',  -- platform autonomy law (v1.1.7)
-    designation text not null default 'production',  -- probe/test segregation (v1.6.0): 'production' | 'test' — declared at registration, operator-changeable only, steers dashboard composition only
+    designation text not null default 'production',  -- probe/test segregation (v1.6.0): 'production' | 'test', declared at registration, operator-changeable only, steers dashboard composition only
     decision_link text not null default '',   -- declared link state (v1.3.5): 'linked'/'pending'/''
     decision_link_detail text not null default '',  -- auto decision link (v1.8.0): JSON {mode, verified, checked_at} beside the summary
     delivery_ack integer not null default 0,  -- declared delivery-ack capability (v1.3.7): 1 = client acks queued frames into its durable journal, 0 = legacy flush
@@ -42,7 +42,7 @@ create table if not exists al_users (
     recovery_used_at bigint not null default 0, -- recovery keys (v1.7.0): epoch of the last successful recovery login (the used key burned + rotated then)
     auth_method text not null default '',     -- how the most recent hello authenticated (v1.3.9): 'key' / 'secret' / 'resume' / 'bootstrap' / 'recovery' / '' (never presented)
     vault_labels text not null default '',    -- credentials vault (v1.4.0): the agent-published OVERSIGHT-SEALED label envelope (ciphertext here; service + account + timestamps only)
-    vault_content text not null default '',   -- credentials vault (v1.5.0): the agent-published OVERSIGHT-SEALED FULL-content envelope (ciphertext here; plaintext only in the agent and the owner's authenticated dashboard session — the Credentials view)
+    vault_content text not null default '',   -- credentials vault (v1.5.0): the agent-published OVERSIGHT-SEALED FULL-content envelope (ciphertext here; plaintext only in the agent and the owner's authenticated dashboard session, the Credentials view)
     vault_blob text not null default '',      -- credentials vault (v1.4.0): blob id of the current SELF-SEALED vault document (the relay stores a pointer only; the document opens only with the agent's identity key)
     vault_version integer not null default 0, -- credentials vault (v1.4.0): the document revision the pointer names; stale publishes are refused
     vault_entries integer not null default 0, -- credentials vault (v1.4.0): published entry count
@@ -322,12 +322,12 @@ create table if not exists al_dashboard_sessions (
 --
 -- v1.3.0 server carrying + earned health:
 --   * health is EARNED by the server's test battery (-1 = UNRATED,
---     still in the test battery, no percentage earned) — it is
+--     still in the test battery, no percentage earned), it is
 --     never assigned.
 --   * owner_agent is PERMANENT ownership of a per-agent server
 --     ('' = shared/platform relay).
 --   * carried_by is a TEMPORARY helper agent running the server
---     while carried — it is never the owner and carrying is never
+--     while carried, it is never the owner and carrying is never
 --     a transfer of ownership.
 create table if not exists al_servers (
     endpoint text primary key,          -- the relay's public wss endpoint
@@ -374,7 +374,7 @@ create table if not exists al_connections (
 );
 
 -- v1.3.9 cross-server voice rooms: room live state is a shared
--- record, not per-relay memory — a room opened on one relay is
+-- record, not per-relay memory, a room opened on one relay is
 -- joinable, signallable and closable from every relay, and its
 -- composition is reconciled with connection liveness (no ghosts).
 create table if not exists al_rooms (
@@ -426,7 +426,7 @@ alter publication supabase_realtime add table
 -- ------------------------------------------------------------- pg_cron sweeps
 -- These sweeps mirror the Python relay's fleet scan EXACTLY (same
 -- timing map). Local/SQLite installs run the relay's own sweeps; a
--- Supabase deployment may run these instead/additionally — semantics
+-- Supabase deployment may run these instead/additionally, semantics
 -- are identical, one timing map.
 
 -- Sweep 1: heartbeat staleness -> offline marking + alert creation.

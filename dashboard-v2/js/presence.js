@@ -15,7 +15,7 @@
 // liveness. The floor below is freshness-gated for exactly that
 // reason.
 //
-// v242 (2026-11-10) — the merge contract, fixed at the source.
+// v242 (2026-11-10), the merge contract, fixed at the source.
 // Two defects made the board serve stale presence/version while
 // RTDB held the truth (owner's screenshot: phoenix "offline /
 // 2.2.3 / latest" while his node said online / 2.4.1 / 32s):
@@ -28,7 +28,7 @@
 //      user's node wholesale. A subtree "put" (path "/<user>")
 //      therefore left every other user at whatever older snapshot
 //      the tick still held, and a missed initial put left
-//      lastPresence empty forever — the stale DB floor won.
+//      lastPresence empty forever, the stale DB floor won.
 // Every stream event now merges through mergePresencePatch into
 // the single in-memory map, and applyPresence is a pure function
 // of that map: where a presence node exists it is the ONLY source
@@ -49,7 +49,7 @@ let lastPresence = {};
 // Merge one RTDB REST-streaming "patch" event into the presence
 // map. A patch carries a PATH and only the changed subtree at
 // that path: a beat arrives as path "/<user>" with data
-// {ts: ...} — NOT as a top-level map. The pre-2.0.4 handler
+// {ts: ...}, NOT as a top-level map. The pre-2.0.4 handler
 // spread that data over the top level, so every beat after the
 // initial snapshot was discarded, the displayed beat age grew
 // from the page-load value forever, and the ladder decayed every
@@ -115,8 +115,8 @@ export function streamPresence(onUpdate, onError){
   const connect = () => {
     if(stopped) return;
     // Deterministic seed: one snapshot read per (re)connect, so a
-    // stream that opens late — or an initial put lost to a proxy
-    // hiccup — can never leave the board on the login-record
+    // stream that opens late, or an initial put lost to a proxy
+    // hiccup, can never leave the board on the login-record
     // floor while RTDB holds live nodes. This is a connect-time
     // read, not polling: beats still arrive only via the stream.
     fetchPresence()
@@ -151,7 +151,7 @@ export function applyPresence(data, presence, nowSeconds){
     u.online = u.activeness === "online";
     // Live layer wins for last-seen too (v242): with a presence
     // node, "last seen" IS the node's beat (epoch seconds, the
-    // same scale as al_users.last_seen) — the registry value is
+    // same scale as al_users.last_seen), the registry value is
     // only the fallback for an agent with no node at all, where
     // it truthfully reads as its last login. A stale login stamp
     // must never be displayed next to a live agent.
@@ -181,13 +181,13 @@ export function applyPresence(data, presence, nowSeconds){
 // ------------------------------------------------ Life Signs
 // (2.5.0): /liveness/<username> holds {grade, nature_version,
 // persistence_class, last_proof_tier, last_proof_at, daemon_only,
-// as_of} — written by the platform's verification
+// as_of}, written by the platform's verification
 // machinery (the liveness Edge at proof time, the doorbell
 // tapper at sweep transitions) from the record layer's truth.
 // The dashboard subscribes exactly like presence: server-push,
 // seeded by one snapshot per (re)connect, never polled. A node
 // whose as_of ages past the staleness bound is displayed AS
-// STALE with its age — the last known grade, never dressed as
+// STALE with its age, the last known grade, never dressed as
 // current; no node at all reads "unproven".
 export const LIVENESS_STALE_S = 180;
 let lastLiveness = {};

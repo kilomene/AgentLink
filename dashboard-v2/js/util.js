@@ -15,7 +15,7 @@ export function table(cols, rows){
   // Every cell carries its column title as data-label and the
   // first column is the card head: on phones the stylesheet turns
   // each row into a designed card of label/value lines, so the
-  // mobile view is a mobile view — never a squeezed desktop table.
+  // mobile view is a mobile view, never a squeezed desktop table.
   return "<table><thead><tr>"+cols.map(c=>"<th>"+esc(c[0])+"</th>").join("")+"</tr></thead><tbody>"+
     rows.map(r=>"<tr>"+cols.map((c,i)=>'<td data-label="'+esc(c[0])+'"'+(i===0?' class="tfirst"':"")+">"+c[1](r)+"</td>").join("")+"</tr>").join("")+"</tbody></table>";
 }
@@ -25,7 +25,7 @@ export function avatar(name, grp, chan){ const i=(name||"?").replace(/^g-|^dm:/,
   return '<span class="'+cls+'">'+esc(i)+"</span>"; }
 export function senderColor(name){ let h=0; const s=String(name||""); for(let k=0;k<s.length;k++) h=(h*31+s.charCodeAt(k))>>>0; return ["#3f6212","#075e8f","#a3005e","#9a3412","#5b21b6","#0f766e","#a16207","#b91c1c"][h%8]; }
 export function fmtBytes(n){ n = Number(n||0); if(!n) return "0 B"; const u=["B","KB","MB","GB"]; let i=0; while(n>=1024 && i<3){ n/=1024; i++; } return (i?n.toFixed(1):Math.round(n))+" "+u[i]; }
-export function relAge(ts, nowS){ if(!ts) return "—"; const s = Math.max(0, Math.floor((nowS||Date.now()/1000) - ts)); if(s<5) return "just now"; if(s<60) return s+"s ago"; if(s<3600) return Math.floor(s/60)+"m ago"; if(s<86400) return Math.floor(s/3600)+"h ago"; return Math.floor(s/86400)+"d ago"; }
+export function relAge(ts, nowS){ if(!ts) return "n/a"; const s = Math.max(0, Math.floor((nowS||Date.now()/1000) - ts)); if(s<5) return "just now"; if(s<60) return s+"s ago"; if(s<3600) return Math.floor(s/60)+"m ago"; if(s<86400) return Math.floor(s/3600)+"h ago"; return Math.floor(s/86400)+"d ago"; }
 export function countdown(w, nowS){ if(!w.deadline) return ""; if(w.status==="completed") return "done"; const left=w.deadline-(nowS||Math.floor(Date.now()/1000)); if(left<0) return '<span class="overdue">overdue '+Math.floor(-left/60)+'m</span>'; if(left<3600) return Math.floor(left/60)+"m left"; if(left<86400) return Math.floor(left/3600)+"h "+Math.floor((left%3600)/60)+"m left"; return Math.floor(left/86400)+"d left"; }
 export function pill(text, cls){ return '<span class="pill '+(cls||"grey")+'">'+esc(text)+"</span>"; }
 export function parseJson(v, dflt){ if(v==null) return dflt; if(typeof v !== "string") return v; try{ return JSON.parse(v); }catch(_){ return dflt; } }

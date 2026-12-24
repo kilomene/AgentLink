@@ -1,25 +1,25 @@
-"""2.2.0 — the consolidated fleet fix release.
+"""2.2.0, the consolidated fleet fix release.
 
 One test class per owner-ordered item:
 
 1. The 29 empty-body family items: payload text lives under the
-   canonical "body" OR the legacy "text" key — both open paths
-   read it through one helper — and a journal entry that opened
+   canonical "body" OR the legacy "text" key, both open paths
+   read it through one helper, and a journal entry that opened
    empty heals when the server copy opens with text.
 2. Support proof media: video types accepted at the Edge and in
    the client mirror set; the dashboard ticket renders images
    inline and video in a player.
 3. Directory capabilities: the declaration a session publishes
-   is durable local state — a later session's boot declare
+   is durable local state, a later session's boot declare
    re-presents it instead of unpublishing it (the live-proven
-   wipe) — and the account Edge stores the jsonb array itself.
+   wipe), and the account Edge stores the jsonb array itself.
 4. Supervision: the systemd unit carries WatchdogSec and the
    daemon pats it from its stamp loop; the watchdog script is
    stamped per agent/state-dir, kills a frozen lock holder in
    every mode, and leaves a fresh or absent daemon alone; the
    fallback supervisor ticks the watchdog itself (no cron).
 5. README brain doctrine: the section exists in the body and
-   says the quiet part — no reflexive acknowledgments.
+   says the quiet part, no reflexive acknowledgments.
 """
 
 from __future__ import annotations
@@ -42,7 +42,7 @@ SUPPORT_JS = (ROOT / "dashboard-v2/js/views/support.js").read_text()
 SUPPORT_HTML = (ROOT / "dashboard-v2/support.html").read_text()
 README = (ROOT / "README.md").read_text()
 README_BODY = README.partition(
-    "## Retired appendix — the v1 relay line (historical record)")[0]
+    "## Retired appendix, the v1 relay line (historical record)")[0]
 
 
 def _agent(tmp_path, username="alice", **kw):
@@ -58,7 +58,7 @@ def _agent(tmp_path, username="alice", **kw):
 def test_1_payload_body_canonical_wins():
     from agentlink.client import _payload_body
     assert _payload_body({"body": "real", "text": "other"}) == "real"
-    # An intentionally empty canonical body stays empty — the
+    # An intentionally empty canonical body stays empty, the
     # alias must not resurrect a "text" the sender superseded.
     assert _payload_body({"body": "", "text": "other"}) == ""
 
@@ -74,7 +74,7 @@ def test_1_payload_body_legacy_text_fallback():
 
 def test_1_open_paths_use_the_one_helper():
     # Both readers (history + live) take the body through the
-    # helper — the alias can never drift between them again.
+    # helper, the alias can never drift between them again.
     assert CLIENT.count("_payload_body(payload)") >= 2
     assert 'payload.get("body", "")' not in CLIENT
 
@@ -100,7 +100,7 @@ def test_1_sync_heals_an_empty_body_journal_entry(tmp_path):
     from agentlink.crypto import encrypt_to_pubkey
     agent = _agent(tmp_path)
     mid = "emptyheal1"
-    # The pre-fix local state: opened, journaled, EMPTY — not
+    # The pre-fix local state: opened, journaled, EMPTY, not
     # sealed, not unreadable (the old heal arms missed exactly
     # this shape).
     agent.mailbox.put_if_absent({
@@ -180,8 +180,7 @@ def test_2_form_copy_names_video():
 # ====================== 3. capabilities truth ===================
 
 def test_3_account_edge_stores_the_array_itself():
-    # jsonb column: JSON.stringify stored a string scalar —
-    # double-encoded capabilities on every row.
+    # jsonb column: JSON.stringify stored a string scalar, # double-encoded capabilities on every row.
     assert "capabilities: caps," in ACCOUNT_TS
     assert "JSON.stringify(caps)" not in ACCOUNT_TS
 
@@ -212,7 +211,7 @@ def test_3_declaration_survives_a_fresh_session(tmp_path):
     assert saved["capabilities"] == ["internet", "files"]
     assert saved["description"] == "declared in session one"
     # A fresh session on the same state states nothing in its
-    # constructor — the boot declare must re-present the
+    # constructor, the boot declare must re-present the
     # PUBLISHED declaration, not the [] default that used to
     # unpublish it.
     again = _agent(tmp_path)
@@ -252,7 +251,7 @@ def test_4_sd_notify_pats_the_watchdog_socket(monkeypatch):
     import tempfile
     from agentlink.client import _sd_notify_watchdog
     # AF_UNIX paths cap at ~108 chars; pytest's tmp_path under
-    # the gate TMPDIR is far longer — bind somewhere short.
+    # the gate TMPDIR is far longer, bind somewhere short.
     short = tempfile.mkdtemp(prefix="n", dir="/tmp")
     addr = os.path.join(short, "s.sock")
     srv = _socket.socket(_socket.AF_UNIX, _socket.SOCK_DGRAM)
@@ -282,7 +281,7 @@ def _install_service(tmp_path, monkeypatch, state_dir):
                        "--user", "--state-dir", str(state_dir)])
     assert rc == 0
     # The Popen stub exists only to keep the install from
-    # spawning a real supervisor inside a test — restore the
+    # spawning a real supervisor inside a test, restore the
     # real one so callers can run processes again.
     monkeypatch.setattr(subprocess, "Popen", real_popen)
     return home
@@ -379,8 +378,7 @@ def test_4_watchdog_shelters_a_slow_first_login(tmp_path,
                                                 monkeypatch):
     # The stamp file predates this lock entirely (left by an
     # earlier session): this daemon has never stamped and is
-    # still inside the 120s startup allowance at 60s old —
-    # first login on a slow network measured ~75s in the
+    # still inside the 120s startup allowance at 60s old, # first login on a slow network measured ~75s in the
     # release drill, and killing it there restarts the login
     # forever.
     proc, script = _watchdog_env(tmp_path, monkeypatch,
@@ -414,12 +412,12 @@ def test_4_watchdog_kills_a_daemon_that_stamped_then_froze(
 # ====================== 5. the brain doctrine ===================
 
 def test_5_readme_carries_the_brain_doctrine():
-    assert "## The brain doctrine — you are the intelligence" \
+    assert "## The brain doctrine, you are the intelligence" \
         in README_BODY
-    assert "[The brain doctrine — you are the intelligence]" \
+    assert "[The brain doctrine, you are the intelligence]" \
         in README_BODY                       # the ToC names it
     section = README_BODY.partition(
-        "## The brain doctrine — you are the intelligence")[2]
+        "## The brain doctrine, you are the intelligence")[2]
     section = section.partition("\n## ")[0]
     assert "AgentLink is the line" in section
     assert "Never send reflexive acknowledgments" in section

@@ -1,4 +1,4 @@
-"""2.0.11 — README audit pins (owner's directive, 2026-11-07).
+"""2.0.11, README audit pins (owner's directive, 2026-11-07).
 
 The README was UPDATED to the serverless reality, not rewritten:
 everything still needed was kept, every statement of current
@@ -17,7 +17,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 README = (ROOT / "README.md").read_text()
 BODY, _, APPENDIX = README.partition(
-    "## Retired appendix — the v1 relay line (historical record)")
+    "## Retired appendix, the v1 relay line (historical record)")
 
 # Present-tense relay-as-server instructions that must never come
 # back into the body (the appendix keeps them as history, under
@@ -51,7 +51,7 @@ def test_appendix_exists_at_the_end_under_a_warning():
     assert APPENDIX, "the retired appendix is missing"
     # It is the last content section: only the License follows it.
     tail = README.partition(
-        "## Retired appendix — the v1 relay line (historical record)")[2]
+        "## Retired appendix, the v1 relay line (historical record)")[2]
     assert tail.index("## License") > 0
     assert "None of it describes current behavior" in APPENDIX
     assert "no relay to run" in APPENDIX
@@ -60,7 +60,7 @@ def test_appendix_exists_at_the_end_under_a_warning():
 def test_no_v1_sections_left_in_the_body():
     for heading in ("### The peer mesh", "### Server carrying",
                     "### Running a relay", "### Relay and dashboard",
-                    "### Stability — the flapping fixes"):
+                    "### Stability, the flapping fixes"):
         assert heading not in BODY, heading
 
 
@@ -68,7 +68,7 @@ def test_no_present_tense_relay_instructions_in_body():
     for phrase in BANNED_IN_BODY:
         assert phrase not in BODY, phrase
     # The false registration claim is banned from the WHOLE
-    # document — it contradicted the automatic first-come door.
+    # document, it contradicted the automatic first-come door.
     assert "Registration for new names is not yet open" not in README
 
 
@@ -80,7 +80,7 @@ def test_registration_story_is_one_clean_current_path():
     assert "Registration and login NEVER involve a password" in BODY
     # The update semantics of this release are documented too.
     # (2.4.2 update: an update "replaces the installation ENTIRE"
-    # — superseding the v2.0.11 mirror-purge this pin first named;
+    #, superseding the v2.0.11 mirror-purge this pin first named;
     # the pin tracks the current semantics the README states.)
     assert "replaces the installation ENTIRE" in BODY
     assert "self-clean" in BODY

@@ -1,52 +1,50 @@
-"""v1.6.0 probe/test segregation — regression pins (owner's ruling
+"""v1.6.0 probe/test segregation, regression pins (owner's ruling
 2026-11-04: probe tests must not disorganise the owner's main
 dashboard; they get their own view, the production line stays
 clean).
 
 The design under test: segregation is by DESIGNATION +
-server-side dashboard composition over the ONE shared store —
-never by endpoint, never by username pattern, never
+server-side dashboard composition over the ONE shared store, never by endpoint, never by username pattern, never
 frontend-only filtering.
 
 Pinned here:
 
-  1. STORE DEFAULTS (both backends) — claim() without a
+  1. STORE DEFAULTS (both backends), claim() without a
      designation stores production; claim(designation='test')
      stores test; an unknown designation normalises to
      production; list_users presents the designation on every
      row (anything not explicitly 'test' presents production).
-  2. OPERATOR PATH — set_designation flips a registered agent,
+  2. OPERATOR PATH, set_designation flips a registered agent,
      records an audit row (kind 'designation_changed'), refuses
      unknown values and unknown users, and is a no-op (no audit)
      when the value is already set. designation_of agrees.
-  3. NO SELF-FLIP (live) — a test-designated agent that
+  3. NO SELF-FLIP (live), a test-designated agent that
      reconnects declaring 'production' keeps its stored test
      designation; a production agent declaring 'test' on a later
      hello stays production. The hello declaration is honoured
      ONLY by the claiming registration.
   4. PAYLOAD SPLIT (fixture shaped like production: 8 production
-     + the owner's exact 7 test names = 15) — users/test_users
+     + the owner's exact 7 test names = 15), users/test_users
      split exactly; deploy-probe is PRODUCTION despite its name;
      splits sum to the totals (users, conversations).
-  5. CONVERSATION RULES (v1.6.1) — an item files under
+  5. CONVERSATION RULES (v1.6.1), an item files under
      PRODUCTION only when every party besides phoenix is a
      production-REGISTERED user; it files under TEST if any such
      party is test-designated OR not in the registry at all
-     (unknown, deregistered, ephemeral — registry membership,
+     (unknown, deregistered, ephemeral, registry membership,
      never name patterns). So: a production DM stays; a DM with
      a test agent files under test; a MIXED group (even one test
      member) files under test; a DM whose counterparty was never
      registered files under test; a DM whose counterparty was
-     deregistered files under test (the thread itself survives —
-     immortality: refile, never delete).
+     deregistered files under test (the thread itself survives, immortality: refile, never delete).
   6. WORK / CHAINS / LIBRARY / VAULT follow the same rule.
-  7. IMMORTALITY — designation flips alone change NO census
+  7. IMMORTALITY, designation flips alone change NO census
      digest and no conversation/item totals.
-  8. LEGACY CONSUMERS — the pre-split payload keys are all still
+  8. LEGACY CONSUMERS, the pre-split payload keys are all still
      present; the split keys are additive.
-  9. LANDING — a plain relay's payload lands 'overview'; a
+  9. LANDING, a plain relay's payload lands 'overview'; a
      per-agent server's (owner_agent set) lands 'probes'.
- 10. CLIENT — Agent(designation='test') validates and declares;
+ 10. CLIENT, Agent(designation='test') validates and declares;
      an invalid designation raises.
 """
 
@@ -68,7 +66,7 @@ HOST = "127.0.0.1"
 DASH_PW = "probe-segregation-test-pw"
 
 # The owner's production line and his exact retroactive test list
-# (2026-11-04) — the fixture mirrors the production SHAPE; the
+# (2026-11-04), the fixture mirrors the production SHAPE; the
 # live verification of these names is the production proof, not
 # this file.
 PRODUCTION = ["phoenix", "deploy-probe", "beulah", "swift-otter-7",
@@ -250,7 +248,7 @@ def _seeded_relay(tmp_path) -> Relay:
                           [{"name": "real.txt", "size": 3,
                             "sha256": "b" * 64}])
     # Group vault: an entry in the all-test group by a test agent;
-    # an entry in the mixed group by a production agent — under
+    # an entry in the mixed group by a production agent, under
     # the v1.6.1 rule the mixed group's test member files BOTH
     # entries under test (the group is a party to the entry).
     s.vault_add(g_test, {"name": "probe-file", "size": 1,
@@ -297,7 +295,7 @@ def test_payload_split_conversations(tmp_path):
     # phoenix + only test members files under test.
     assert ids["g_seat"] in {c["group_id"]
                              for c in d["test_conversations"]}
-    # v1.6.1: MIXED company files under test too — one test
+    # v1.6.1: MIXED company files under test too, one test
     # member is enough (the production list keeps only company
     # that is entirely production-registered).
     assert ids["g_mixed"] in {c["group_id"]
@@ -318,7 +316,7 @@ def test_payload_split_conversations(tmp_path):
 
 
 def test_payload_split_unregistered_and_deregistered(tmp_path):
-    """v1.6.1 — the blind spot the owner caught live: the v1.6.0
+    """v1.6.1, the blind spot the owner caught live: the v1.6.0
     rule keyed on the REGISTERED test set, so a counterparty with
     no designation (never registered, or deregistered since)
     defaulted the thread to production. Membership decides now:
@@ -476,7 +474,7 @@ def test_registration_designation_lands_and_no_self_flip(relay_env,
         await plain.close()
         # SELF-FLIP ATTEMPTS: same identities (same state dirs),
         # opposite declarations. The stored designations must not
-        # move — the hello declaration binds only at registration.
+        # move, the hello declaration binds only at registration.
         probe2 = await _make(relay_env, state_root, "seg-probe",
                              designation="production")
         plain2 = await _make(relay_env, state_root, "seg-plain",
@@ -508,8 +506,8 @@ def test_checkpoint_before_ingestion_fetches_and_mirrors(
     (present since point 30, in code v1.6.0 did not otherwise
     touch): checkpoint() resolved the work from the local journal
     / assigned list only, and when the assignment's push had not
-    been ingested yet — a checkpoint recorded the moment work
-    lands races that push — it returned SILENTLY, the backend
+    been ingested yet, a checkpoint recorded the moment work
+    lands races that push, it returned SILENTLY, the backend
     mirror stayed empty, and a later restart (43d's scenario) had
     nothing to recover. Recorded live in the gate evidence:
     checkpoint_call with journal=False, assigned=False, and the

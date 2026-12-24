@@ -3,13 +3,12 @@
 Part 1: production defaults point at the NEW Supabase project;
 env overrides keep working; version is 2.6.2; Standing Orders
 text stays 2.6.0.
-Part 2: the Edge Ably publisher (_shared/live.ts) — compact
-event contract, never-throws, counted no-op without a key —
-executed for real under node; the six audit insert sites are
+Part 2: the Edge Ably publisher (_shared/live.ts), compact
+event contract, never-throws, counted no-op without a key, executed for real under node; the six audit insert sites are
 wired; the dashboard realtime.js carries no postgres_changes
 anywhere and drains the REST seq delta on an Ably event,
 feeding store.applyAudit unchanged (behavioural, stub SDK).
-Part 3: the Axiom shippers — Edge _shared/logship.ts executed
+Part 3: the Axiom shippers, Edge _shared/logship.ts executed
 under node (batching, no-config no-op, failure swallowed);
 the Python daemon shipper (agentlink/logship.py) against a
 local stub endpoint and a dead endpoint.
@@ -503,7 +502,7 @@ def test_providers_view_live_refresh_and_shared_meters():
     # the shared headline meter rendering for the Overview card
     assert "export function headlineUsageHtml" in pv
     # no long dash characters in the providers view UI text
-    assert "—" not in pv and "–" not in pv
+    assert "n/a" not in pv and "–" not in pv
 
 
 def test_supabase_card_shows_log_event_count_line():

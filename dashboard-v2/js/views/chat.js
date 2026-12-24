@@ -26,8 +26,8 @@ function previewOf(item){
 }
 
 // In-conversation files (owner's v1 ruling of 2026-11-03, carried
-// into v2): a verified file renders IN the thread — images shown,
-// video/audio playable — and every verified file downloads in
+// into v2): a verified file renders IN the thread, images shown,
+// video/audio playable, and every verified file downloads in
 // place. Bytes come from the oversight file route, which serves
 // them only after full verification; an unverifiable file shows
 // the honest unavailable state, never a dead control. The size
@@ -38,7 +38,7 @@ function fileHtml(item, o){
   const size = o.file_size ? fmtBytes(o.file_size) : "";
   if(!o.file_verified){
     return '<div class="filecard"><span class="fic">📎</span><div><div class="fname">' + name + '</div><div class="fmeta">' +
-      (size ? size + " · " : "") + 'file unavailable — its bytes could not be verified under oversight</div></div></div>';
+      (size ? size + " · " : "") + 'file unavailable, its bytes could not be verified under oversight</div></div></div>';
   }
   const mime = o.file_mime || "";
   const dl = '<button type="button" class="dlbtn" data-filedl="' + id + '">Download</button>';
@@ -56,7 +56,7 @@ export function bubbleHtml(item, reads){
   const chip = item.kind !== "message" && item.kind !== "group_message" && item.kind !== "channel_message"
     ? '<span class="kindchip">' + esc(kindLabel(item.kind)) + (item.status ? " · " + esc(item.status) : "") + "</span><br>" : "";
   // NO-PLACEHOLDER LAW (owner, 2026-11-06): a bubble exists
-  // only with its opened content — the operator sees the detail
+  // only with its opened content, the operator sees the detail
   // of every message, never a loading label, never a blank.
   // Unopened items are not painted at all; the painters below
   // render opened items only, and the open pass runs before and
@@ -83,7 +83,7 @@ export function createChat(root, ctx, opts){
   const unsubs = [];
 
   root.innerHTML = '<div class="chatwrap"><div class="chatlist"><div class="chatsearch"><input type="search" placeholder="Search chats…" aria-label="Search chats"></div><div class="chatlisthead">' + esc(opts.label) + '</div><div class="chatrows"></div></div>' +
-    '<div class="chatpane"><div class="chatempty">Select a conversation to watch it live.<br><small>New messages arrive here in real time — nothing to refresh.</small></div></div></div>';
+    '<div class="chatpane"><div class="chatempty">Select a conversation to watch it live.<br><small>New messages arrive here in real time, nothing to refresh.</small></div></div></div>';
   const wrap = root.querySelector(".chatwrap");
   const rowsHost = root.querySelector(".chatrows");
   const pane = root.querySelector(".chatpane");
@@ -118,7 +118,7 @@ export function createChat(root, ctx, opts){
         el.src = url;
       }).catch(() => {
         const wrap = el.closest(".filewrap");
-        if(wrap) wrap.outerHTML = '<div class="filecard"><span class="fic">📎</span><div><div class="fname">' + esc(item.opened ? item.opened.file_name : "file") + '</div><div class="fmeta">file unavailable — its bytes could not be verified under oversight</div></div></div>';
+        if(wrap) wrap.outerHTML = '<div class="filecard"><span class="fic">📎</span><div><div class="fname">' + esc(item.opened ? item.opened.file_name : "file") + '</div><div class="fmeta">file unavailable, its bytes could not be verified under oversight</div></div></div>';
       });
     });
   }
@@ -162,8 +162,7 @@ export function createChat(root, ctx, opts){
     rowsHost.querySelectorAll(".chatrow").forEach(row => row.onclick = () => openConv(row.dataset.key, true));
   }
 
-  // Paint the open thread from OPENED items only, in order —
-  // the open-before-paint half of the no-placeholder law. An
+  // Paint the open thread from OPENED items only, in order, // the open-before-paint half of the no-placeholder law. An
   // item whose content has not opened yet simply is not on
   // screen; when its open lands, the next paint carries its
   // words. There is no placeholder state to rest in.
@@ -193,7 +192,7 @@ export function createChat(root, ctx, opts){
         ? "Every message in this thread is still sealed: oversight could not open any of them in this session. This view keeps retrying on its own."
         : "This thread's messages are sealed and have not been opened under oversight yet.") + "</div>";
     }
-    else msgs.innerHTML = '<div class="chatempty">No messages yet — this conversation is seeded and being watched live.</div>';
+    else msgs.innerHTML = '<div class="chatempty">No messages yet, this conversation is seeded and being watched live.</div>';
     hydrateMedia(msgs);
     if(stick || nearBottom) msgs.scrollTop = msgs.scrollHeight;
   }
@@ -263,7 +262,7 @@ export function createChat(root, ctx, opts){
   }
 
   // Reload persistence: the open thread is remembered per chat
-  // view (sessionStorage — survives a reload, not a tab close),
+  // view (sessionStorage, survives a reload, not a tab close),
   // so refreshing the browser returns to the exact conversation
   // the operator was reading, never to a bare list or menu.
   const persistKey = "al_open_conv_" + (opts.label || "chats");
@@ -287,7 +286,7 @@ export function createChat(root, ctx, opts){
     paintThread(true);
     openItems(conv.items);
     // DASHBOARD NEVER ERASES (Disappearing Mode v2): merge the
-    // conversation's OWNER-ARCHIVE items — disappearing messages
+    // conversation's OWNER-ARCHIVE items, disappearing messages
     // live only there once their delivery copies erase (and are
     // never in the audit history at all). Already-opened items,
     // merged by id, painted by the same open-before-paint path.
@@ -310,7 +309,7 @@ export function createChat(root, ctx, opts){
     const msgs = pane.querySelector(".chatmsgs");
     if(!msgs) { renderList(key); return; }
     // Open-before-paint for live arrivals too: an item is drawn
-    // only once its content is in hand — never as a placeholder.
+    // only once its content is in hand, never as a placeholder.
     if(item.opened){
       paintThread();
       const row = msgs.querySelector('[data-msgrow="' + CSS.escape(item.id) + '"]');
@@ -340,7 +339,7 @@ export function createChat(root, ctx, opts){
   // Convergence: an item whose open batch hung, failed or was
   // omitted upstream must still arrive at its text. Re-run the
   // open pass for the open conversation until every wrapped item
-  // is opened — a bubble never rests on a placeholder.
+  // is opened, a bubble never rests on a placeholder.
   const convergeTimer = setInterval(() => {
     if(destroyed || !openKey) return;
     const conv = store.findConv(openKey);

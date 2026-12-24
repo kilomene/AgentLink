@@ -1,6 +1,6 @@
 "use strict";
 /*
- * Owner-archive CORE (Disappearing Mode v2) — the platform-portable
+ * Owner-archive CORE (Disappearing Mode v2), the platform-portable
  * half of the archive service. This file is the JS twin of
  * agentlink/archive.py and MUST stay behaviour-compatible with it:
  * same record validation (sealed-only, plaintext refused), same
@@ -60,7 +60,7 @@ function validateRecord(record) {
   for (const bad of ["body", "plaintext", "text"]) {
     if (record[bad]) {
       throw new ArchiveError(
-        `archive record carries plaintext field ${bad} — refused ` +
+        `archive record carries plaintext field ${bad}, refused ` +
         "(sealed envelopes only)");
     }
   }
@@ -75,7 +75,7 @@ function validateRecord(record) {
   const sealed = record.oversight;
   if (!sealed || typeof sealed !== "object" || !sealed.ct) {
     throw new ArchiveError(
-      "archive record has no sealed oversight envelope — refused " +
+      "archive record has no sealed oversight envelope, refused " +
       "(fail-closed deposit)");
   }
   const kind = String(record.kind || "dm");
@@ -121,7 +121,7 @@ function verifyChain(entries) {
 
 /*
  * Deposit one record into EVERY participant's chain (a conversation
- * is filed under every participant — DESIGN-BRIEF rule 5).
+ * is filed under every participant, DESIGN-BRIEF rule 5).
  * Returns {confirmed, entry_id, hashes: {agent: hash}, folders}.
  */
 async function deposit(store, record) {
@@ -156,7 +156,7 @@ async function readConversation(store, agent, conversationId) {
 
 /*
  * Oversight open (the dashboard read path's decrypt): the AgentLink
- * envelope scheme — ephemeral X25519 -> HKDF-SHA256 (salt = 32 zero
+ * envelope scheme, ephemeral X25519 -> HKDF-SHA256 (salt = 32 zero
  * bytes, info "agentlink-e2ee-v1") -> ChaCha20-Poly1305 (ct carries
  * the 16-byte tag appended, as Python's ChaCha20Poly1305 emits).
  * Pure node:crypto; wire-compatible with agentlink/crypto.py.
@@ -198,7 +198,7 @@ function decryptEnvelope(oversightPrivB64, envelope) {
 
 /*
  * Render one conversation for the operator dashboard: open each
- * entry's oversight wrap server-side (operator session only — the
+ * entry's oversight wrap server-side (operator session only, the
  * caller enforces that) and return the message payloads in chain
  * order. Group/channel entries wrap the room CONTENT KEY: those
  * open to the key bytes, and the caller pairs them with the room

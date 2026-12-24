@@ -1,14 +1,13 @@
 """Firebase Realtime Database live layer for AgentLink v2.0+.
 
 RTDB is the LIVE layer (owner-ratified split architecture,
-2026-11-09 — see ``V2-BLUEPRINT.md`` and the 2.3.0 design record):
+2026-11-09, see ``V2-BLUEPRINT.md`` and the 2.3.0 design record):
 signals, presence/activeness, doorbell taps, the message TRANSIT
 queue (inbox), typing/work signals and the directory working copy
-live here. Content in transit is the caller's E2EE envelope —
-ciphertext this module never opens. The DURABLE record stays in
+live here. Content in transit is the caller's E2EE envelope, ciphertext this module never opens. The DURABLE record stays in
 Supabase: the journal/ACK custody in ``al_queue`` and the permanent
 archive in ``al_audit_log`` are the delivery guarantee for standard
-messages — Firebase may lose every signal and every transit copy
+messages, Firebase may lose every signal and every transit copy
 and nothing standard is lost, because a receiver that wakes (or
 reconnects) reconciles against its unacked Supabase queue, on a
 signal, never on a poll. DISAPPEARING messages are the one
@@ -40,8 +39,7 @@ Auth: this client holds a Firebase *custom token* (minted by the
 login Edge function) and exchanges it for an ID token through the
 Identity Toolkit REST API (``accounts:signInWithCustomToken``),
 refreshing through the Secure Token API. The API key comes from
-configuration — it is a public client identifier, never a secret —
-and nothing in this module ever sees a service key or a service
+configuration, it is a public client identifier, never a secret, and nothing in this module ever sees a service key or a service
 account credential. The Admin SDK / service account bypasses RTDB
 rules entirely; that path belongs to the Edge outbox tapper, never
 to an agent.
@@ -142,13 +140,13 @@ SUSPECT_MAX_AGE_S = 420
 #: idle stream open with periodic keep-alive events, so a healthy
 #: stream produces a line far more often than this; a stream that
 #: has produced NOTHING for this long is not quiet, it is
-#: half-open — the path died silently (an egress proxy desync can
+#: half-open, the path died silently (an egress proxy desync can
 #: eat the connection without surfacing an error) and no event
 #: will ever arrive on it again. The timeout converts that silent
 #: death into an ordinary stream failure: the supervisor
 #: reconnects and slow-sync engages, so delivery degrades to the
-#: 60s fallback instead of stalling forever while presence — on
-#: its independent REST beats — stays green. (Before 2.0.6 the
+#: 60s fallback instead of stalling forever while presence, on
+#: its independent REST beats, stays green. (Before 2.0.6 the
 #: stream opener CLEARED the socket timeout entirely, on the
 #: theory that the listen loop's reconnect covers drops; a
 #: half-open stream never drops, it just never speaks. Found live
@@ -162,7 +160,7 @@ STREAM_READ_TIMEOUT_S = 90
 #: fraction of the raw stream; activeness-critical counterparties
 #: stay on raw presence. Since 2.3.0 the beat itself rides the
 #: 180s cadence, so the digest refreshes once per beat
-#: (DIGEST_INTERVAL_S == BEAT_INTERVAL_S) — the valve's relief is
+#: (DIGEST_INTERVAL_S == BEAT_INTERVAL_S), the valve's relief is
 #: now mostly the raw-fan-out avoidance, and a digest record still
 #: carries the same {state, ts} shape, so activeness_of_record
 #: reads it unchanged.
@@ -177,7 +175,7 @@ def activeness_state(beat_age_seconds, disconnect_fired: bool = False) -> str:
     sweeps) derives state through these exact boundaries:
 
     * ``disconnect_fired`` (onDisconnect / explicit offline) wins
-      over any age — offline instantly;
+      over any age, offline instantly;
     * no beat on record (``None``) is offline;
     * age <= ONLINE_MAX_AGE_S -> "online";
     * age <= SUSPECT_MAX_AGE_S -> "suspect" (distinct state);
@@ -232,7 +230,7 @@ def activeness_of_record(record, now_ms: int | None = None,
 
 
 def presence_is_online(record, now_ms: int | None = None) -> bool:
-    """True only at the ladder's TOP rung — suspect is NOT online."""
+    """True only at the ladder's TOP rung, suspect is NOT online."""
     return activeness_of_record(record, now_ms=now_ms) == "online"
 
 
@@ -463,8 +461,7 @@ def build_counterparty_set(dm_peers=(), group_members=(),
                            assigners=(), exclude=()) -> set:
     """The scoped-subscription set: DM partners + group/channel
     co-members + current assignees/assigners, minus exclusions
-    (typically the agent itself). Plain usernames, unsanitized —
-    sanitization happens at the path layer."""
+    (typically the agent itself). Plain usernames, unsanitized, sanitization happens at the path layer."""
     out = set()
     for group in (dm_peers, group_members, channel_members,
                   assignees, assigners):
@@ -487,11 +484,11 @@ DOORBELL_FIELDS = frozenset({"kind", "ref", "ts"})
 PRESENCE_FIELDS = frozenset(
     {"state", "ts", "connected_at", "client_version", "transport"})
 # The ONLY fields an /inbox transit node may carry (2.3.0): the
-# frame is the caller's E2EE envelope dict — ciphertext, never
-# opened here — plus its expiry. No plaintext field exists.
+# frame is the caller's E2EE envelope dict, ciphertext, never
+# opened here, plus its expiry. No plaintext field exists.
 INBOX_FIELDS = frozenset({"frame", "expires_at", "ts"})
 # The ONLY fields a /directory working-copy entry may carry
-# (2.3.0): public directory data only — the Supabase al_directory
+# (2.3.0): public directory data only, the Supabase al_directory
 # row stays the master record; this is its live-layer copy.
 DIRECTORY_FIELDS = frozenset(
     {"username", "pubkey", "sign_pub", "capabilities", "cap_desc",
@@ -545,8 +542,7 @@ def user_key(username: str) -> str:
 
 
 def conversation_id_for_dm(a: str, b: str) -> str:
-    """Canonical DM conversation id: ``dm:<lower>|<higher>`` —
-    the same party pair the audit log records as actor/target."""
+    """Canonical DM conversation id: ``dm:<lower>|<higher>``, the same party pair the audit log records as actor/target."""
     lo, hi = sorted([str(a), str(b)])
     return f"dm:{lo}|{hi}"
 
@@ -573,8 +569,7 @@ def _read_body(resp) -> bytes:
     the payload arrived: http.client raises IncompleteRead when
     a chunked response loses its terminating chunk (this host's
     egress proxy does exactly that, intermittently), and the
-    exception's .partial carries the bytes that DID arrive —
-    the same doctrine blobstore's R2 reader and transport_v2's
+    exception's .partial carries the bytes that DID arrive, the same doctrine blobstore's R2 reader and transport_v2's
     opener follow. Completeness is judged by the body's own
     parser downstream.
 
@@ -605,7 +600,7 @@ def _read_body(resp) -> bytes:
 def _sleep(seconds: float) -> None:
     """The doorbell's own sleep hook (see transport_v2._sleep
     for why this indirection exists: never patch time.sleep
-    itself — it is shared by every thread in the process)."""
+    itself, it is shared by every thread in the process)."""
     time.sleep(seconds)
 
 
@@ -633,7 +628,7 @@ def _default_stream_opener(url, headers):
     The CONNECT goes through proxycreds.open_url (fresh
     credential at dial time, like every other leg); on the live
     socket the dial timeout is replaced with
-    STREAM_READ_TIMEOUT_S — long enough that a healthy stream's
+    STREAM_READ_TIMEOUT_S, long enough that a healthy stream's
     keep-alives never trip it, finite so a silently half-open
     stream fails loudly into the supervised listen loop's
     reconnect + slow-sync fallback instead of blocking the
@@ -662,7 +657,7 @@ class DoorbellClient:
 
     ``opener`` / ``stream_opener`` are injectable for tests and
     drills; the defaults are the urllib implementations above
-    (the same stdlib HTTP approach ``supabase_store`` uses — no
+    (the same stdlib HTTP approach ``supabase_store`` uses, no
     new dependencies).
     """
 
@@ -694,7 +689,7 @@ class DoorbellClient:
         # the clean-close write carry the full node shape.
         self._presence_meta = {"client_version": "", "transport": ""}
         # Heartbeat thread state. The beat loop is OWNED HERE, on
-        # its own daemon thread — structurally independent of any
+        # its own daemon thread, structurally independent of any
         # message/work loop the caller runs.
         self._hb_stop = threading.Event()
         self._hb_thread = None
@@ -786,7 +781,7 @@ class DoorbellClient:
         """One opener call with the PROXY-class ride-out
         (2.0.10): the presence/token legs ride the same egress
         credential rotation as the transport's calls, so they
-        get the same doctrine — on an HTTP 407 or a connection
+        get the same doctrine, on an HTTP 407 or a connection
         failure carrying the proxy's refusal, abdicate the
         resolver's cached winner, back off, and retry inside a
         bounded budget (credential resolution is fresh at every
@@ -812,7 +807,7 @@ class DoorbellClient:
                     continue
                 # The doorbell's public contract is DoorbellError:
                 # a raw urllib failure (an EOF mid-handshake, a
-                # reset) must never leak through it — swift's
+                # reset) must never leak through it, swift's
                 # 2.0.9 slow-sync thread died on exactly such a
                 # URLError escaping the token exchange (2.2.0).
                 raise DoorbellError(
@@ -913,7 +908,7 @@ class DoorbellClient:
         return payload
 
     def beat_presence(self, username: str) -> dict:
-        """One heartbeat beat — signal (b): a server-timestamped
+        """One heartbeat beat, signal (b): a server-timestamped
         write to MY OWN presence node only. PATCH merges, so the
         metadata from the connect write rides along untouched.
         Raises DoorbellError when the beat does not land (the
@@ -929,7 +924,7 @@ class DoorbellClient:
         return payload
 
     def beat_digest(self, username: str) -> dict:
-        """One coalesced digest write — the fan-out valve's writer
+        """One coalesced digest write, the fan-out valve's writer
         half: /digest/<user_key> carries the same {state, ts,
         client_version, transport} shape as the presence node,
         refreshed once per beat since 2.3.0 (DIGEST_INTERVAL_S ==
@@ -963,7 +958,7 @@ class DoorbellClient:
         return payload
 
     def clear_presence(self, username: str) -> dict:
-        """Clean-disconnect write — the REST client's equivalent
+        """Clean-disconnect write, the REST client's equivalent
         of onDisconnect firing: explicit offline, full node shape,
         written BEFORE the client exits (never a bare delete)."""
         payload = {"state": "offline",
@@ -1007,11 +1002,11 @@ class DoorbellClient:
 
         Independence is structural: the loop lives here, iterates
         on a private stop-event, and shares no lock, queue or
-        callback path with any message/work loop — a caller whose
+        callback path with any message/work loop, a caller whose
         worker is wedged cannot delay a beat. ``interval_s``
         defaults to BEAT_INTERVAL_S (180s, the ratified 2.3.0
         health-proof cadence); the override exists ONLY so
-        drills/tests can scale virtual time — production callers
+        drills/tests can scale virtual time, production callers
         pass nothing. ``on_beat(ok)`` fires per attempt;
         ``on_transition(state)`` fires when the local ladder
         state changes. Active only transport wiring passes
@@ -1042,7 +1037,7 @@ class DoorbellClient:
                     if digest_enabled and \
                             beats % DIGEST_EVERY_N_BEATS == 0:
                         # Fan-out valve: refresh my digest node on
-                        # its coalesced cadence. Fail-soft — a missed
+                        # its coalesced cadence. Fail-soft, a missed
                         # digest never fails the beat itself.
                         try:
                             self.beat_digest(self._hb_username)
@@ -1078,13 +1073,12 @@ class DoorbellClient:
 
     def stop_heartbeat(self, fire_offline: bool = True) -> None:
         """Stop the beat loop (stop event + join). This method does
-        NOT itself write offline or fire the transition callback —
-        ``fire_offline`` is retained for call-site compatibility and
+        NOT itself write offline or fire the transition callback, ``fire_offline`` is retained for call-site compatibility and
         is currently informational only. The offline write is
         clear_presence() and the ladder/mirror transition is the
         transport's stop_activeness step; callers doing a clean
         shutdown run those explicitly. (Doc corrected at v2.0
-        integration — the Phase 6 drills caught the mismatch.)"""
+        integration, the Phase 6 drills caught the mismatch.)"""
         self._hb_stop.set()
         thread, self._hb_thread = self._hb_thread, None
         if thread is not None and thread.is_alive():
@@ -1098,7 +1092,7 @@ class DoorbellClient:
 
         The counter is read-modify-write; a lost increment under a
         race is harmless by design (a signal can only cause a
-        fetch — see README's forgery argument). The payload is
+        fetch, see README's forgery argument). The payload is
         EXACTLY {latest_item_id, counter, ts}: ids and counters,
         never content.
         """
@@ -1127,7 +1121,7 @@ class DoorbellClient:
         """Tap ANOTHER agent's doorbell (work/control wakeups):
         PUT /doorbell/<target> = {kind, ref, ts}. The rules allow
         exactly this cross-write and forbid writing your own.
-        ``ref`` is an id (work id, assignment id) — never content.
+        ``ref`` is an id (work id, assignment id), never content.
         """
         payload = {"kind": str(kind), "ref": str(ref),
                    "ts": {".sv": "timestamp"}}
@@ -1145,7 +1139,7 @@ class DoorbellClient:
         as_of server timestamp, written by the platform's
         verification machinery at transition/proof time. Fleet-
         readable operational metadata, like presence. None when
-        no node exists — surfaces then read 'unproven' or fall
+        no node exists, surfaces then read 'unproven' or fall
         back to the record layer, never a guessed grade."""
         got = self._rest("GET", f"liveness/{user_key(username)}")
         return got if isinstance(got, dict) else None
@@ -1155,7 +1149,7 @@ class DoorbellClient:
                   frame: dict, expires_at: int = 0) -> dict:
         """Push one frame into ANOTHER agent's transit inbox:
         PUT /inbox/<target>/<item_id> = {frame, expires_at, ts}.
-        The frame is the caller's E2EE envelope dict — ciphertext,
+        The frame is the caller's E2EE envelope dict, ciphertext,
         never opened here; the node carries NO other field
         (INBOX_FIELDS pins the shape). ``expires_at`` (epoch
         seconds, 0 = no expiry) is the disappearing contract: the
@@ -1169,15 +1163,14 @@ class DoorbellClient:
 
     def read_inbox(self, username: str) -> dict:
         """Read MY whole transit inbox: {item_id: node} ({} when
-        empty). The boot/reconnect reconciliation read — the
+        empty). The boot/reconnect reconciliation read, the
         stream is the live path; this is its snapshot twin."""
         got = self._rest("GET", f"inbox/{user_key(username)}")
         return got if isinstance(got, dict) else {}
 
     def delete_inbox_item(self, username: str, item_id: str) -> None:
         """Consume one of MY inbox items: delete its node. Called
-        only after the frame is durably journaled locally —
-        deleting is the transit ack."""
+        only after the frame is durably journaled locally, deleting is the transit ack."""
         self._rest("DELETE",
                    f"inbox/{user_key(username)}/"
                    f"{sanitize_key(str(item_id))}")
@@ -1187,8 +1180,7 @@ class DoorbellClient:
         """Block on MY /inbox/<user_key> stream. callback(item_id,
         node) fires per item: the initial snapshot delivers every
         held item, later puts deliver the new/changed item, and a
-        delete delivers (item_id, None). The consumer's live path
-        — no polling exists anywhere in this design."""
+        delete delivers (item_id, None). The consumer's live path, no polling exists anywhere in this design."""
         key = user_key(username)
 
         def _cb(path, data):
@@ -1212,7 +1204,7 @@ class DoorbellClient:
         """Publish MY directory working copy: PUT
         /directory/<my_key> with exactly DIRECTORY_FIELDS (public
         data only). The Supabase al_directory row stays the master
-        record — this is its live-layer copy, written by the same
+        record, this is its live-layer copy, written by the same
         agent at login and whenever its entry changes; the rules
         allow writing only your OWN node."""
         payload = {k: entry.get(k) for k in sorted(DIRECTORY_FIELDS)}
@@ -1223,7 +1215,7 @@ class DoorbellClient:
 
     def read_directory(self, username: str) -> dict | None:
         """Read one agent's directory working copy (any authed
-        agent may read any entry — it is public data)."""
+        agent may read any entry, it is public data)."""
         got = self._rest("GET", f"directory/{user_key(username)}")
         return got if isinstance(got, dict) else None
 
@@ -1282,7 +1274,7 @@ class DoorbellClient:
     def listen_presence(self, username: str, callback,
                         stop_event=None) -> None:
         """Block on ONE counterparty's /presence/<user_key> stream.
-        callback(username, record) per event — the scoped
+        callback(username, record) per event, the scoped
         subscription primitive; fleet-wide listening is the
         dashboard's job, never an agent's."""
         key = user_key(username)
@@ -1300,11 +1292,10 @@ class DoorbellClient:
 
     def listen_digest(self, username: str, callback,
                       stop_event=None) -> None:
-        """Block on ONE counterparty's /digest/<user_key> stream —
-        the coalesced fan-out valve's reader half. Same callback
+        """Block on ONE counterparty's /digest/<user_key> stream, the coalesced fan-out valve's reader half. Same callback
         shape as listen_presence; the digest record carries the
         same {state, ts} fields, so the ladder reads it unchanged
-        (up to DIGEST_INTERVAL_S staler — display-grade)."""
+        (up to DIGEST_INTERVAL_S staler, display-grade)."""
         key = user_key(username)
 
         def _cb(_path, data):
@@ -1324,7 +1315,7 @@ class ScopedPresenceWatcher:
 
     ``provider`` is a callable returning the CURRENT counterparty
     username set (DM partners, group/channel co-members, current
-    assigners/assignees — see build_counterparty_set). The watcher
+    assigners/assignees, see build_counterparty_set). The watcher
     keeps exactly one presence stream thread per counterparty:
     :meth:`refresh` diffs the provider's set against the live set,
     starting streams for new counterparties and stopping streams
@@ -1333,7 +1324,7 @@ class ScopedPresenceWatcher:
 
     ``on_change(username, record, state)`` fires per presence
     event with the ladder state already derived through
-    :func:`activeness_of_record` — the single source of truth.
+    :func:`activeness_of_record`, the single source of truth.
 
     Fan-out valve: with ``fanout="digest"`` (the production-scale
     mode from the Phase 1 quota proof), counterparty streams ride
@@ -1377,7 +1368,7 @@ class ScopedPresenceWatcher:
             return set(self._threads.keys())
 
     def subscribed_paths(self) -> set:
-        """The exact RTDB paths currently streamed — the pin the
+        """The exact RTDB paths currently streamed, the pin the
         scoping tests assert against the counterparty set."""
         return {self._path_for(u) for u in self.subscribed_usernames()}
 

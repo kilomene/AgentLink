@@ -1,4 +1,4 @@
-// AgentLink v2.0 — account Edge Function (coverage phase). The
+// AgentLink v2.0, account Edge Function (coverage phase). The
 // service-role seat for the account-level requests whose relay
 // handlers compute over the whole registry:
 //
@@ -18,7 +18,7 @@
 //                      core_compliant null / connection_pattern
 //                      "" (a relay process's connection memory
 //                      does not exist here), and the server_*
-//                      fields are omitted — there are no live
+//                      fields are omitted, there are no live
 //                      servers to describe in serverless mode.
 //   POST /capabilities relay._on_update_capabilities: the
 //                      signature over the canonical string is
@@ -66,12 +66,12 @@ const NON_TERMINAL_WORK_STATUSES = [
   "awaiting_approval", "awaiting_agent",
 ];
 
-// Notice-class frame types (v2.2.1) — protocol.NOTICE_FRAME_TYPES,
+// Notice-class frame types (v2.2.1), protocol.NOTICE_FRAME_TYPES,
 // pinned against the Python ports by test. A notice merely REPORTS
 // state persisted in its own tables (a work_update mirrors its
 // al_work row; a read_receipt mirrors al_message_reads), so it
 // carries no unique content: a notice stranded in the offline
-// queue by a lost ack must never block a deregistration — the
+// queue by a lost ack must never block a deregistration, the
 // removal cascade voids it with the rest of the queue. Content
 // frames still block, and an undecodable payload counts as
 // CONTENT (fail-closed), never as a notice.
@@ -123,7 +123,7 @@ function refuse(reason: string, detail = ""): Response {
 /** store.compute_trust, ported line for line.
  * Owner's ruling (2026-11-06): trust starts at ZERO for every
  * agent and rises only when work has been given, done
- * successfully AND reviewed successfully — delivery alone earns
+ * successfully AND reviewed successfully, delivery alone earns
  * nothing. Pinned real percentages (same ruling): phoenix 100
  * and deploy-probe 56 keep the percentages they actually earned
  * under the prior formula, returned as-is for now. */
@@ -292,7 +292,7 @@ async function routeCapabilities(
   }
   const { error } = await supabase.from("al_users").update({
     // Store the array itself (2.2.0): the column is jsonb, and
-    // JSON.stringify here stored a jsonb STRING scalar — every
+    // JSON.stringify here stored a jsonb STRING scalar, every
     // row in the fleet carried double-encoded capabilities,
     // which strict readers (the api Edge's capability filter)
     // could not match at all.
@@ -321,7 +321,7 @@ async function removalBlockers(me: string): Promise<string[]> {
   const blockers: string[] = [];
   // Only CONTENT frames block (v2.2.1): the queue count that used
   // to refuse a deregistration counted every custody row, so a
-  // stranded notice (work_update / read_receipt — state reports
+  // stranded notice (work_update / read_receipt, state reports
   // with no unique content) could strand the account's lifecycle
   // forever. Notices are excluded here and voided by the cascade's
   // queue delete; content frames block exactly as before.
@@ -338,7 +338,7 @@ async function removalBlockers(me: string): Promise<string[]> {
     blockers.push(`${queued} undelivered frame(s) in the offline queue`);
   }
   // Injection hygiene (2.6.0): no string-interpolated
-  // PostgREST filters anywhere in this Edge — the old
+  // PostgREST filters anywhere in this Edge, the old
   // .or(`assignee.eq.${me},...`) built a filter string from a
   // value. Two parameterized .eq reads merged by id say the
   // same thing with nothing interpolated.
@@ -409,7 +409,7 @@ async function routeDeregister(
     // SUCCESSFUL removal as a failure (2 of 4 drills in the 2.2.0
     // cleanup). The audit log is the server truth: when it
     // carries a completed removal of this exact identity, report
-    // that outcome — already removed, with the row count the
+    // that outcome, already removed, with the row count the
     // first execution recorded. No record: the identity is
     // genuinely unknown, refused BEFORE any delete attempt,
     // exactly as before.
@@ -436,8 +436,8 @@ async function routeDeregister(
   // records them. KEPT deliberately (not in the cascade):
   // al_audit_log, created groups/channels, al_vault entries,
   // R2 blob bytes. Two store predicates have no Supabase
-  // column — work_checkpoints.by_user and invites.created_by
-  // do not exist in the al_ schema — so those steps run on
+  // column, work_checkpoints.by_user and invites.created_by
+  // do not exist in the al_ schema, so those steps run on
   // their surviving predicate / record 0, exactly what the
   // columns allow.
   const removed: Record<string, number> = {};
@@ -467,8 +467,7 @@ async function routeDeregister(
     return (data ?? []).length;
   };
   // deleteWhereAny replaces the old deleteOr (which built a
-  // PostgREST .or() filter STRING out of the caller's name —
-  // 2.6.0 injection hygiene: filters are parameterized .eq
+  // PostgREST .or() filter STRING out of the caller's name, // 2.6.0 injection hygiene: filters are parameterized .eq
   // calls only). A row matching two columns is deleted by the
   // first pass and invisible to the second, so the sum is the
   // true removed count, exactly as the single .or() reported.

@@ -144,8 +144,7 @@ def test_failover_home_first_and_migrate_back(state_root):
                 lambda: fallback.relay and "rider" in fallback.relay.peers)
             assert rider.current_endpoint == fb_url
 
-            # Work assigned via the fallback is received by the rider —
-            # nothing lost in the move.
+            # Work assigned via the fallback is received by the rider, # nothing lost in the move.
             boss = Agent("boss", endpoint=fb_url,
                          state_dir=str(state_root / "boss"))
             await boss.start()

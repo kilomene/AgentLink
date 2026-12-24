@@ -1,13 +1,13 @@
-"""v1.3.7 REGISTRATION ROBUSTNESS — acceptance tests.
+"""v1.3.7 REGISTRATION ROBUSTNESS, acceptance tests.
 
 The failure that motivates this file (2026-11-02 night): an agent
-product on a sick foreign network failed to register — a broken
+product on a sick foreign network failed to register, a broken
 address family, a registration "cut off" mid-flight, and almost no
 line-side trace of any of it. The contract pinned here:
 
   * ADDRESS-FAMILY RACING (happy eyeballs): when resolution yields
     a broken IPv6 address alongside a working IPv4 one, the client
-    must still register — in bounded time, never parked on the
+    must still register, in bounded time, never parked on the
     dead family.
   * IDEMPOTENT / RESUMABLE REGISTRATION: a first registration cut
     off mid-flight (socket dies during the welcome wait, AFTER the
@@ -16,14 +16,13 @@ line-side trace of any of it. The contract pinned here:
     user row exists for the identity, and the agent comes online.
     The secret the client never received must not strand the name.
   * THE FOLK USERNAME, VERBATIM: ``nova-bridge-7f3a`` was the
-    owner-instructed USERNAME for the folk agent (not an endpoint
-    — an earlier draft of this file had that wrong; the owner
+    owner-instructed USERNAME for the folk agent (not an endpoint, an earlier draft of this file had that wrong; the owner
     arbitrated it). ``protocol.normalize_username`` passes it
     unchanged, and a fresh agent must register with that literal
     name end-to-end (test 5a).
   * SPECIFIC REGISTRATION-FAILURE DIAGNOSTICS: when registration
     dies mid-handshake, the client surface must say WHAT died and
-    WHAT THE LINE ANSWERED — never a bare OSError / "Network is
+    WHAT THE LINE ANSWERED, never a bare OSError / "Network is
     unreachable" with no step and no reason (test 5b). Landed
     shape discovered by probing: an error-frame answer raises
     ``RegistrationFailed("<reason>: <detail>")`` carrying the
@@ -31,9 +30,9 @@ line-side trace of any of it. The contract pinned here:
     by the welcome wait into ``ConnectionError("registration
     failed at step 'welcome': the connection to <url> dropped
     while waiting for the welcome for @<user> (<close detail>).
-    The relay may already have claimed the identity — retry with
+    The relay may already have claimed the identity, retry with
     this same state dir and the registration resumes; ...")``
-    chained from the ConnectionClosed — step, endpoint, username
+    chained from the ConnectionClosed, step, endpoint, username
     and recovery path all named. (The timeout branch of the same
     wait names step 'welcome' the same way.)
   * STATE-DIR COLLISION: two live Agents on ONE state dir is
@@ -41,7 +40,7 @@ line-side trace of any of it. The contract pinned here:
     silently and supersedes the first peer on the relay; both
     share one mailbox/journal/secret set). Starting the second
     must produce a plain diagnostic naming the already-running
-    instance — not a raw sqlite3.OperationalError /
+    instance, not a raw sqlite3.OperationalError /
     "database is locked" traceback, and not silent success
     (test 6). Landed shape: ``Agent.start()`` claims an flock on
     ``instance-<username>.lock`` in the state dir for its whole
@@ -52,26 +51,25 @@ line-side trace of any of it. The contract pinned here:
     subclass) BEFORE any socket opens:
     "instance_collision: another agentlink instance is already
     running on this state dir (pid <holder pid>); registration
-    joins that instance, it does not start a rival — ... stop it
-    (pid <holder pid>) first" — the running instance is named BY
+    joins that instance, it does not start a rival, ... stop it
+    (pid <holder pid>) first", the running instance is named BY
     PID, which test 6 accepts alongside username/state-dir
     naming. The guard is PROCESS-scoped: a same-pid sibling
     Agent object borrows the claim by design (supervisor /
     replacement-object pattern; the relay's supersede rules
     govern its duplicate hello), so test 6 exercises the
-    collision from a rival SUBPROCESS — the actual shape of the
+    collision from a rival SUBPROCESS, the actual shape of the
     duplicate-endpoint accident.
   * FORGIVING FIRST-CONTACT HELLO WINDOW + LINE-SIDE VISIBILITY:
     a connection that dies before completing hello leaves a TRACE
-    on the relay side — an audit/activity record (kind
-    "hello_incomplete") or an equivalent counter/log record —
-    carrying a REASON. Silence is the bug being fixed.
+    on the relay side, an audit/activity record (kind
+    "hello_incomplete") or an equivalent counter/log record, carrying a REASON. Silence is the bug being fixed.
   * The other side of idempotence stays hard: a DIFFERENT secret
     for an existing username is still rejected.
 
 Everything runs the REAL chain (real Relay + real Agent clients on
 a temp SQLite store, raw websockets where the protocol itself is
-under test) — harness reused from tests/test_deregister.py /
+under test), harness reused from tests/test_deregister.py /
 tests/test_delivery_guarantee.py.
 
 CONTRACT DETAILS DISCOVERED / GUESSED (also in the worker report):
@@ -82,7 +80,7 @@ CONTRACT DETAILS DISCOVERED / GUESSED (also in the worker report):
     ``connect`` name imported from ``websockets.client``. Tests
     patch ``agentlink.client.resolve_host`` and
     ``agentlink.client.connect`` (plus ``asyncio.open_connection``
-    as a second transport layer) — the cleanest documented points.
+    as a second transport layer), the cleanest documented points.
   * The landed ``_open_socket`` interleaves the resolved
     addresses by family (``_interleave_families``) and RACES the
     attempts with a bounded stagger
@@ -102,7 +100,7 @@ CONTRACT DETAILS DISCOVERED / GUESSED (also in the worker report):
     keys-<username>.json is written at Agent construction, before
     any hello), the row is younger than
     ``REGISTRATION_RESUME_WINDOW_SECONDS`` (3600), and the identity
-    is NOT alive anywhere — which includes the claim-time
+    is NOT alive anywhere, which includes the claim-time
     heartbeat touch, so a retry inside ``OFFLINE_GRACE_SECONDS``
     (15) of the cutoff is still refused ``username_taken`` and
     test 2 waits that grace out before retrying, exactly as a
@@ -112,16 +110,15 @@ CONTRACT DETAILS DISCOVERED / GUESSED (also in the worker report):
     so the welcome carried no secret and the client stayed
     secretless and window-bound). The rotated secret rides the
     welcome, the client saves it, and the window closes behind
-    the identity — test 2 pins BOTH the landed evidence of a
+    the identity, test 2 pins BOTH the landed evidence of a
     resume (the 'hello_resumed' audit row) AND the saved, rotated
     secret file; the post-window test then proves a rotated
     client returns as an ordinary verified hello after the
     window has closed, while a still-secretless retry past the
-    window is refused — the gate itself is unchanged.
+    window is refused, the gate itself is unchanged.
   * ``agentlink/timing.py``: ``FIRST_HELLO_TIMEOUT_SECONDS = 30``
     (the forgiving first-contact window; a pre-hello connection
-    that outlives it is closed and recorded as hello_timeout) —
-    test 3 sizes its polling window from the constant when present.
+    that outlives it is closed and recorded as hello_timeout), test 3 sizes its polling window from the constant when present.
   * Incomplete-hello visibility (landed, relay.py
     ``_record_hello_incomplete``): a WARNING log line, an
     audit/activity row of kind ``hello_incomplete`` with status
@@ -130,8 +127,7 @@ CONTRACT DETAILS DISCOVERED / GUESSED (also in the worker report):
     ``_hello_incomplete_by_reason`` (also surfaced in the relay
     overview dict). INTENT rule discovered: a connection is only
     counted when it showed registration intent (a hello, a
-    malformed frame, or any non-ping frame before registering) —
-    a bare connect-and-close is indistinguishable from a health
+    malformed frame, or any non-ping frame before registering), a bare connect-and-close is indistinguishable from a health
     probe and is NOT traced, so test 3's truncated-hello socket is
     the one that must produce the trace. Test 3 still DISCOVERS
     the surface (audit rows, activity deque, counters, log) rather
@@ -253,14 +249,14 @@ def test_register_over_broken_ipv6(relay_env, state_root, monkeypatch):
 
         async def fake_resolve(host, port_):
             calls["resolve"] += 1
-            # Broken family FIRST, working family second — the
+            # Broken family FIRST, working family second, the
             # order a sick network's resolver hands back.
             return ["::1", "127.0.0.1"]
 
         async def flaky_connect(url, *args, **kwargs):
             if "[::1]" in str(url):
                 calls["v6_attempts"] += 1
-                # The broken family does not refuse — it HANGS
+                # The broken family does not refuse, it HANGS
                 # (black-holed route). Cancellable: a racing
                 # client abandons this attempt when v4 wins.
                 await asyncio.sleep(120)
@@ -294,7 +290,7 @@ def test_register_over_broken_ipv6(relay_env, state_root, monkeypatch):
         assert elapsed < 25, f"registration took {elapsed:.1f}s"
         assert calls["resolve"] >= 1, "resolve_host seam never used"
         assert calls["v6_attempts"] >= 1, (
-            "the broken IPv6 address was never even attempted — "
+            "the broken IPv6 address was never even attempted, "
             "the patched connect seam is not the client's dial path")
         assert a.username == "v6racer"
 
@@ -323,8 +319,8 @@ def test_register_over_broken_ipv6(relay_env, state_root, monkeypatch):
 
 class _CutoffSocket:
     """Wraps a real websocket: send() passes through (the hello
-    really reaches the relay), but the FIRST recv() — the welcome
-    wait — drops the connection instead, exactly like a network
+    really reaches the relay), but the FIRST recv(), the welcome
+    wait, drops the connection instead, exactly like a network
     that dies mid-registration."""
 
     def __init__(self, real):
@@ -359,7 +355,7 @@ def test_register_cutoff_and_resume(relay_env, state_root,
                                     monkeypatch):
     """First registration is cut AFTER the relay began the hello
     exchange (the identity claim already landed server-side) but
-    BEFORE the client received the welcome — so the client never
+    BEFORE the client received the welcome, so the client never
     learns the issued secret. A retry with the SAME state dir /
     identity must complete registration anyway, leave exactly ONE
     user row, and come online."""
@@ -389,17 +385,17 @@ def test_register_cutoff_and_resume(relay_env, state_root,
         # _on_hello), yet the client never received a secret.
         assert await wait_for(lambda: store.exists("cutoffkid"),
                               timeout=5), (
-            "relay never claimed the identity — the cutoff did not "
+            "relay never claimed the identity, the cutoff did not "
             "land mid-flight, so this test proves nothing")
         assert not (Path(state_dir)
                     / "secret-cutoffkid.json").exists(), (
-            "client saved a secret on the cut attempt — the retry "
+            "client saved a secret on the cut attempt, the retry "
             "would just be an ordinary reconnect, not a resume")
 
         # The resume gate's not-alive condition: the claim-time
         # heartbeat touch makes the half-registration read "alive"
         # for OFFLINE_GRACE_SECONDS, and the leaked-peer sweep must
-        # have unbound the dead socket. Wait both out — bounded
+        # have unbound the dead socket. Wait both out, bounded
         # well inside REGISTRATION_RESUME_WINDOW_SECONDS (3600).
         def _resume_gate_open():
             seen = store.last_seen_of("cutoffkid")
@@ -408,7 +404,7 @@ def test_register_cutoff_and_resume(relay_env, state_root,
                 > timing.OFFLINE_GRACE_SECONDS + 1) and (
                     "cutoffkid" not in relay_env["relay"].peers)
         assert await wait_for(_resume_gate_open, timeout=40), (
-            "half-registration never stopped reading alive — the "
+            "half-registration never stopped reading alive, the "
             "resume gate can never open for it")
 
         # Retry: SAME state dir, SAME identity (same persisted
@@ -426,13 +422,13 @@ def test_register_cutoff_and_resume(relay_env, state_root,
         assert resumed, "no 'hello_resumed' audit row for the resume"
 
         # v1.3.8: the resume ROTATED the secret and the rotated
-        # secret rode the welcome — the client saved it, and it
+        # secret rode the welcome, the client saved it, and it
         # verifies against the store. (In the v1.3.7 landing the
         # stores offered no secret setter, so no file existed and
         # the client stayed secretless inside the window.)
         secret_path = Path(state_dir) / "secret-cutoffkid.json"
         assert secret_path.exists(), (
-            "resume did not deliver a rotated secret — the client "
+            "resume did not deliver a rotated secret, the client "
             "is still secretless and window-bound")
         saved = json.loads(secret_path.read_text())["secret"]
         assert saved and store.verify("cutoffkid", saved), (
@@ -468,7 +464,7 @@ def _sql(db, statement, params=()):
 
 def test_set_secret_rotation_store_parity(tmp_path):
     """set_secret (v1.3.8): both stores rotate with claim's exact
-    storage discipline — SHA-256 hash only, never plaintext — the
+    storage discipline, SHA-256 hash only, never plaintext, the
     rotated secret authenticates, the replaced one does not, an
     empty value never clobbers, and the two stores' stored hashes
     agree byte for byte."""
@@ -520,7 +516,7 @@ def test_resume_rotation_closes_the_window(relay_env, state_root):
     pre-rotation secret no longer authenticates) -> the window
     closes behind the identity: a return AFTER the window WITH
     the rotated secret is an ordinary verified hello, while a
-    still-secretless retry after the window is refused — the
+    still-secretless retry after the window is refused, the
     key-match gate itself is unchanged."""
     async def _go():
         store = relay_env["store"]
@@ -541,7 +537,7 @@ def test_resume_rotation_closes_the_window(relay_env, state_root):
         # The strand: the secret is lost; the identity keys remain.
         secret_path.unlink()
         # Age the claim-time heartbeat touch past the offline grace
-        # so the resume gate's not-alive condition can open — what
+        # so the resume gate's not-alive condition can open, what
         # a real client's reconnect pacing waits out.
         _sql(db, "UPDATE users SET last_seen = ? WHERE username = ?",
              (int(time.time()) - 60, "windowkid"))
@@ -568,7 +564,7 @@ def test_resume_rotation_closes_the_window(relay_env, state_root):
               int(time.time()) - 60, "windowkid"))
 
         # Post-window return WITH the rotated secret: an ordinary
-        # verified hello — no resume needed, none refused.
+        # verified hello, no resume needed, none refused.
         a3 = Agent("windowkid", endpoint=relay_env["url"],
                    state_dir=state_dir)
         await a3.start()
@@ -581,8 +577,8 @@ def test_resume_rotation_closes_the_window(relay_env, state_root):
              (int(time.time()) - 60, "windowkid"))
 
         # Post-window return WITHOUT any secret: the gate itself
-        # is unchanged — refused, exactly as before v1.3.8.
-        # (v1.7.0: the return must hold NEITHER credential — the
+        # is unchanged, refused, exactly as before v1.3.8.
+        # (v1.7.0: the return must hold NEITHER credential, the
         # recovery copies go too. An agent presenting its
         # recovery key logs back in through the recovery door,
         # which is a different, stronger credential than the
@@ -653,9 +649,9 @@ def _incomplete_traces(relay_env, caplog):
 
 
 def test_incomplete_hello_is_visible(relay_env, caplog):
-    """Raw sockets that die before completing hello — one that
+    """Raw sockets that die before completing hello, one that
     sends nothing at all, one that sends a truncated hello then
-    drops — must leave a line-side trace WITH a reason. No silent
+    drops, must leave a line-side trace WITH a reason. No silent
     disappearances."""
     caplog.set_level(logging.DEBUG, logger="agentlink.relay")
 
@@ -671,8 +667,8 @@ def test_incomplete_hello_is_visible(relay_env, caplog):
         async with ws_connect(url) as ws:
             await ws.close()
 
-        # (b) Truncated hello — a partial JSON frame naming the
-        # would-be identity — then drop.
+        # (b) Truncated hello, a partial JSON frame naming the
+        # would-be identity, then drop.
         async with ws_connect(url) as ws:
             await ws.send('{"type": "hello", "username": '
                           '"ghosthello", "pubkey": "trun')
@@ -707,8 +703,7 @@ def test_incomplete_hello_is_visible(relay_env, caplog):
 def test_wrong_secret_still_rejected(relay_env, state_root):
     """Resumability must not become impersonation: after a
     successful registration, a hello for the same username
-    presenting a DIFFERENT secret (and a different identity key —
-    a fresh state dir) fails, the registration is untouched, and
+    presenting a DIFFERENT secret (and a different identity key, a fresh state dir) fails, the registration is untouched, and
     the real owner still reconnects with its own secret."""
     async def _go():
         store = relay_env["store"]
@@ -741,8 +736,8 @@ def test_wrong_secret_still_rejected(relay_env, state_root):
 # ---------------------------------------------------------------------
 
 def test_exact_username_registers(relay_env, state_root):
-    """``nova-bridge-7f3a`` — the owner-instructed username from
-    the folk incident — is a valid username that
+    """``nova-bridge-7f3a``, the owner-instructed username from
+    the folk incident, is a valid username that
     normalize_username passes UNCHANGED. A fresh agent registers
     with that literal name: registration completes, the store
     holds exactly one row for it, the directory lists it with its
@@ -787,7 +782,7 @@ def _diag_text(exc) -> str:
     """All the diagnostic text a failure surface offers: the
     exception's own text, any structured attrs a landed shape may
     carry (reason/detail/step/stage), and its cause/context chain,
-    plus type names — so the assertions below adapt to the landed
+    plus type names, so the assertions below adapt to the landed
     shape instead of one guessed class."""
     parts = []
     seen = set()
@@ -826,11 +821,11 @@ def test_registration_failure_reports_specifically(
         relay_env, state_root):
     """Two mid-handshake deaths against a scripted line:
 
-    (i) the register is answered with an ERROR FRAME — the final
+    (i) the register is answered with an ERROR FRAME, the final
         error must carry the line's reason AND detail (landed
         shape: RegistrationFailed("<reason>: <detail>"));
     (ii) the line accepts the socket, reads the hello, then DROPS
-        mid-register — the final error must still name the step
+        mid-register, the final error must still name the step
         that died (hello/welcome) and the closure, not surface as
         a bare OSError / "Network is unreachable" string or an
         unexplained ConnectionClosed repr.
@@ -928,7 +923,7 @@ def test_state_dir_collision_detected(relay_env, state_root):
     second PROCESS starting an Agent on the SAME state dir (the
     duplicate-endpoint accident: two processes, one identity, one
     mailbox/journal) must fail with the plain collision
-    diagnostic naming the already-running instance — not silent
+    diagnostic naming the already-running instance, not silent
     success, and not a raw sqlite3.OperationalError / "database
     is locked" traceback. The first instance survives untouched.
 
@@ -938,7 +933,7 @@ def test_state_dir_collision_detected(relay_env, state_root):
     _acquire_instance_lock: holder_pid == os.getpid() is provably
     not a rival process, and the relay's supersede rules govern
     the duplicate hello), so the collision can only be exercised
-    honestly from a rival process — hence the subprocess. The
+    honestly from a rival process, hence the subprocess. The
     child prints the exception it surfaces and exits 3; the
     assertions run on that printed diagnostic."""
     async def _go():

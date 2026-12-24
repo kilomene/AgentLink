@@ -141,7 +141,7 @@ def test_fence_refuses_email_url_path_and_token(tmp_path):
 def test_fence_exempts_key_material(tmp_path):
     """Regression (found by the v270 sandbox drill): a base64
     key whose bytes spell slash segments is cryptographic
-    material, not prose — the path rule must never refuse a
+    material, not prose, the path rule must never refuse a
     card over its own keys. The registry equality check is
     the keys' guard."""
     ident = _ident(tmp_path)

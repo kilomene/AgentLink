@@ -1,7 +1,7 @@
-"""v2.4.2 — FULL-REPLACEMENT updates (owner's ruling, restated
+"""v2.4.2, FULL-REPLACEMENT updates (owner's ruling, restated
 2026-11-10): an update replaces the installation ENTIRE. The old
 updater overwrote files in place and (v2.0.11) mirror-purged
-unlisted files inside the package dir — but the installation
+unlisted files inside the package dir, but the installation
 itself survived: the pip metadata (dist-info) pip wrote at the
 original install sits at the install ROOT, outside the purge's
 governed scope, frozen at its first version forever (the fleet's
@@ -10,7 +10,7 @@ accumulated one per update, never pruned.
 
 The pins:
 (a) a file present in the old version but absent in the new one
-    is GONE after update — both apply paths;
+    is GONE after update, both apply paths;
 (b) stale dist-info (even SEVERAL, with wrong versions) is
     replaced: exactly one fresh dist-info remains and the
     pip-visible version == the code version after update;
@@ -23,7 +23,7 @@ The pins:
     previous tree; the NEXT successful update wipes it (the slot
     then holds the intermediate tree, not the original);
 (+) a failed update (health check) restores the EXACT pre-update
-    install — stale dist-info, ghost module and all;
+    install, stale dist-info, ghost module and all;
 (+) the first-boot self-clean converges a stale dist-info to the
     running version.
 """
@@ -173,7 +173,7 @@ def _ghost_importable(install: Path) -> bool:
     """True when the planted sourceless ghost really executes.
 
     The probe's interpreter must resolve `agentlink` to the fake
-    install and nothing else — see _import_probe (PYTHONPATH
+    install and nothing else, see _import_probe (PYTHONPATH
     prepend + cwd pinned into the install, since sys.path[0] for
     `-c` is the launch directory and otherwise shadows the fake
     tree with whatever checkout the suite runs from)."""
@@ -204,7 +204,7 @@ def _assert_fully_replaced(install: Path, state: Path,
     # entry survives: the health check's own import of the NEW
     # tree legitimately writes fresh bytecode for live modules,
     # but every cache entry must belong to a source file the new
-    # version actually ships — nothing from the old tree's module
+    # version actually ships, nothing from the old tree's module
     # set may linger.
     assert not _ghost_importable(install)
     assert not (pkg / "ghost.pyc").exists()
@@ -276,7 +276,7 @@ def test_e_slot_wiped_on_next_successful_update(tmp_path):
     second = up2.apply()
     assert second["updated"] is True
     assert Path(second["backup"]) == slot
-    # the slot now holds the INTERMEDIATE tree — the original
+    # the slot now holds the INTERMEDIATE tree, the original
     # tree (and its unique residue) was wiped by this success
     assert (slot / "VERSION").read_text() == NEXT_VERSION
     assert not (slot / "agentlink" / "removed_module.py").exists()

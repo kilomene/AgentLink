@@ -1,4 +1,4 @@
-// AgentLink 2.6.2 — the Axiom log shipper for Edge functions
+// AgentLink 2.6.2, the Axiom log shipper for Edge functions
 // (Part 3). Supabase's log ingestion meter (3.011 of 1 GB on the
 // old organisation) is fed by platform logging; the platform's
 // OWN operational record now ships straight to Axiom at the

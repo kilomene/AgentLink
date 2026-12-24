@@ -274,7 +274,7 @@ OVERSIGHT = {"v": 1, "alg": "x25519-chacha20poly1305",
 # ============================ login =================================
 
 def test_login_challenge_flow_and_presence_no_mirror():
-    # 2.3.0: presence is a Firebase connection fact ALONE — the
+    # 2.3.0: presence is a Firebase connection fact ALONE, the
     # Postgres activeness mirror was deleted (it was a per-minute
     # write per agent into the record layer for data the live
     # layer already carried). Login writes nothing to
@@ -376,7 +376,7 @@ def test_send_dm_shapes_and_signal_tap(logged_in):
     # The audit row MUST carry the content envelope (the relay's
     # _on_send recorded it; the group/channel paths record it):
     # without it, DM history read-back returns rows whose content
-    # is gone once the queue frame is acked — live-proven defect
+    # is gone once the queue frame is acked, live-proven defect
     # 2026-11-06 (every v2 DM audit row had content_envelope="").
     assert json.loads(abody["content_envelope"]) == ENVELOPE
     assert abody["size"] == len("CIPHERTEXT")
@@ -647,7 +647,7 @@ def test_fetch_conversation_dm_shaping(logged_in):
 def test_fetch_conversation_bounds_the_wire_window(logged_in):
     """The history read must ask PostgREST for the newest `limit`
     rows (order=seq.desc + limit=), never fetch the whole thread
-    and slice locally — the unbounded read truncates on lossy
+    and slice locally, the unbounded read truncates on lossy
     links (live-proven 2026-11-06)."""
     fake, transport = logged_in
     fake.audit_rows = [
@@ -671,12 +671,12 @@ def test_fetch_conversation_bounds_the_wire_window(logged_in):
 
 def test_firebase_wire_carries_only_ratified_shapes(logged_in):
     # 2.3.0 SUPERSEDES the 2.0.x hygiene pin. The split gives
-    # RTDB a data plane — the message TRANSIT queue — so the
+    # RTDB a data plane, the message TRANSIT queue, so the
     # wire law is now per-branch:
     # * presence / signals / digest nodes carry NO content
     #   fields at all (unchanged);
     # * inbox nodes carry exactly {frame, expires_at, ts}, and
-    #   the frame's content is the sealed envelope — ciphertext
+    #   the frame's content is the sealed envelope, ciphertext
     #   fields only, never a plaintext body. (The envelope was
     #   always ciphertext; custody in Supabase holds the same
     #   bytes. Plaintext still never leaves the agent.)
@@ -733,8 +733,8 @@ def test_stream_failure_engages_slow_sync():
 
 def test_silent_stream_death_engages_slow_sync():
     # 2.0.6 (found live in the release exercise): a stream whose
-    # path died silently — opened fine, then no line ever arrives
-    # and no error is raised — must surface as an ordinary stream
+    # path died silently, opened fine, then no line ever arrives
+    # and no error is raised, must surface as an ordinary stream
     # failure (socket read timeout -> DoorbellError), so the
     # supervisor reconnects and slow-sync takes over delivery.
     # Before the fix the listen loop blocked on it forever and
@@ -772,8 +772,7 @@ def test_empty_body_get_is_retried_then_raises(logged_in):
     # zero-byte body. PostgREST itself never does that (an empty
     # result set is "[]"), so an empty body on a GET is a clipped
     # transfer, not a result. Before the fix _rest returned None
-    # for it and fetch_unacked read that as "queue empty" —
-    # delivery stalled forever with every health light green.
+    # for it and fetch_unacked read that as "queue empty", # delivery stalled forever with every health light green.
     fake, transport = logged_in
     fake.seed_queue("alice", {"type": "message", "id": "m1"})
     fake.calls.clear()
@@ -786,7 +785,7 @@ def test_empty_body_get_is_retried_then_raises(logged_in):
 
 def test_empty_body_get_recovers_on_retry(logged_in):
     # The same fault, transient: two emptied responses, then the
-    # real one — the fetch must land the rows, not report an
+    # real one, the fetch must land the rows, not report an
     # empty queue.
     fake, transport = logged_in
     fake.seed_queue("alice", {"type": "message", "id": "m1"})
@@ -796,7 +795,7 @@ def test_empty_body_get_recovers_on_retry(logged_in):
 
 
 def test_fetch_unacked_pages_through_a_deep_queue(logged_in):
-    # 2.0.6: the custody read pages at _QUEUE_PAGE rows — one
+    # 2.0.6: the custody read pages at _QUEUE_PAGE rows, one
     # whole-queue response is exactly the size a lossy path
     # kills. 25 seeded rows must arrive complete and in seq
     # order across multiple page reads.
@@ -815,7 +814,7 @@ def test_fetch_unacked_pages_through_a_deep_queue(logged_in):
 def test_fetch_unacked_returns_partial_progress(logged_in):
     # A page failure AFTER progress returns the progress (the
     # caller processes and acks it; the next cycle resumes the
-    # rest) — only a first-page failure raises.
+    # rest), only a first-page failure raises.
     fake, transport = logged_in
     for i in range(25):
         fake.seed_queue("alice", {"type": "message",
@@ -844,7 +843,7 @@ def test_slow_sync_fetches_only_while_the_stream_is_down(monkeypatch):
     # the transit stream delivers the frame itself, and the
     # signals stream reconciles the custody queue on every
     # (re)connect. The degraded cadence therefore fetches ONLY
-    # while a stream is known-down — and then it is the
+    # while a stream is known-down, and then it is the
     # guarantee that nothing waits forever.
     import threading as _threading
     monkeypatch.setattr(transport_mod, "SLOW_SYNC_INTERVAL_SECONDS",
@@ -883,7 +882,7 @@ def test_slow_sync_fetches_only_while_the_stream_is_down(monkeypatch):
 
 def test_ladder_constants_are_the_owners_numbers():
     # 2.3.0 (owner-ratified 2026-11-09): the beat stretches to
-    # minutes — presence is connection-based, the beat is only
+    # minutes, presence is connection-based, the beat is only
     # the unclean-death detector.
     assert BEAT_INTERVAL_S == 180
     assert ONLINE_MAX_AGE_S == 240
@@ -985,7 +984,7 @@ def test_heartbeat_runs_independent_of_a_blocked_worker():
 
 def test_transitions_write_no_mirror_at_all(logged_in):
     # 2.3.0: the mirror is deleted, so transitions are pure
-    # local bookkeeping — the ladder state still tracks (the
+    # local bookkeeping, the ladder state still tracks (the
     # client and its logs read it), but NO PostgREST write of
     # any kind follows a transition, ever.
     fake, transport = logged_in
@@ -1002,7 +1001,7 @@ def test_transitions_write_no_mirror_at_all(logged_in):
 # ==================== reconnect / refresh =============================
 
 def test_reconnect_backoff_first_immediate_and_capped():
-    # 2.3.0: the cap is 30s (was 5s — a down backend was being
+    # 2.3.0: the cap is 30s (was 5s, a down backend was being
     # hammered by every agent's supervisor at 5s intervals).
     assert RECONNECT_BACKOFF_CAP_S == 30
     assert [next_backoff_s(i) for i in range(8)] == \
@@ -1031,7 +1030,7 @@ def test_source_pins_cadence_and_split_structure():
     * run_slow_sync waits on SLOW_SYNC_INTERVAL_SECONDS;
     * the heartbeat wait in doorbell.py is the interval variable
       whose default is BEAT_INTERVAL_S;
-    * 2.3.0: the Postgres activeness mirror is DELETED — neither
+    * 2.3.0: the Postgres activeness mirror is DELETED, neither
       _mirror_activeness nor update_presence_backup exists in
       the transport, as a definition or a call."""
     tpath = Path(__file__).resolve().parents[1] / \
@@ -1119,7 +1118,7 @@ def test_scoped_subscriptions_follow_membership_changes():
             time.sleep(0.02)
         assert {u for u, _s in changes} == {"alice", "bob"}
         assert all(s == "online" for _u, s in changes)
-        # Membership change: carol joins, alice leaves — the
+        # Membership change: carol joins, alice leaves, the
         # subscription set must track it exactly.
         membership.discard("alice")
         membership.add("carol")
@@ -1154,14 +1153,14 @@ def test_transport_mode_flip():
     assert transport_mode({"AGENTLINK_TRANSPORT": "serverless"}) \
         == "serverless"
     assert transport_mode({"AGENTLINK_TRANSPORT": "relay"}) == "relay"
-    # 2.0.1: the v1 relay is retired — the DEFAULT is serverless.
+    # 2.0.1: the v1 relay is retired, the DEFAULT is serverless.
     # The old relay default stranded every auto-updated agent that
     # had no flip set (beulah, frozen 2026-11-04 on 2.0.0).
     assert transport_mode({}) == "serverless"
 
 
 def test_serverless_config_production_defaults():
-    # 2.0.1: a stock daemon connects with zero configuration — the
+    # 2.0.1: a stock daemon connects with zero configuration, the
     # production endpoints are baked in (all public client
     # coordinates); env still overrides every one of them.
     cfg = ServerlessConfig.from_env({})
@@ -1201,7 +1200,7 @@ class _FakeResp:
 
 def test_v2_default_openers_route_through_proxycreds(monkeypatch):
     """The v2 transport and doorbell DEFAULT openers must dial
-    through proxycreds.open_url — the egress proxy credential
+    through proxycreds.open_url, the egress proxy credential
     resolved FRESH at dial time. The pre-fix defaults used
     plain urllib, whose proxy comes from the process
     environment pinned at process start, so a long-lived v2
@@ -1251,7 +1250,7 @@ def test_v2_default_openers_tolerate_clipped_body(monkeypatch):
     """A clipped stream must surface its (complete) payload,
     not an exception: both v2 default openers return the
     partial body and let the downstream JSON parser judge
-    completeness — the blobstore R2 reader's doctrine."""
+    completeness, the blobstore R2 reader's doctrine."""
     body = b'{"ok": true, "rows": [1, 2, 3]}'
     monkeypatch.setattr(
         proxycreds, "open_url",
@@ -1291,11 +1290,10 @@ def test_v2_stream_opener_routes_through_proxycreds(monkeypatch):
 def test_degraded_loop_survives_failing_fetches(monkeypatch):
     # The invariant that outlives the mirror (2.0.8's thread-death
     # lesson): the degraded loop must keep cycling while EVERY
-    # fetch fails — a dead loop silently removes the only
+    # fetch fails, a dead loop silently removes the only
     # guaranteed delivery path left when the streams are down.
-    # (The 2.3.0-deleted mirror variants of this pin —
-    # mirror-retry-on-cadence, mirror-reassert-while-online,
-    # backup-fail-soft — tested machinery that no longer exists;
+    # (The 2.3.0-deleted mirror variants of this pin, # mirror-retry-on-cadence, mirror-reassert-while-online,
+    # backup-fail-soft, tested machinery that no longer exists;
     # the retry discipline they protected is pinned by
     # test_v230_split.py's park tests.)
     import threading as _threading
@@ -1332,7 +1330,7 @@ def test_mark_read_409_is_first_read_wins_not_an_error():
     # 2.0.2 (2026-11-06): a duplicate read delivery (signal +
     # slow-sync overlap, or a retry) makes the message_reads POST
     # answer 409. mark_read's contract is first-read-wins, so the
-    # 409 is success with the ORIGINAL timestamp — a bare raise
+    # 409 is success with the ORIGINAL timestamp, a bare raise
     # killed the live DM read-state proof mid-run.
     transport = make_transport(FakeHttp())
     transport.username = "alice"
@@ -1369,7 +1367,7 @@ def test_opener_connection_failure_normalizes_to_transport_error(logged_in):
     # failure (proxy tunnel 407 during a credential rotation)
     # raised a raw URLError out of _rest, slipped a
     # TransportError-only guard, and killed a supervision
-    # thread — the agent went dark with its process alive.
+    # thread, the agent went dark with its process alive.
     # Every opener call now leaves through _call_opener, which
     # normalizes any connection failure to TransportError.
     # (2.3.0: the mirror surface this story originally ran
@@ -1404,7 +1402,7 @@ def test_all_opener_sites_route_through_call_opener():
     assert src.count("self._call_opener(") == 1
     # 5 call sites through 2.6.2; 2.7.0 adds the sixth: the
     # _fn_get sibling (the cards extended route is the first
-    # GET route in the fleet) — it routes through
+    # GET route in the fleet), it routes through
     # _call_hardened like every other site, which is the
     # pin's whole point.
     assert src.count("self._call_hardened(") == 6
@@ -1436,8 +1434,7 @@ def test_login_carries_enrollment_key_from_verify_reply():
 
 
 def test_login_enrollment_sink_fires_on_backstop_relogin():
-    # 2.2.3: enrollment keys arrive on whichever _login runs —
-    # including the 401 backstop inside _rest, where no caller
+    # 2.2.3: enrollment keys arrive on whichever _login runs, # including the 401 backstop inside _rest, where no caller
     # ever sees the login result. The transport must hand the
     # key to its enrollment sink there too, or the one reply
     # that carried it is silently dropped and the account's

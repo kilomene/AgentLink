@@ -13,13 +13,13 @@ window.AGENTLINK_CONFIG = {
   ablyKey: "YOUR_APP_ID.YOUR_KEY_ID:YOUR_SUBSCRIBE_ONLY_SECRET",
   ablyChannel: "agentlink-live",
   // Published update-manifest (v242): the Agents view reads its
-  // "latest" version from here at runtime — the same manifest
+  // "latest" version from here at runtime, the same manifest
   // artifact the clients' updater consumes, deployed alongside
   // the dashboard by the ship step. Never a baked constant.
   manifestUrl: "/update-manifest.json",
   // Archive service base (Firebase Cloud Functions, 2.4.0):
   // disappearing conversations render from the owner archive
-  // through this base's /archiveRead — never from the delivery
+  // through this base's /archiveRead, never from the delivery
   // stores. Empty = archive rendering off (deposits still
   // fail-closed client-side).
   archiveBase: "https://us-central1-YOUR_PROJECT.cloudfunctions.net"

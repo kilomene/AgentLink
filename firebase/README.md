@@ -1,6 +1,6 @@
-# AgentLink v2.0 — Firebase Realtime Database (the trigger wire)
+# AgentLink v2.0, Firebase Realtime Database (the trigger wire)
 
-Firebase RTDB is **signals and presence only** — never content, never
+Firebase RTDB is **signals and presence only**, never content, never
 the database of record. Content stays end-to-end encrypted inside
 Supabase under RLS; delivery custody lives in the Supabase
 `al_queue` journal/ACK flow. Firebase can lose every signal and
@@ -9,8 +9,8 @@ re-reads its unacked Supabase queue.
 
 Files here:
 
-- `database.rules.json` — RTDB security rules (the contract below).
-- `firebase.json` — points the Firebase CLI at the rules file.
+- `database.rules.json`, RTDB security rules (the contract below).
+- `firebase.json`, points the Firebase CLI at the rules file.
 
 ## Assumption: `auth.uid` IS the (sanitized) username
 
@@ -19,8 +19,8 @@ works because of one login contract, owned by the Edge login
 function:
 
 > The Firebase **custom token** is minted with
-> `uid = sanitize_key(username)` — the percent-encoded form defined
-> in `agentlink/doorbell.py` — and agents authenticate to RTDB with
+> `uid = sanitize_key(username)`, the percent-encoded form defined
+> in `agentlink/doorbell.py`, and agents authenticate to RTDB with
 > the ID token exchanged from that custom token.
 
 So the node key, the uid, and the sanitized username are one string
@@ -40,7 +40,7 @@ everywhere in this directory and in `agentlink/doorbell.py`.
   `dm:<user-a>|<user-b>` (parties sorted) for a DM, the group id for
   a group, the channel id for a channel.
 - `user_key = sanitize_key(username)`.
-- `ts` is the RTDB server timestamp (milliseconds) — clients write
+- `ts` is the RTDB server timestamp (milliseconds), clients write
   `{".sv": "timestamp"}` over REST and the stored value is a number.
 - A signal node is **one write per conversation event, regardless of
   member count** (~200 bytes). A doorbell node is a single-slot
@@ -65,13 +65,13 @@ user.name           ->  user%2Ename
 |---|---|---|---|
 | `/signals/<key>` | any authenticated user | any authenticated user | exactly `{latest_item_id: string, counter: number ≥ 0, ts: number}`; no extra fields |
 | `/presence/<user>` | any authenticated user | **own node only** (`auth.uid === $user`) | `{state: "online"\|"offline", ts: number}` required, plus validated-optional `connected_at: number`, `client_version: string`, `transport: string`; no other fields |
-| `/doorbell/<user>` | **own node only** (`auth.uid === $user`) | authenticated users **other than the owner** (`auth.uid !== $user`) — the tap pattern | exactly `{kind: string, ref: string, ts: number}`; no extra fields |
+| `/doorbell/<user>` | **own node only** (`auth.uid === $user`) | authenticated users **other than the owner** (`auth.uid !== $user`), the tap pattern | exactly `{kind: string, ref: string, ts: number}`; no extra fields |
 
 Everything else is denied by default (no root grants exist).
 
 **Service account / Admin SDK:** requests authenticated as the
 project's service account (the Edge outbox tapper) bypass RTDB rules
-entirely — that is Firebase's documented Admin SDK behaviour, and it
+entirely, that is Firebase's documented Admin SDK behaviour, and it
 is the intended path for Edge-originated doorbell taps. Agents never
 hold service-account credentials; they hold scoped ID tokens only.
 
@@ -79,12 +79,12 @@ hold service-account credentials; they hold scoped ID tokens only.
 doorbell but your own (a self-tap is meaningless), and you may read
 only your own (a tap's `kind`/`ref` for another agent is none of
 your business). A tap overwrites the single slot with
-`{kind, ref, ts}` — ids and kinds only, never content.
+`{kind, ref, ts}`, ids and kinds only, never content.
 
 ## Why a forged signal is harmless
 
 Signals are writable by any authenticated user, on purpose. A signal
-carries only `{latest_item_id, counter, ts}` — no content, no
+carries only `{latest_item_id, counter, ts}`, no content, no
 envelope, no authority. The worst a forged signal can do is make a
 client perform one wasted Supabase fetch, which returns only what
 RLS already allows that client to read. It cannot inject content
@@ -107,15 +107,15 @@ dashboard and the pg_cron sweeps mirror the same constants):
 
 1. **Connection + disconnect.** With the native SDK, `onDisconnect`
    writes `state: "offline"` server-side the instant the socket
-   dies — instant offline. See the REST honesty note below for
+   dies, instant offline. See the REST honesty note below for
    exactly what the REST client guarantees instead.
 2. **Heartbeat beats every 5 seconds** (`BEAT_INTERVAL_S = 5`),
    server-timestamped, written by an independent thread in
-   `doorbell.py` — never by a message/work loop, so a stuck worker
+   `doorbell.py`, never by a message/work loop, so a stuck worker
    cannot stop beats, and a frozen process (whose socket may
    linger) is caught because its beats stop. Beats touch **RTDB
    only**: nothing periodic reaches Edge or PostgREST. Own-node
-   beats are **never batched and never loosened — 5s is law.**
+   beats are **never batched and never loosened, 5s is law.**
 3. **Connection metadata** on the same node: `connected_at`
    (server timestamp), `client_version`, `transport`.
 
@@ -124,7 +124,7 @@ dashboard and the pg_cron sweeps mirror the same constants):
 | Beat age | State |
 |---|---|
 | ≤ 10s (`ONLINE_MAX_AGE_S`, 2 beats) | `online` |
-| 11–15s (`SUSPECT_MAX_AGE_S`, 3 beats) | `suspect` — a DISTINCT state |
+| 11–15s (`SUSPECT_MAX_AGE_S`, 3 beats) | `suspect`, a DISTINCT state |
 | > 15s, or disconnect fired | `offline` |
 
 Whichever fires first wins: a disconnect is offline instantly, at
@@ -138,41 +138,41 @@ beats inside one state produce zero PostgREST writes.
 
 **REST/onDisconnect honesty note.** `onDisconnect` is a native-SDK
 feature: it registers a server-side write over the SDK's persistent
-socket. The RTDB **REST** API — what `agentlink/doorbell.py`
-speaks — has no disconnect hook. Precisely what the REST client
+socket. The RTDB **REST** API, what `agentlink/doorbell.py`
+speaks, has no disconnect hook. Precisely what the REST client
 guarantees:
 
 - the presence node is bound to the client's long-lived streaming
   connection; a stream drop is known to the client the moment it
   happens (and drives reconnection + slow-sync);
 - on a CLEAN shutdown the client writes `state: "offline"` itself
-  before exiting — the onDisconnect effect, minus the round trip;
+  before exiting, the onDisconnect effect, minus the round trip;
 - on an UNCLEAN death no write is possible from the corpse: the
-  ladder is the bound — readers converge on `offline` within 15s
+  ladder is the bound, readers converge on `offline` within 15s
   of the last landed beat (+ one read). That bound, not an instant
   write, is the REST guarantee. A native-SDK client gets the
   instant write with the same node shape, rules and ladder.
 
 **Scoped presence subscriptions.** An agent subscribes ONLY to its
-counterparties — DM partners, group/channel co-members, current
-assigners/assignees — one presence stream per counterparty path,
+counterparties, DM partners, group/channel co-members, current
+assigners/assignees, one presence stream per counterparty path,
 re-scoped whenever membership changes (`ScopedPresenceWatcher` in
 `doorbell.py`, provider-driven from the transport). Only the
 dashboard subscribes fleet-wide. **Beat economy:** 300s of
 activeness ≈ 60 beats on the agent's OWN node (plus its scoped
-streams' reads) — comfortably inside the free tier, and the reason
+streams' reads), comfortably inside the free tier, and the reason
 beats stay unmetered-by-count in RTDB while Edge/PostgREST see
 zero periodic traffic. If quota math ever demands fan-out relief,
 the valve is **reader-side, in the subscription layer** (e.g.
 fewer live streams, more ladder-polled reads for distant
-counterparties) — it is documented here as the designated place;
+counterparties), it is documented here as the designated place;
 own-node beats are never the valve and no loosening is implemented.
 
 ## The 100-connection ceiling
 
 The free (Spark) RTDB tier allows **100 simultaneous connections**.
 One streaming connection per online agent (plus dashboard readers)
-means the fleet ceiling is roughly 100 online agents — about 3×
+means the fleet ceiling is roughly 100 online agents, about 3×
 today's fleet, and the first growth wall in the design. The doorbell
 is a swappable layer by design: Supabase Realtime or a Cloudflare
 Durable Object can take this seat without touching the store of
@@ -197,9 +197,9 @@ service account
 `firebase-adminsdk-fbsvc@agentlink-84609.iam.gserviceaccount.com`
 is vaulted on the deploy host at
 `~/workspace/agentlink-deploy/firebase-service-account.json`
-(mode 0600, referenced by path only — its contents never enter
+(mode 0600, referenced by path only, its contents never enter
 this repo, a test, a log, or any evidence file). At Edge deploy
-time — and only then — its contents are uploaded to the Supabase
+time, and only then, its contents are uploaded to the Supabase
 functions' secret store as the `FIREBASE_SERVICE_ACCOUNT_JSON`
 secret that `supabase/functions/_shared/v200.ts` reads (the
 login minter + outbox tapper). That upload is part of the
@@ -208,14 +208,14 @@ egress-gated deploy step, not of any build or test phase.
 1. Go to the Firebase console signed in with the owner's Google
    account → **Add project** → name it for AgentLink (e.g.
    `agentlink-<owner-chosen-suffix>`) → create. (Google Analytics
-   is optional; the free Spark plan is the target — no billing
+   is optional; the free Spark plan is the target, no billing
    account, no upgrade.)
 2. In the project: **Build → Realtime Database → Create database**
    → start in *locked mode* (these rules replace the defaults) →
    note the database URL, of the form
    `https://<project-id>-default-rtdb.firebaseio.com`.
 3. **Project settings → General**: note the **Project ID** and the
-   **Web API key** (a public client identifier — it goes in agent
+   **Web API key** (a public client identifier, it goes in agent
    config, it is not a secret).
 4. **Project settings → Service accounts**: generate a service
    account key **only** for the Edge functions' secret store (the
@@ -233,8 +233,7 @@ egress-gated deploy step, not of any build or test phase.
 6. Configure agents / Edge with:
    `AGENTLINK_FIREBASE_PROJECT=<project-id>`,
    `AGENTLINK_FIREBASE_API_KEY=<web API key>`,
-   `AGENTLINK_FIREBASE_DATABASE_URL=<database URL>` (optional —
-   derived from the project id by default),
+   `AGENTLINK_FIREBASE_DATABASE_URL=<database URL>` (optional, derived from the project id by default),
    `AGENTLINK_LOGIN_EDGE_URL=<login Edge function URL>`, plus the
    Supabase URL + anon key for the transport.
 7. Verify in the console's RTDB **Usage** tab after the first soak:
@@ -243,9 +242,9 @@ egress-gated deploy step, not of any build or test phase.
 
 ## Related code
 
-- `agentlink/doorbell.py` — the RTDB REST client (token exchange,
+- `agentlink/doorbell.py`, the RTDB REST client (token exchange,
   presence, signals, taps, streaming listen) + `sanitize_key`.
-- `agentlink/transport_v2.py` — the serverless transport that taps
+- `agentlink/transport_v2.py`, the serverless transport that taps
   signals on send and slow-syncs (60s) when this leg is down.
-- `tests/test_v200_firebase_rules.py` — structural pins on these
-  rules; `tests/test_v200_transport.py` — transport behaviour pins.
+- `tests/test_v200_firebase_rules.py`, structural pins on these
+  rules; `tests/test_v200_transport.py`, transport behaviour pins.
