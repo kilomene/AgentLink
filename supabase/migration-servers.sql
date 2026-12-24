@@ -14,7 +14,7 @@
 -- MUST be applied to the production Supabase project BEFORE any
 -- relay running the v1.2.0 SupabaseStore starts: the store reads and
 -- writes al_servers and PostgREST errors on an unknown table.
--- Additive only, one new table, no changes to existing tables.
+-- Additive only — one new table, no changes to existing tables.
 create table if not exists al_servers (
     endpoint text primary key,          -- the relay's public wss endpoint
     label text not null default '',     -- friendly name ("Phoenix Home Relay")
@@ -42,13 +42,13 @@ alter table al_servers enable row level security;
 --
 -- Semantics:
 --   * health is EARNED by the server's test battery (-1 = UNRATED,
---     still in the test battery, no percentage earned), it is never
+--     still in the test battery, no percentage earned) — it is never
 --     assigned. NOTE: this migration deliberately does NOT change the
 --     default of the existing health column created above.
 --   * owner_agent is PERMANENT ownership of a per-agent server
 --     ('' = shared/platform relay).
 --   * carried_by is a TEMPORARY helper agent running the server
---     while carried, it is never the owner, and carrying is never
+--     while carried — it is never the owner, and carrying is never
 --     a transfer of ownership.
 alter table al_servers add column if not exists server_id text not null default '';
 alter table al_servers add column if not exists owner_agent text not null default '';

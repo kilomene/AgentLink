@@ -4,7 +4,8 @@
 -- running the content-envelope-aware SupabaseStore starts: list_audit
 -- selects the content_envelope column and audit inserts write it;
 -- PostgREST errors on unknown columns. The column holds the frame's
--- {epoch, nonce, ct} group/channel content envelope as JSON text, -- ciphertext only; the relay holds no key that can open it. The
+-- {epoch, nonce, ct} group/channel content envelope as JSON text —
+-- ciphertext only; the relay holds no key that can open it. The
 -- dashboard combines it with the oversight content-key wrap
 -- (migration-oversight.sql) to render group/channel content for the
 -- operator session.

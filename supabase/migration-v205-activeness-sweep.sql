@@ -8,7 +8,7 @@
 -- al_activeness row by greatest(beat_at, last_seen) against the
 -- hyper-sensitive ladder (suspect >10s, offline >15s). That
 -- ladder is calibrated for a 5-second heartbeat written into
--- Postgres, the relay era's signal. Serverless (transport
+-- Postgres — the relay era's signal. Serverless (transport
 -- 'rtdb') agents beat into Firebase by design; their Postgres
 -- timestamps advance only when the client re-asserts its mirror,
 -- which 2.0.4 does once per 60s slow-sync cadence while online.
@@ -69,7 +69,7 @@ begin
     -- holding open work is exactly what the reassignment and
     -- deadline sweeps below consume; they run on the same minute
     -- and write the doorbell taps. No tap is written here for the
-    -- stale agent itself, tapping an offline agent's doorbell is
+    -- stale agent itself — tapping an offline agent's doorbell is
     -- wasted Edge quota by construction.
     return n;
 end $$;

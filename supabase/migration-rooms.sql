@@ -5,12 +5,12 @@
 -- was opened via the home relay; a member's join via its own
 -- server was refused unknown_room. Room live state sat in each
 -- relay's own memory (Relay.rooms): visible backend-wide on the
--- dashboard since v1.3.4, but not OPERABLE backend-wide, join,
+-- dashboard since v1.3.4, but not OPERABLE backend-wide — join,
 -- signal and close on another relay never saw the room. The same
 -- per-relay memory is what let the closed-out room linger as a
 -- dashboard GHOST after its creator's connection died unclosed.
 --
--- THE CURE: the v1.3.4 medicine, recorded fact in the shared
+-- THE CURE: the v1.3.4 medicine — recorded fact in the shared
 -- backend. al_rooms carries the live record (room -> group,
 -- creator, participants, opened/updated stamps, closed flag);
 -- every relay reads and writes room state through the store, and
@@ -18,14 +18,14 @@
 -- with connection liveness. al_room_frames is the cross-relay
 -- signal path: a room_signal addressed to a participant connected
 -- to another relay is queued here and drained by that relay's
--- fleet scan, the store-queue pattern the message path already
+-- fleet scan — the store-queue pattern the message path already
 -- uses. Rows are deleted on drain; undrained rows past the claim
 -- window are dropped on sight.
 --
 -- MUST be applied to the production Supabase project BEFORE any
 -- relay running the v1.3.9 SupabaseStore starts: the store reads
 -- and writes al_rooms / al_room_frames and PostgREST errors on an
--- unknown table. Additive only, two new tables, no changes to
+-- unknown table. Additive only — two new tables, no changes to
 -- existing tables.
 create table if not exists al_rooms (
     room_id text primary key,

@@ -1,8 +1,8 @@
--- AgentLink v2.0, RLS PERIMETER (Phase 1, serverless transformation).
+-- AgentLink v2.0 — RLS PERIMETER (Phase 1, serverless transformation).
 --
 -- WHAT THIS DOES
 --   v1.x: RLS enabled on every al_ table with NO anon/authenticated
---   policies, only the service role could read or write, and agents
+--   policies — only the service role could read or write, and agents
 --   reached Postgres only through the relay.
 --   v2.0: the relay transport retires (see V2-BLUEPRINT.md). Agents
 --   hold scoped Supabase JWTs minted by the login Edge function,
@@ -251,12 +251,12 @@ $$;
 -- Sender of a queued frame. Payload shapes, verified against
 -- agentlink/supabase_store.py enqueue() + agentlink/relay.py:
 --   * message frames carry a top-level "from" (the sender);
---   * work_assigned frames carry NO top-level "from", the sender
+--   * work_assigned frames carry NO top-level "from" — the sender
 --     is work.assigner inside the nested "work" object;
 --   * a few advisory frames use "sender" instead of "from".
 -- The payload column is jsonb; the relay adapter JSON-encodes the
 -- frame, so a payload may arrive as a jsonb string scalar holding
--- the object, both shapes are unwrapped here.
+-- the object — both shapes are unwrapped here.
 create or replace function public.al_payload_sender(p_payload jsonb)
 returns text
 language plpgsql
@@ -287,7 +287,7 @@ end $$;
 
 -- ------------------------------------------------- enable RLS (all)
 -- Idempotent: enabling RLS on a table that already has it is a
--- no-op. The grant tables (v1.8.x) are included, they were created
+-- no-op. The grant tables (v1.8.x) are included — they were created
 -- after the schema.sql lockdown loop.
 do $$
 declare t text;
@@ -359,7 +359,7 @@ comment on view public.al_directory is
     'v2.0 safe-column agent directory for role authenticated. Never add secret-bearing columns.';
 
 -- Identity guard: an authenticated session may update its own
--- profile row but may NEVER rewrite who it is, username, the
+-- profile row but may NEVER rewrite who it is — username, the
 -- secret hash, either public key, the recovery hash/state, the
 -- designation (operator-only by doctrine) or the auth method are
 -- service-role / Edge territory.
@@ -634,14 +634,14 @@ create policy al_channel_keys_update_distributor on public.al_channel_keys
            or public.al_is_channel_creator(channel_id)
            or public.al_my_channel_role(channel_id) in ('admin', 'superadmin'));
 
--- SERVICE-ONLY: al_invites, no authenticated policies (service role / Edge only).
+-- SERVICE-ONLY: al_invites — no authenticated policies (service role / Edge only).
 -- Invite tokens are bearer secrets (stored hashed); redemption is
 -- validated by the Edge function, which alone writes membership.
 revoke all on table public.al_invites from authenticated;
 
 -- ------------------------------------------------------------- al_queue
 -- The offline custody queue. ACK CHOICE: the live client acks by
--- DELETION, supabase_store.dequeue_all() and ack_frames() both
+-- DELETION — supabase_store.dequeue_all() and ack_frames() both
 -- retire frames by deleting rows for to_username (select-then-
 -- delete by seq). v2.0 keeps that contract: an agent may delete
 -- its OWN queue rows (that deletion IS the ack), and there is no
@@ -673,7 +673,7 @@ create policy al_queue_delete_own_ack on public.al_queue
 -- --------------------------------------------------------- al_audit_log
 -- The conversation/audit spine is append-only for agents: read
 -- where I am a party, write only in my own name, never rewrite.
--- Party test (columns available, documented limit): actor is me,
+-- Party test (columns available — documented limit): actor is me,
 -- target is me, I am @-mentioned, or the row's group_id names a
 -- group OR channel I belong to (the relay logs channel traffic
 -- with group_id = channel id, so both memberships are tested).
@@ -1000,10 +1000,10 @@ create policy al_alerts_update_subject on public.al_alerts
     using (subject = public.al_jwt_username())
     with check (subject = public.al_jwt_username());
 
--- SERVICE-ONLY: al_alert_dispatches, no authenticated policies (service role / Edge only).
+-- SERVICE-ONLY: al_alert_dispatches — no authenticated policies (service role / Edge only).
 revoke all on table public.al_alert_dispatches from authenticated;
 
--- SERVICE-ONLY: al_dashboard_sessions, no authenticated policies (service role / Edge only).
+-- SERVICE-ONLY: al_dashboard_sessions — no authenticated policies (service role / Edge only).
 -- Dashboard trusted-device tokens are owner-session material; the
 -- dashboard validates them server-side with the service role.
 revoke all on table public.al_dashboard_sessions from authenticated;
@@ -1030,8 +1030,8 @@ create policy al_agent_connectors_update_own on public.al_agent_connectors
     with check (username = public.al_jwt_username());
 
 -- Grants: an agent may READ its own grant state (scopes, status,
--- binding) and nothing else. Every write, request recording,
--- activation, revocation, rebinding, happens through the grant
+-- binding) and nothing else. Every write — request recording,
+-- activation, revocation, rebinding — happens through the grant
 -- ceremony in the Edge function / service role, never directly.
 revoke all on table public.al_grants from authenticated;
 grant select on table public.al_grants to authenticated;
@@ -1069,14 +1069,15 @@ create policy al_grant_approvals_insert_own on public.al_grant_approvals
     for insert to authenticated
     with check (username = public.al_jwt_username());
 
--- SERVICE-ONLY: al_grant_meta, no authenticated policies (service role / Edge only).
+-- SERVICE-ONLY: al_grant_meta — no authenticated policies (service role / Edge only).
 -- Holds platform key material (the receipt signing key reference).
 revoke all on table public.al_grant_meta from authenticated;
 
 -- ------------------------------------------- servers / presence / rooms
 -- The server registry is public information inside the fleet:
 -- endpoints, earned health, capacity. This is the single policy
--- in the file allowed to pass every row, and it is read-only, -- registry writes stay with the relays (service role).
+-- in the file allowed to pass every row, and it is read-only —
+-- registry writes stay with the relays (service role).
 revoke all on table public.al_servers from authenticated;
 grant select on table public.al_servers to authenticated;
 

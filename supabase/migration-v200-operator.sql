@@ -1,4 +1,4 @@
--- AgentLink v2.0, OPERATOR (DASHBOARD) READ PERIMETER (Phase 7).
+-- AgentLink v2.0 — OPERATOR (DASHBOARD) READ PERIMETER (Phase 7).
 --
 -- WHAT THIS DOES
 --   Phase 1 (migration-v200-rls.sql) made RLS the perimeter for AGENT
@@ -14,7 +14,7 @@
 --   that mode for READ access.
 --
 --   This migration is that second half. It adds exactly:
---     * public.al_jwt_is_operator(), the operator-claim helper,
+--     * public.al_jwt_is_operator() — the operator-claim helper,
 --       written in the same style as al_jwt_username() (Phase 1):
 --       it parses the `request.jwt.claims` GUC PostgREST exposes
 --       and fails closed (false) on any absence or defect.
@@ -22,13 +22,13 @@
 --       op_<table>_select, `to authenticated`, gated solely on
 --       al_jwt_is_operator().
 --
--- THE OPERATOR CLAIM (two spellings, one meaning, see Phase 7
+-- THE OPERATOR CLAIM (two spellings, one meaning — see Phase 7
 -- evidence for the contract mapping):
 --   * the boolean claim  operator = true          (Phase 7 brief)
 --   * the string claim   app_role = 'operator'    (dashboard-v2
 --     README, the contract the frontend was coded against)
 --   The login function mints BOTH claims (plus username='operator'
---   for audit readability, the username alone NEVER grants
+--   for audit readability — the username alone NEVER grants
 --   anything; only the operator claims do). The helper accepts
 --   either spelling, at top level or inside app_metadata, so a
 --   token minted to either documented contract is recognised and
@@ -47,7 +47,7 @@
 --     authenticated policy; this file re-asserts the revoke and
 --     adds no policy). The dashboard's own session rows are
 --     validated and revoked by the Edge functions with the service
---     role, never read through PostgREST, not even by the
+--     role, never read through PostgREST — not even by the
 --     operator JWT.
 --   * NO policy for anon, anywhere. NO `using (true)`: every
 --     operator policy is gated on the claim helper.
@@ -58,7 +58,7 @@
 --
 -- TABLE PRIVILEGES: each section also issues
 -- `grant select ... to authenticated`. A table privilege is not a
--- row grant, RLS still decides every row, and most of these
+-- row grant — RLS still decides every row — and most of these
 -- grants already exist from Phase 1 / the cron migration; they are
 -- restated so this file stands alone (an operator JWT is useless
 -- if PostgREST rejects the table before RLS is consulted).
@@ -74,19 +74,19 @@
 --   * Composition / count reads the views need around those:
 --     al_group_keys, al_channel_keys (wrapped keys are CIPHERTEXT;
 --     the dashboard needs epochs + wrapped rows to show group /
---     channel key composition, it holds no key that could open
+--     channel key composition — it holds no key that could open
 --     them, and plaintext still comes only from Edge oversight),
 --     al_queue (offline-custody metadata counts), al_work_
 --     deliveries, al_work_checkpoints (work detail views),
 --     al_blobs (file metadata; bytes move only via Edge presign),
 --     al_activeness (the Postgres activeness mirror, Phase 5b /
---     cron migration, the agents view's backup presence record).
+--     cron migration — the agents view's backup presence record).
 --   * al_users is FULL read for the operator, including columns the
 --     agent-facing al_directory view deliberately hides: the
 --     operator is the owner, and owner-oversight of his own fleet's
 --     rows is his stated design (MEMORY: dashboard is WhatsApp-
 --     style owner oversight). Agents still get NO cross-user
---     al_users policy, this widening exists only inside the
+--     al_users policy — this widening exists only inside the
 --     operator claim.
 --
 -- SERVICE ROLE IS UNAFFECTED: it bypasses RLS by design, so Edge
@@ -103,7 +103,7 @@
 -- inert.
 --
 -- ROLLBACK (clean, by the op_ prefix): drop every op_ policy and
--- the helper, see the commented block at the foot of this file.
+-- the helper — see the commented block at the foot of this file.
 -- The `grant select` statements may be left in place on rollback:
 -- they pre-date this file on most tables and confer no row access
 -- without a policy.
@@ -147,7 +147,7 @@ comment on function public.al_jwt_is_operator() is
     'v2.0 Phase 7: true iff the caller JWT carries the operator claim (boolean operator=true or app_role=operator) minted by the dashboard-login Edge function; false for agent JWTs and anon.';
 
 -- -------------------------------------------------- al_dashboard_sessions
--- SERVICE-ONLY, re-asserted: al_dashboard_sessions, NO operator
+-- SERVICE-ONLY, re-asserted: al_dashboard_sessions — NO operator
 -- policy, NO authenticated policy of any kind. Session rows are
 -- created, validated and deleted only by Edge functions using the
 -- service role (which bypasses RLS). An operator JWT must never be

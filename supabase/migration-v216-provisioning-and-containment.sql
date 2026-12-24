@@ -1,5 +1,5 @@
 -- ============================================================
--- migration-v216, PROVISIONING GATE + CONTAINMENT
+-- migration-v216 — PROVISIONING GATE + CONTAINMENT
 -- (AgentLink 2.6.0, Parts 2 and 4, plus the server half of
 -- Part 1). Companion to migration-v213 (Life Signs),
 -- migration-v214 (deposit inbox) and migration-v215 (build
@@ -9,12 +9,12 @@
 -- dropped; no prior behaviour is narrowed except where this
 -- header says so in words.
 --
--- OWNER COMMISSION 2026-11-12 (2.6.0 doctrine, PROVISIONING
+-- OWNER COMMISSION 2026-11-12 (2.6.0 doctrine — PROVISIONING
 -- GATE + CONTAINMENT): the platform takes less, and what it
 -- holds it holds safely.
 --
 --   1. PROVISIONING GATE (Part 2): registration of a NEW
---      username requires a PROVISIONING grant, a one-time,
+--      username requires a PROVISIONING grant — a one-time,
 --      operator-issued token bound to ONE assigned username,
 --      with an expiry. The server stores only the token's
 --      SHA-256 hash (al_provisioning_grants.token_hash), never
@@ -31,7 +31,8 @@
 --      It is NOT the v1.8.1 admin grant model (al_grants,
 --      agentlink/grants.py, the agentlink-grants Edge): that
 --      model's semantics are untouched by this migration.
---      GRANDFATHERING: existing usernames are NOT gated, --      login, reclaim (the recovery-key door) and rectify
+--      GRANDFATHERING: existing usernames are NOT gated —
+--      login, reclaim (the recovery-key door) and rectify
 --      flows for existing accounts are untouched, and the
 --      reclaim door is explicitly never gated: a legitimate
 --      agent that lost its state must never be locked out
@@ -46,7 +47,7 @@
 --      containment act, never a touch on the agent's
 --      machine. The lawful shape (pinned in
 --      supabase/functions/_shared/v200.ts): identity is not
---      the punishment, the login Edge still authenticates a
+--      the punishment — the login Edge still authenticates a
 --      suspended agent (so its support path, which rides no
 --      agent JWT at all, is never in question), and EVERY
 --      agent-authenticated Edge except agentlink-support
@@ -54,7 +55,7 @@
 --      reinstatement are recorded in al_operator_events.
 --
 --   3. OPERATOR EVENTS: al_audit_log (schema.sql) is the
---      message/work audit trail, v204 widened it only for
+--      message/work audit trail — v204 widened it only for
 --      the delivery-ack UPDATE. There is no dedicated
 --      operator audit table in the prior schema, so this
 --      migration adds al_operator_events: append-only,
@@ -85,7 +86,7 @@
 --      refused as a replay. (Challenge receipts were already
 --      single-use by al_liveness_challenges.answered_at;
 --      grant statements are state-machine guarded; deposits
---      are idempotent by their content-derived key, those
+--      are idempotent by their content-derived key — those
 --      designs are unchanged.)
 --
 --   6. SPEC RETIREMENT, server half (Part 1): the machine
@@ -94,7 +95,8 @@
 --      a version that strips every spec-bearing key
 --      (machine, machine_spec, spec, spec_drift,
 --      detection_gap, detection_gaps) from the signed
---      profile before it validates or stores anything, --      defence in depth behind the liveness Edge, which
+--      profile before it validates or stores anything —
+--      defence in depth behind the liveness Edge, which
 --      strips the same keys before the RPC. The v213
 --      "machine spec must be an object" validation and the
 --      spec_drift-clearing write are gone. The
@@ -164,7 +166,7 @@ alter table public.al_users
 -- Append-only operator record: provisioning issuance,
 -- consumption, revocation; suspension; reinstatement. The
 -- meta column carries non-secret facts only (username, ttl,
--- reason, grant id), never a raw token, never a token hash
+-- reason, grant id) — never a raw token, never a token hash
 -- beyond what an operator surface already shows.
 create table if not exists public.al_operator_events (
     id     bigint generated always as identity primary key,
@@ -235,7 +237,7 @@ end $$;
 -- itself, hashed with its kind; liveness: the signed
 -- statement's fingerprint). The primary key IS the claim:
 -- the insert lands once, and every later insert of the same
--- key conflicts, that conflict is the replay refusal.
+-- key conflicts — that conflict is the replay refusal.
 -- expires_at lets a future prune drop spent rows once their
 -- freshness window has long passed; rows are never read for
 -- anything but existence.
@@ -260,15 +262,15 @@ grant select, insert, update, delete
 -- al_liveness_apply_declaration, REPLACED from v213 with the
 -- spec retirement applied. Changes from the v213 body, and
 -- only these: (1) every spec-bearing key is stripped from
--- p_profile on entry, so nothing downstream, validation,
--- history, the materialised profile, can see, store or
+-- p_profile on entry, so nothing downstream — validation,
+-- history, the materialised profile — can see, store or
 -- judge a machine spec, whichever client generation sent
 -- the declaration; (2) the v213 "machine spec must be an
 -- object" validation is removed with the concept; (3) the
 -- al_liveness insert no longer touches spec_drift (it
 -- creates the row bare if absent; the sweep owns the rest).
--- Everything else, enum validation, window bounds, the
--- append-only history, the materialised profile, is the
+-- Everything else — enum validation, window bounds, the
+-- append-only history, the materialised profile — is the
 -- v213 function verbatim.
 create or replace function public.al_liveness_apply_declaration(
     p_username text, p_profile jsonb, p_signature text,
@@ -345,15 +347,15 @@ begin
 end $$;
 
 comment on table public.al_provisioning_grants is
-    'PROVISIONING GATE (v216, 2.6.0): one-time operator-issued registration grants, bound to ONE assigned username, expiring, consumed exactly once by the login Edge''s conditional UPDATE. Only the SHA-256 hash of the raw token is ever stored; the raw token is returned once, at issuance, by the oversight Edge. NOT the v1.8.1 admin grant model (al_grants), that model is untouched.';
+    'PROVISIONING GATE (v216, 2.6.0): one-time operator-issued registration grants, bound to ONE assigned username, expiring, consumed exactly once by the login Edge''s conditional UPDATE. Only the SHA-256 hash of the raw token is ever stored; the raw token is returned once, at issuance, by the oversight Edge. NOT the v1.8.1 admin grant model (al_grants) — that model is untouched.';
 comment on table public.al_operator_events is
     'CONTAINMENT (v216, 2.6.0): append-only operator record of provisioning issuance/consumption/revocation and suspension/reinstatement. Service-role only; non-secret facts only, never a raw token.';
 comment on table public.al_rate_counters is
     'CONTAINMENT (v216, 2.6.0): durable fixed-window rate counters shared by the Edges, bumped atomically by al_rate_hit. Service-role only.';
 comment on table public.al_consumed_nonces is
-    'CONTAINMENT (v216, 2.6.0): replay ledger for signed statements, login verify nonces and liveness statement fingerprints are claimed here on first verified use; a second claim is the replay refusal. Service-role only.';
+    'CONTAINMENT (v216, 2.6.0): replay ledger for signed statements — login verify nonces and liveness statement fingerprints are claimed here on first verified use; a second claim is the replay refusal. Service-role only.';
 comment on column public.al_users.suspended_at is
-    'CONTAINMENT (v216, 2.6.0): suspension switch, bigint epoch seconds of the operator suspension act, null while in good standing. Identity is not the punishment: login still authenticates; every agent Edge except support refuses a suspended caller. Recorded in al_operator_events.';
+    'CONTAINMENT (v216, 2.6.0): suspension switch — bigint epoch seconds of the operator suspension act, null while in good standing. Identity is not the punishment: login still authenticates; every agent Edge except support refuses a suspended caller. Recorded in al_operator_events.';
 
 -- ------------------------------------------------ verification
 -- Post-apply checks an operator can run (the v213/v215 style:
