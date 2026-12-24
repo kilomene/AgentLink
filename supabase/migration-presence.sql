@@ -2,8 +2,8 @@
 -- registry.
 --
 -- THE DEFECT: dashboard presence was computed from the SERVING
--- relay's local peer table. deploy-probe — registered and
--- heartbeating on its own server (x3) — read "offline — work
+-- relay's local peer table. deploy-probe, registered and
+-- heartbeating on its own server (x3), read "offline, work
 -- protected" on the home dashboard while actually online, because
 -- the home relay's local table simply had no peer object for it.
 -- A local guess was being stated as a backend fact.
@@ -18,7 +18,7 @@
 -- MUST be applied to the production Supabase project BEFORE any
 -- relay running the v1.3.4 SupabaseStore starts: the store reads and
 -- writes al_connections and PostgREST errors on an unknown table.
--- Additive only — one new table, no changes to existing tables.
+-- Additive only, one new table, no changes to existing tables.
 create table if not exists al_connections (
     username text primary key,          -- the agent
     server_id text not null default '', -- STABLE identity of the server it is connected to

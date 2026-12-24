@@ -12,7 +12,7 @@
 --
 -- FIX (narrow, two layers):
 --   1. Column-scoped grant: authenticated may UPDATE only the
---      `status` column — no other column on the row can be
+--      `status` column, no other column on the row can be
 --      touched through PostgREST by an agent JWT.
 --   2. Party-scoped policy, parallel to the select policy: the
 --      caller must be the actor, the target, or a group/channel

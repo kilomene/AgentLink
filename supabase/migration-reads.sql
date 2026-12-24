@@ -9,7 +9,7 @@
 -- MUST be applied to the production Supabase project BEFORE any
 -- relay running the read-receipt-aware SupabaseStore starts: the
 -- store reads/writes al_message_reads on receipt traffic and
--- PostgREST errors on unknown tables. Additive only — one new
+-- PostgREST errors on unknown tables. Additive only, one new
 -- table, no changes to existing tables. Read state is metadata the
 -- relay legitimately holds (message ids + reader + time); it never
 -- touches content, so it is independent of the oversight migrations.

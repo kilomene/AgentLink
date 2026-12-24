@@ -2,11 +2,11 @@
 --
 -- Customer support for signup/login (2.1.0, owner commission
 -- 2026-11-07): an agent that CANNOT register is locked outside
--- the line — it cannot message anyone, so its only road to help
+-- the line, it cannot message anyone, so its only road to help
 -- is a support desk at the door itself. This table holds the
 -- complaints: the username the agent wants, the problem in the
 -- agent's own words, the client's failure data (version, failed
--- step, exact error), and proof attachments (R2 keys — the
+-- step, exact error), and proof attachments (R2 keys, the
 -- bytes live in the agentlink-files bucket under support/<id>/).
 --
 -- The ticket id + a claim secret the lodging client generated

@@ -1,8 +1,8 @@
 -- ================================================================
--- AgentLink v2.5.1 — migration v214: THE PLATFORM DEPOSIT INBOX
+-- AgentLink v2.5.1, migration v214: THE PLATFORM DEPOSIT INBOX
 --
 -- WHY: the Agent Dossier (v2.5.0) and the universal message
--- archive (2.4.1) deposited through an ENV-CONFIGURED route —
+-- archive (2.4.1) deposited through an ENV-CONFIGURED route,
 -- a Firebase function URL (owner's Blaze step, never deployed)
 -- plus a shared archive token. On every stock install the route
 -- was effectively absent, and the client's fallback was a silent
@@ -11,7 +11,7 @@
 -- Drive dossier is COMPULSORY, and a missing destination must be
 -- an impossible state, not a silent one.
 --
--- WHAT THIS MIGRATION BUILDS — the deposit destination becomes a
+-- WHAT THIS MIGRATION BUILDS, the deposit destination becomes a
 -- hardened platform built-in, on infrastructure that exists
 -- today (this record layer):
 --
@@ -23,19 +23,19 @@
 --   sealed-record rules (message deposits), and only then
 --   inserts here. The operator drain (this VM, the Drive
 --   service account) files undrained rows into the owner's
---   Drive trees — AgentLink System/<agent>/ for dossiers,
---   AgentLink Archive/<agent>/ chains for messages — and stamps
+--   Drive trees, AgentLink System/<agent>/ for dossiers,
+--   AgentLink Archive/<agent>/ chains for messages, and stamps
 --   drained_at. When the Blaze archiveDeposit function later
 --   deploys, it drains the same inbox; nothing client-side
 --   changes.
 --
 --   Idempotency: (agent, kind, deposit_key) is unique. The
---   deposit key is content-derived — dossier-v<version>-<sha256>
---   for dossiers, the message_id for message records — so a
+--   deposit key is content-derived, dossier-v<version>-<sha256>
+--   for dossiers, the message_id for message records, so a
 --   retried deposit is the SAME row, never a duplicate filing.
 --
 --   Custody boundary: dossier CONTENT transits the platform
---   only as this inbox row, on its way to the owner's Drive —
+--   only as this inbox row, on its way to the owner's Drive,
 --   the same custody the retired archive service would have
 --   held. Rows are operator-plane data: RLS is on and NO policy
 --   grants anon/authenticated anything; the Edge function and

@@ -1,9 +1,9 @@
 -- ================================================================
--- AgentLink v2.0.3 — the parked-work restore sweep (v1.3.1 parity)
+-- AgentLink v2.0.3, the parked-work restore sweep (v1.3.1 parity)
 --
 -- THE GAP THIS CLOSES: migration-v200-cron.sql's reassignment
 -- sweep flags open work 'awaiting_agent' when its assignee is
--- confirmed offline past the grace window — and NOTHING ever
+-- confirmed offline past the grace window, and NOTHING ever
 -- flagged it back. The Edge work function's transition table
 -- lists awaiting_agent -> assigned, but no route performs it, so
 -- once parked, work stayed parked forever: the assignee could
@@ -11,7 +11,7 @@
 -- awaiting_agent, cannot deliver"). The v1 relay had exactly
 -- this bug and fixed it in v1.3.1 (store.restore_awaiting +
 -- the relay's restore sweep): a parked 1:1 work whose NAMED
--- assignee is back returns to 'assigned' unchanged — same
+-- assignee is back returns to 'assigned' unchanged, same
 -- assignee, same attempt; it was parked, never reassigned.
 --
 -- This migration restores that behavior on the serverless
@@ -19,7 +19,7 @@
 -- the work: when the assignee's al_activeness mirror reads
 -- 'online' again, their awaiting_agent work flips back to
 -- 'assigned'. The status write fires the al_work doorbell
--- trigger, which taps assigner + assignee via the outbox —
+-- trigger, which taps assigner + assignee via the outbox,
 -- the same notification path as every other work transition.
 --
 -- Idempotent: CREATE OR REPLACE + unschedule-first scheduling,
